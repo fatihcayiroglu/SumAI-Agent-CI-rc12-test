@@ -2,6 +2,7 @@ import {pathToFileURL} from 'node:url';
 import {customEndpoint} from './custom.mjs';
 import {snapshotEnv} from './request-data.mjs';
 import {PROVIDERS as PROVIDER_CATALOG,EXECUTABLE_PROVIDER_IDS} from './providers.mjs';
+import {isMainModule} from './main-module.mjs';
 // Legacy support diagnostic surface intentionally stays at seven providers for compatibility.
 // Newer catalog providers are exposed through providerCatalog(), not this stable diagnostic shape.
 const DIAGNOSTIC_PROVIDER_IDS=Object.freeze(['openai','anthropic','gemini','deepseek','groq','ollama','custom']);
@@ -21,4 +22,4 @@ export function doctor(env=process.env,version=process.versions.node){
     return {provider,credential:uniqueKey?credential:'reused',model:modelStatus,legacyTargetId,...(provider==='custom'?{endpoint}:{}),legacyReady:runtimeSupported&&uniqueKey&&legacyTargetId==='allowed'&&['configured','not_required'].includes(credential)&&modelStatus==='configured'&&['configured','not_required'].includes(endpoint)};
   }),disclaimer:'Local configuration shape only. No credentials or model IDs displayed, no network, no authentication or model availability validation. Explicit targets can use separately approved model IDs.'};
 }
-if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){const r=doctor();console.log(JSON.stringify(r,null,2));if(!r.runtimeSupported)process.exitCode=1;}
+if(isMainModule(import.meta.url)){const r=doctor();console.log(JSON.stringify(r,null,2));if(!r.runtimeSupported)process.exitCode=1;}

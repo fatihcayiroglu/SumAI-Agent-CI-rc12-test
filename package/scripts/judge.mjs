@@ -7,6 +7,7 @@ import {parseStrictJson} from './strict-json.mjs';
 import {pathToFileURL} from 'node:url';
 import {race,planDetails} from './race.mjs';
 import {EXECUTABLE_PROVIDER_IDS,isLocalProvider,PROVIDER_KEY_ENVS} from './providers.mjs';
+import {isMainModule} from './main-module.mjs';
 const fail=code=>Object.assign(new Error(code),{code});
 const object=x=>x!==null&&typeof x==='object'&&!Array.isArray(x);
 const exact=(x,keys)=>object(x)&&Object.keys(x).every(k=>keys.includes(k));
@@ -51,4 +52,4 @@ export async function judge(input,{env=process.env,fetcher=fetch}={}){
   return {...base,status:'advisory_verdict',verdict:v};
 }
 async function main(){try{const inputBytes=await readInputBytes(process.stdin,128000,()=>fail('input_too_large'));let x;try{x=parseStrictJson(new TextDecoder('utf-8',{fatal:true}).decode(inputBytes),{exactNumbers:true});}catch{throw fail('invalid_json_input');}if(process.argv.length>3||(process.argv.length===3&&process.argv[2]!=='--plan'))throw fail('invalid_cli_option');const r=process.argv[2]==='--plan'?judgePlan(x):await judge(x);console.log(JSON.stringify(r,null,2));if(r.status==='no_verdict')process.exitCode=2;}catch(e){console.log(JSON.stringify({status:'error',error:e?.code&&/^[a-z_]+$/.test(e.code)?e.code:'unexpected_error'}));process.exitCode=1;}}
-if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href)await main();
+if(isMainModule(import.meta.url))await main();

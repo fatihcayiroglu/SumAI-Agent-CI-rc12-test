@@ -7,6 +7,7 @@ import {readInputBytes} from './input-body.mjs';
 import {parseStrictJson} from './strict-json.mjs';
 import {verifyPackage} from './integrity.mjs';
 import {validateEvidenceMatrix,matrixPlatforms,matrixRuntimes} from './evidence-matrix.mjs';
+import {isMainModule} from './main-module.mjs';
 const bad=()=>new Error('evidence_collection_failed');
 export const reportByteLimit=100_000;
 const environments=matrixPlatforms.flatMap(platform=>matrixRuntimes.map(node=>({platform,node,name:`${platform}-${node}`})));
@@ -44,7 +45,7 @@ export async function collectEvidence(directory,integrity){
     return validateEvidenceMatrix(pairs,integrity);
   }catch{throw bad();}
 }
-if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
+if(isMainModule(import.meta.url)){
   try{
     if(process.argv.length!==3)throw bad();
     const integrity=await verifyPackage(fileURLToPath(new URL('../',import.meta.url)));

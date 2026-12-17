@@ -2,6 +2,7 @@
 import {race} from './race.mjs';
 import {performance} from 'node:perf_hooks';
 import {pathToFileURL} from 'node:url';
+import {isMainModule} from './main-module.mjs';
 export async function resourceCheck(){
   const rounds=20,targets=Array.from({length:6},(_,i)=>({id:'m'+i,provider:'ollama',model:'fixture-'+i}));
   const input={prompt:'Synthetic resource fixture',targets,allowCloud:false,maxConcurrency:2,maxTokens:512};
@@ -19,4 +20,4 @@ export async function resourceCheck(){
   durations.sort((a,b)=>a-b);const p=q=>Number(durations[Math.ceil(durations.length*q)-1].toFixed(2));
   return {status:'fixture_passed',runtime:process.version,platform:process.platform,rounds,calls,peakConcurrent:peak,responseCharacters:text.length,p50Ms:p(.5),p95Ms:p(.95),rssBeforeBytes:rssBefore,rssAfterBytes:process.memoryUsage().rss,processPeakRssKiB:process.resourceUsage().maxRSS,disclaimer:'Synthetic in-process fetch responses, no network or real inference. Timing and RSS are environment-specific; not a memory ceiling or leak proof.'};
 }
-if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){try{if(process.argv.length!==2)throw new Error();console.log(JSON.stringify(await resourceCheck(),null,2));}catch{console.log(JSON.stringify({status:'error',error:'resource_fixture_failed'}));process.exitCode=1;}}
+if(isMainModule(import.meta.url)){try{if(process.argv.length!==2)throw new Error();console.log(JSON.stringify(await resourceCheck(),null,2));}catch{console.log(JSON.stringify({status:'error',error:'resource_fixture_failed'}));process.exitCode=1;}}

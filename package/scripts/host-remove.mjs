@@ -3,6 +3,7 @@ import {lstat,realpath,rm} from 'node:fs/promises';
 import {join,isAbsolute,relative,sep} from 'node:path';
 import {fileURLToPath,pathToFileURL} from 'node:url';
 import {hostPlan,checkInstalledRelease} from './host-layout.mjs';
+import {isMainModule} from './main-module.mjs';
 const packageRoot=fileURLToPath(new URL('../',import.meta.url));
 const bad=()=>new Error('host_remove_failed');
 const within=(a,b)=>{const r=relative(a,b);return r===''||(!isAbsolute(r)&&r!=='..'&&!r.startsWith('..'+sep));};
@@ -21,7 +22,7 @@ export async function removeHost(host,project,{source=packageRoot,execute=false}
   await rm(actual,{recursive:true,force:false});
   return {...installed,status:'removed_exact_release',network:'not_used',hostExecution:'not_run'};
 }
-if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
+if(isMainModule(import.meta.url)){
   try{const [host,project,flag,...rest]=process.argv.slice(2);if(rest.length||!project||(flag!==undefined&&flag!=='--execute'))throw bad();
     console.log(JSON.stringify(await removeHost(host,project,{execute:flag==='--execute'}),null,2));
   }catch{console.log(JSON.stringify({status:'error',error:'host_remove_failed'}));process.exitCode=1;}

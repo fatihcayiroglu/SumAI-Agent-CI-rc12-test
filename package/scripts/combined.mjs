@@ -6,6 +6,7 @@ import {parseStrictJson} from './strict-json.mjs';
 import {pathToFileURL} from 'node:url';
 import {planDetails} from './race.mjs';
 import {judgePlanDetails,judge} from './judge.mjs';
+import {isMainModule} from './main-module.mjs';
 const fail=code=>Object.assign(new Error(code),{code});
 const exact=(x,keys)=>x!==null&&typeof x==='object'&&!Array.isArray(x)&&Object.keys(x).every(k=>keys.includes(k));
 const integer=(x,min,max)=>Number.isSafeInteger(x)&&x>=min&&x<=max;
@@ -40,6 +41,6 @@ export async function combinedReview(input,{env=process.env,fetcher=fetch}={}){
   const result=await judge(snapshot.judgeRequest,{env:environment,fetcher});
   return {status:result.status,reservation:p.reservation,review:result,disclaimer:p.disclaimer};
 }
-if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
+if(isMainModule(import.meta.url)){
   try{const args=process.argv.slice(2);if(args.length!==1||!['--plan','--review'].includes(args[0]))throw fail('invalid_cli_option');const inputBytes=await readInputBytes(process.stdin,256000,()=>fail('input_too_large'));let input;try{input=parseStrictJson(new TextDecoder('utf-8',{fatal:true}).decode(inputBytes),{exactNumbers:true});}catch{throw fail('invalid_json_input');}const out=args[0]==='--plan'?combinedPlan(input):await combinedReview(input);console.log(JSON.stringify(out,null,2));if(out.status==='no_verdict')process.exitCode=2;}catch(e){console.log(JSON.stringify({status:'error',error:e?.code&&/^[a-z_]+$/.test(e.code)?e.code:'combined_operation_failed'}));process.exitCode=1;}
 }

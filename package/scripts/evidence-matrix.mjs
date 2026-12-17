@@ -5,6 +5,7 @@ import {verifyPackage} from './integrity.mjs';
 import {release} from './release-info.mjs';
 import {validateEvidencePair} from './evidence-pair.mjs';
 import {parseStrictJson} from './strict-json.mjs';
+import {isMainModule} from './main-module.mjs';
 export const matrixPlatforms=Object.freeze(['win32','linux','darwin']);
 // Exact versions pinned to the previously verified compatibility baseline.
 export const matrixRuntimes=Object.freeze(['22.24.0','24.24.0','26.15.0']);
@@ -24,7 +25,7 @@ export function validateEvidenceMatrix(pairs,integrity){
   if(environments.some(e=>!e))throw invalid();
   return {status:'offline_matrix_consistency_pass',version:release.version,manifestSha256:integrity.manifestSha256,environments,tests:environments.reduce((s,e)=>s+e.tests,0),calls:environments.reduce((s,e)=>s+e.calls,0),liveProviders:'not_run',agentHosts:'not_run',marketplace:'not_verified',disclaimer:'Unsigned report consistency only. Does not prove execution, provenance, architecture coverage beyond the listed environments, leak absence, live API/agent behavior or commercial approval.'};
 }
-if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
+if(isMainModule(import.meta.url)){
   try{
     if(process.argv.length!==2)throw invalid();
     const inputBytes=await readInputBytes(process.stdin,2_000_000,()=>invalid());

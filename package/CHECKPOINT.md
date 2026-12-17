@@ -3,11 +3,11 @@
 ## Mevcut Sürüm ve Kaynak Durumu
 
 - Çalışma ağacı: `C:\Users\fatih\SumAI-Agent`
-- Sürüm kimliği: `1.0-rc85` (`scripts/release-info.mjs`, `testCount:1157`); önceki aday `1.0-rc84` (`testCount:1137`)
+- Sürüm kimliği: `1.0-rc85` (`scripts/release-info.mjs`, `testCount:1159`); önceki aday `1.0-rc84` (`testCount:1137`)
 - Kaynak modülleri: 63 `scripts/*.mjs`
 - Test dosyaları: 97 `tests/*.test.mjs` (RC85: +3 yeni dosya)
-- Toplam regresyon testi: 1157 (Linux x64 Node.js v22.23.5: 1157 PASS, 0 FAIL, 0 SKIP). RC84 Windows Node.js v26.13.0 sonucu 1136/1137 idi; RC85 Windows'ta henüz çalıştırılmadı.
-- Son bütünlük doğrulaması: `integrity_ok`, 179 dosya (manifest depo kökündeki `tools/regenerate-manifest.mjs` ile üretildi; araç RC84 manifestini bayt bayt yeniden üretir); güncel manifest SHA-256 değeri `MANIFEST.sha256` ve dış teslim raporunda kayıtlıdır (checkpoint kendisi manifest kapsamında olduğu için burada tekrarlanmaz)
+- Toplam regresyon testi: 1159 (Linux x64 Node.js v22.23.5: 1159 PASS, 0 FAIL, 0 SKIP; ayrıca sembolik bağlantılı TMPDIR ile 1159/1159). İlk RC85 matris çalıştırmasında (1157 test) Linux ve Windows 6/6 ortam tam geçti, macOS 3/3 ortamda 9 test başarısız oldu; neden aşağıdaki giriş noktası hatasıdır. Düzeltilmiş sürümün matris sonucu dış teslim raporunda ve depo kökündeki `TAKEOVER_PROGRESS.md` dosyasındadır.
+- Son bütünlük doğrulaması: `integrity_ok`, 181 dosya (manifest depo kökündeki `tools/regenerate-manifest.mjs` ile üretildi; araç RC84 manifestini bayt bayt yeniden üretir); güncel manifest SHA-256 değeri `MANIFEST.sha256` ve dış teslim raporunda kayıtlıdır (checkpoint kendisi manifest kapsamında olduğu için burada tekrarlanmaz)
 - Git: özel depo `sumai-agent-rc85` dalı (taban `sumai-agent-rc84`). Ayrıntılı ilerleme kaydı depo kökünde `TAKEOVER_PROGRESS.md`.
 
 ## Bu Oturumda Tamamlanan İşler
@@ -61,12 +61,13 @@ Her bulgu değiştirilmemiş RC84 kodunda çalıştırılabilir bir yeniden üre
 - `sse.mjs` (P2): bekleyen okuma sırasında iptal artık sonuçlanıyor ve kaynak serbest bırakılıyor; tamponunu yeniden kullanan üreticilerin parçaları kopyalanıyor.
 - `atomic-storage.mjs` (P2): sahip kaydı yazımı başarısız olunca kalan `.owner` temizleniyor; kesilmiş/sırasız taramada yalnız sahip kaydı silinip geçici dosya kalıcı yetim bırakılmıyor.
 - `tests/rc84-commercial-gate.test.mjs` (test bütünlüğü): imza kurcalama fixture'ı son iki base64url karakterini `AA` yaparak oluşturuluyordu; Ed25519 S değerinin son baytının üst bitleri çoğunlukla sıfır olduğundan bu, anahtarların ~%6'sında imzayı hiç değiştirmiyor ve test rastgele başarısız oluyordu (4000 anahtarda 229 kez doğrulandı). Kurcalama artık R'nin bir bitini çevirerek deterministik; doğrulama aynı.
-- `tests/release.test.mjs`: symlink testi bayt-özdeş hedeflerle güçlendirildi (yalnız bağlantı tespiti reddi açıklayabilir); Windows'ta yetkisiz dosya symlink'i EPERM verirse gerçek NTFS junction ile dizin bağlantısı ayrıca sınanıyor ve kullanılan mekanizma tanı satırında raporlanıyor. Gerçek Windows çalıştırması hâlâ gerekli.
+- `scripts/main-module.mjs` (yeni) + 29 CLI betiği: giriş noktası denetimi `import.meta.url` ile `process.argv[1]` URL'sini düz karşılaştırıyordu; Node ana modülü sembolik bağlantıları çözerek yüklediği için bağlantılı bir yoldan (macOS geçici dizini `/var` → `/private/var`) çalıştırılan her CLI hiçbir şey yazmadan 0 koduyla çıkıyordu. Artık kanonik yollar karşılaştırılıyor. Test: `tests/rc85-main-module.test.mjs` (2 test).
+- `tests/release.test.mjs`: symlink testi bayt-özdeş hedeflerle güçlendirildi (yalnız bağlantı tespiti reddi açıklayabilir); Windows'ta yetkisiz dosya symlink'i EPERM verirse gerçek NTFS junction ile dizin bağlantısı ayrıca sınanıyor ve kullanılan mekanizma tanı satırında raporlanıyor. GitHub Actions Windows (Node 22.24.0/24.24.0/26.15.0) çalıştırmasında geçti.
 
 ## RC85 Test Komutları ve Gerçek Sonuçlar (Linux x64, Node.js v22.23.5)
 
-- `node scripts/integrity.mjs` → `integrity_ok`, 179 dosya.
-- `node scripts/test-all.mjs` → 1157 test, 1157 PASS, 0 FAIL/SKIP/TODO/CANCELLED.
+- `node scripts/integrity.mjs` → `integrity_ok`, 181 dosya.
+- `node scripts/test-all.mjs` → 1159 test, 1159 PASS, 0 FAIL/SKIP/TODO/CANCELLED.
 - `node scripts/preflight.mjs` → `offline_preflight_pass` (1.0-rc85).
 - Ayrıntılı komutlar, çıkış kodları ve kalan iş listesi: depo kökünde `TAKEOVER_PROGRESS.md`.
 
@@ -89,7 +90,7 @@ Her bulgu değiştirilmemiş RC84 kodunda çalıştırılabilir bir yeniden üre
 - Windows symlink fixture kısıtı nedeniyle 1 test bu ortamda başarısız; Linux/macOS veya yükseltilmiş Windows ortamında ayrıca doğrulanmalıdır.
 - Canlı ödeme hesabı, gerçek işlem, marketplace yayını, hukuki/vergi teyidi ve ticari sözleşme için yetki yok. Paddle/Lemon Squeezy/Polar Türkiye uygunluğu doğrulanmadı; `references/payments-turkiye.md` açık soruları listeliyor.
 - Agensi'nin belgelenmemiş API/MCP/araç kimlikleri, faturalama, abonelik ve entitlement yetenekleri doğrulanmadı; yalnızca açık bir `unverified_boundary` vardır.
-- `v1.0.0` kararlı sürüm etiketi verilmedi; son doğrulanmış aday `1.0-rc85`'tir (yalnız Linux'ta doğrulandı).
+- `v1.0.0` kararlı sürüm etiketi verilmedi; son doğrulanmış aday `1.0-rc85`'tir (Linux'ta yerelde; dokuz ortam sonucu `TAKEOVER_PROGRESS.md` içinde).
 
 ## Sonraki Adım
 

@@ -19,6 +19,7 @@ import {validateLimits,breaker} from './policy.mjs';
 import {validateRecovery,recoveryGate} from './recovery.mjs';
 import {reviewPacket,failureCategory,retryAfterSeconds} from './review.mjs';
 import {validateRetry,plannedAttempts,executeWithRetry,sleep as abortableSleep} from './resilience.mjs';
+import {isMainModule} from './main-module.mjs';
 
 // Executable transports come from the single capability catalog. Agensi is omitted
 // until an officially documented connector is available; it can still participate
@@ -314,4 +315,4 @@ async function main(){
   try{const inputBytes=await readInputBytes(process.stdin,128000,()=>fail('input_too_large'));let input;try{input=parseStrictJson(new TextDecoder('utf-8',{fatal:true}).decode(inputBytes),{exactNumbers:true});}catch{throw fail('invalid_json_input');}if(process.argv.length>3||(process.argv.length===3&&process.argv[2]!=='--plan'))throw fail('invalid_cli_option');const out=process.argv[2]==='--plan'?plan(input):await race(input);console.log(JSON.stringify(out,null,2));process.exitCode=resultExitCode(out);}
   catch(e){console.log(JSON.stringify({status:'error',error:e?.code&&/^[a-z_]+$/.test(e.code)?e.code:'unexpected_error'}));process.exitCode=1;}
 }
-if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href)await main();
+if(isMainModule(import.meta.url))await main();

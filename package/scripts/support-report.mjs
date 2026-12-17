@@ -5,6 +5,7 @@ import {doctor} from './doctor.mjs';
 import {release} from './release-info.mjs';
 const root=fileURLToPath(new URL('../',import.meta.url));
 import {matrixPlatforms,matrixRuntimes} from './evidence-matrix.mjs';
+import {isMainModule} from './main-module.mjs';
 export async function supportReport(env=process.env){
   const integrity=await verifyPackage(root);
   const node=process.versions.node, platform=process.platform, arch=process.arch;
@@ -16,7 +17,7 @@ export async function supportReport(env=process.env){
     checks:{regression:'not_run',memory:'not_run',liveProviders:'not_run',agentHosts:'not_run',marketplace:'not_verified'},
     disclaimer:'Local configuration shape and unsigned package integrity only. No network, prompts, credential values, model IDs, endpoint URLs or local paths included. Review before sharing. Not proof of authenticity, connectivity or commercial approval.'};
 }
-if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
+if(isMainModule(import.meta.url)){
   try{if(process.argv.length!==2)throw new Error();const r=await supportReport();console.log(JSON.stringify(r,null,2));if(!r.environment.runtimeSupported)process.exitCode=1;}
   catch{console.log(JSON.stringify({status:'error',error:'support_diagnostic_failed'}));process.exitCode=1;}
 }

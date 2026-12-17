@@ -3,6 +3,7 @@ import {lstat,readFile,realpath} from 'node:fs/promises';
 import {resolve,join,isAbsolute,relative,sep} from 'node:path';
 import {fileURLToPath,pathToFileURL} from 'node:url';
 import {verifyPackage} from './integrity.mjs';
+import {isMainModule} from './main-module.mjs';
 const hosts=new Map([['claude-code','.claude/skills/sumai-agent'],['codex','.agents/skills/sumai-agent'],['cursor','.cursor/skills/sumai-agent']]);
 const bad=()=>new Error('host_layout_invalid');
 const sourceRoot=fileURLToPath(new URL('../',import.meta.url));
@@ -37,7 +38,7 @@ export async function checkInstalledRelease(host,project,source=sourceRoot){
   if(expected.manifestSha256!==installed.integrity.manifestSha256||expected.files!==installed.integrity.files)throw bad();
   return installed;
 }
-if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
+if(isMainModule(import.meta.url)){
   try{const [mode,host,root,...rest]=process.argv.slice(2);if(rest.length)throw bad();
     const result=mode==='--plan'&&root===undefined?hostPlan(host):mode==='--check'&&root!==undefined?await checkInstalledRelease(host,root):(()=>{throw bad();})();
     console.log(JSON.stringify(result,null,2));

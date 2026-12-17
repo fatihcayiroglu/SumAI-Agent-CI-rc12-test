@@ -5,6 +5,7 @@ import {join,dirname,isAbsolute,relative,sep} from 'node:path';
 import {fileURLToPath,pathToFileURL} from 'node:url';
 import {hostPlan,checkLayout} from './host-layout.mjs';
 import {verifyPackage} from './integrity.mjs';
+import {isMainModule} from './main-module.mjs';
 const packageRoot=fileURLToPath(new URL('../',import.meta.url));
 const bad=()=>new Error('host_install_failed');
 const within=(a,b)=>{const r=relative(a,b);return r===''||(!isAbsolute(r)&&r!=='..'&&!r.startsWith('..'+sep));};
@@ -39,7 +40,7 @@ export async function installHost(host,project,{source=packageRoot,execute=false
     return {...r,status:'installed_layout_verified',hostExecution:'not_run'};
   }catch(e){await rm(dest,{recursive:true,force:true});throw e;}
 }
-if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
+if(isMainModule(import.meta.url)){
   try{const [host,project,flag,...rest]=process.argv.slice(2);if(rest.length||!project||(flag!==undefined&&flag!=='--execute'))throw bad();
     console.log(JSON.stringify(await installHost(host,project,{execute:flag==='--execute'}),null,2));
   }catch{console.log(JSON.stringify({status:'error',error:'host_install_failed'}));process.exitCode=1;}

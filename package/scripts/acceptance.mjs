@@ -5,6 +5,7 @@ import {parseStrictJson} from './strict-json.mjs';
 import {pathToFileURL} from 'node:url';
 import {planDetails,race} from './race.mjs';
 import {EXECUTABLE_PROVIDER_IDS,isLocalProvider} from './providers.mjs';
+import {isMainModule} from './main-module.mjs';
 const fail=code=>Object.assign(new Error(code),{code});
 const exact=(x,keys)=>x!==null&&typeof x==='object'&&!Array.isArray(x)&&Object.keys(x).every(k=>keys.includes(k));
 const providers=new Set(EXECUTABLE_PROVIDER_IDS);
@@ -36,4 +37,4 @@ async function main(){try{
   let input;try{input=parseStrictJson(new TextDecoder('utf-8',{fatal:true}).decode(inputBytes),{exactNumbers:true});}catch{throw fail('invalid_json_input');}
   const out=await acceptance(input,{execute:flags[0]==='--execute'});console.log(JSON.stringify(out,null,2));process.exitCode=acceptanceExitCode(out);
 }catch(e){console.log(JSON.stringify({status:'error',error:e?.code&&/^[a-z_]+$/.test(e.code)?e.code:'unexpected_error'}));process.exitCode=1;}}
-if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href)await main();
+if(isMainModule(import.meta.url))await main();

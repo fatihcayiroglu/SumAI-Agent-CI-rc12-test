@@ -6,6 +6,7 @@ import {sumCosts} from './estimate.mjs';
 import {pathToFileURL} from 'node:url';
 import {parseStrictJson} from './strict-json.mjs';
 import {acceptance,acceptancePlanDetails} from './acceptance.mjs';
+import {isMainModule} from './main-module.mjs';
 const fail=code=>Object.assign(new Error(code),{code});
 const exact=(x,keys)=>x!==null&&typeof x==='object'&&!Array.isArray(x)&&Object.keys(x).every(k=>keys.includes(k));
 const bounded=(n,min,max)=>Number.isSafeInteger(n)&&n>=min&&n<=max;
@@ -37,7 +38,7 @@ export async function batchAcceptance(input,{env=process.env,fetcher=fetch,execu
   const passed=results.filter(r=>r.status==='pass').length;
   return {status:passed===results.length?'pass':'fail',execution:'started',scope:'provider_smoke_batch',reservation:p.reservation,counts:{selected:results.length,passed,failed:results.filter(r=>r.status==='fail').length,errors:results.filter(r=>r.status==='error').length,notRun:results.filter(r=>r.status==='not_run').length},results,recordedAt:new Date().toISOString(),disclaimer};
 }
-if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
+if(isMainModule(import.meta.url)){
   try{const flags=process.argv.slice(2);if(flags.length>1||flags.length===1&&!['--plan','--execute'].includes(flags[0]))throw fail('invalid_cli_option');const inputBytes=await readInputBytes(process.stdin,65536,()=>fail('input_too_large'));let input;try{input=parseStrictJson(new TextDecoder('utf-8',{fatal:true}).decode(inputBytes),{exactNumbers:true});}catch{throw fail('invalid_json_input');}const out=await batchAcceptance(input,{execute:flags[0]==='--execute'});console.log(JSON.stringify(out,null,2));if(out.status==='fail')process.exitCode=2;
   }catch(e){console.log(JSON.stringify({status:'error',error:e?.code&&/^[a-z_]+$/.test(e.code)?e.code:'batch_operation_failed'}));process.exitCode=1;}
 }

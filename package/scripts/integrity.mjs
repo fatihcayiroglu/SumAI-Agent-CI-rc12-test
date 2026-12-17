@@ -3,6 +3,7 @@ import {readFile,opendir,lstat} from 'node:fs/promises';
 import {resolve,join} from 'node:path';
 import {fileURLToPath,pathToFileURL} from 'node:url';
 import {createHash} from 'node:crypto';
+import {isMainModule} from './main-module.mjs';
 const manifestName='MANIFEST.sha256';
 const maxPayloadBytes=50_000_000; // Expanded payload, independent of archive compression.
 export const safePath=p=>typeof p==='string'&&p.length<=240&&/^[A-Za-z0-9_.-]+(?:\/[A-Za-z0-9_.-]+)*$/.test(p)&&p.split('/').every(x=>x.length<=255&&x!=='.'&&x!=='..'&&!x.endsWith('.')&&!/^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(x));
@@ -50,4 +51,4 @@ export async function verifyPackage(root){
   for(const p of payload){const hash=createHash('sha256').update(await readFile(join(root,p))).digest('hex');if(hash!==expected.get(p))throw bad();}
   return {status:'integrity_ok',files:payload.length,manifestSha256:createHash('sha256').update(raw,'utf8').digest('hex'),disclaimer:'Unsigned checksum manifest; no authenticity guarantee. Verify against a separately trusted release digest. Run in a stable trusted directory.'};
 }
-if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){try{if(process.argv.length!==2)throw bad();console.log(JSON.stringify(await verifyPackage(resolve(fileURLToPath(new URL('..',import.meta.url)))),null,2));}catch{console.log(JSON.stringify({status:'error',error:'package_integrity_failed'}));process.exitCode=1;}}
+if(isMainModule(import.meta.url)){try{if(process.argv.length!==2)throw bad();console.log(JSON.stringify(await verifyPackage(resolve(fileURLToPath(new URL('..',import.meta.url)))),null,2));}catch{console.log(JSON.stringify({status:'error',error:'package_integrity_failed'}));process.exitCode=1;}}

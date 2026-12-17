@@ -4,6 +4,7 @@ import {join,isAbsolute,relative,sep} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {hostPlan} from './host-layout.mjs';
 import {verifyPackage} from './integrity.mjs';
+import {isMainModule} from './main-module.mjs';
 const bad=()=>new Error('host_upgrade_status_failed');
 const within=(a,b)=>{const r=relative(a,b);return r===''||(!isAbsolute(r)&&r!=='..'&&!r.startsWith('..'+sep));};
 const overlaps=(a,b)=>within(a,b)||within(b,a);
@@ -43,7 +44,7 @@ export async function upgradeStatus(host,project,workspace,previous,next){
   previousManifestSha256:prior.manifestSha256,nextManifestSha256:expected.manifestSha256,
   disclaimer:'Read-only snapshot of three known slots; not a transaction log, host layout or publisher authenticity check. Stop writers; preserve all files. Use host-restore plan separately before any approved restoration.'};
 }
-if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
+if(isMainModule(import.meta.url)){
  try{const [host,project,workspace,previous,next,...rest]=process.argv.slice(2);
  if(rest.length||!next)throw bad();
  console.log(JSON.stringify(await upgradeStatus(host,project,workspace,previous,next),null,2));

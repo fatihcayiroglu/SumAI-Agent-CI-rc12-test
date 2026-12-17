@@ -5,6 +5,7 @@ import {release} from './release-info.mjs';
 import {verifyPackage} from './integrity.mjs';
 import {doctor} from './doctor.mjs';
 import {acceptancePlan} from './acceptance.mjs';
+import {isMainModule} from './main-module.mjs';
 const root=fileURLToPath(new URL('../',import.meta.url));
 export function testSummary(result){
   if(result.status!==0||result.error||typeof result.stdout!=='string')throw new Error('regression_failed');
@@ -31,4 +32,4 @@ export async function preflight(){
   const regression=testSummary(result);if(regression.tests!==release.testCount)throw new Error('release_test_count_mismatch');
   return {status:'offline_preflight_pass',version:release.version,recordedAt:new Date().toISOString(),environment:{platform:process.platform,arch:process.arch,node:process.versions.node},integrity,regression,localPlan:'planned_not_run',liveProviders:'not_run',agentHosts:'not_run',marketplace:'not_verified',disclaimer:'Packaged fixtures and loopback only; not live inference, an independent audit, publisher authentication or commercial approval. Report is unsigned.'};
 }
-if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){try{if(process.argv.length!==2)throw new Error('invalid_option');console.log(JSON.stringify(await preflight(),null,2));}catch{console.log(JSON.stringify({status:'error',error:'offline_preflight_failed'}));process.exitCode=1;}}
+if(isMainModule(import.meta.url)){try{if(process.argv.length!==2)throw new Error('invalid_option');console.log(JSON.stringify(await preflight(),null,2));}catch{console.log(JSON.stringify({status:'error',error:'offline_preflight_failed'}));process.exitCode=1;}}

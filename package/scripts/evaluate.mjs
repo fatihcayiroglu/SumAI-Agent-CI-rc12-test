@@ -8,6 +8,7 @@ import {snapshotRequest} from './request-data.mjs';
 // No network, code execution, model calls, or inference of reference answers.
 import {pathToFileURL} from 'node:url';
 import {validateCheck,verify} from './verify.mjs';
+import {isMainModule} from './main-module.mjs';
 const fail=()=>Object.assign(new Error('invalid_evaluation_input'),{code:'invalid_evaluation_input'});
 const object=x=>x!==null&&typeof x==='object'&&!Array.isArray(x);
 const exact=(x,keys)=>object(x)&&Object.keys(x).length===keys.length&&keys.every(k=>Object.hasOwn(x,k));
@@ -61,4 +62,4 @@ export function evaluate(input,env=process.env){
     selection[selectedStatus]++;details.push({caseId,results,selectedTargetId:chosen,selectedStatus});}
   return {status:'evaluated',caseCount:cases.size,submittedRuns:runs.size,models:totals.map(t=>({...t,accuracyAllCases:t.correct/cases.size,accuracyComplete:t.correct+t.incorrect?t.correct/(t.correct+t.incorrect):null})),selection:{...selection,accuracyAllCases:selection.correct/cases.size},details,disclaimer:'User-labeled exact-text and numeric tasks only. Reports and case linkage are unauthenticated; custom endpoint identity is not verified. Missing, failed and incomplete results count against all-case accuracy. No general model quality or independent factual verification claim. No candidate text or prompts are included in output.'};
 }
-if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){try{if(process.argv.length!==2)throw fail();const inputBytes=await readInputBytes(process.stdin,16_000_000,()=>fail());const x=parseStrictJson(new TextDecoder('utf-8',{fatal:true}).decode(inputBytes),{exactNumbers:true});console.log(JSON.stringify(evaluate(x),null,2));}catch{console.log(JSON.stringify({status:'error',error:'invalid_evaluation_input'}));process.exitCode=1;}}
+if(isMainModule(import.meta.url)){try{if(process.argv.length!==2)throw fail();const inputBytes=await readInputBytes(process.stdin,16_000_000,()=>fail());const x=parseStrictJson(new TextDecoder('utf-8',{fatal:true}).decode(inputBytes),{exactNumbers:true});console.log(JSON.stringify(evaluate(x),null,2));}catch{console.log(JSON.stringify({status:'error',error:'invalid_evaluation_input'}));process.exitCode=1;}}

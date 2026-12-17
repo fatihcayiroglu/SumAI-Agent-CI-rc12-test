@@ -5,6 +5,7 @@ import {fileURLToPath,pathToFileURL} from 'node:url';
 import {checkInstalledRelease} from './host-layout.mjs';
 import {parseStrictJson} from './strict-json.mjs';
 import {release} from './release-info.mjs';
+import {isMainModule} from './main-module.mjs';
 const source=fileURLToPath(new URL('../',import.meta.url));
 const bad=()=>new Error('host_smoke_failed');
 const allowedEnv=['PATH','Path','SystemRoot','WINDIR','TEMP','TMP','TMPDIR','HOME','USERPROFILE','COMSPEC'];
@@ -27,4 +28,4 @@ export async function hostSmoke(host,project){
   if(acceptance.execution!=='not_run')throw bad();
   return {status:'installed_cli_smoke_pass',version:release.version,host,manifestSha256:installed.integrity.manifestSha256,environment:{platform:process.platform,arch:process.arch,node:process.versions.node},checks:{layout:'pass',quickstart:'pass',racePlan:'pass',acceptancePlan:'pass'},hostExecution:'not_run',liveProviders:'not_run',network:'not_used_by_planned_commands',disclaimer:'Trusted extracted code only; installed CLI plans, not actual agent discovery, invocation, live inference or publisher authentication.'};
 }
-if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){try{if(process.argv.length!==4)throw bad();console.log(JSON.stringify(await hostSmoke(process.argv[2],process.argv[3]),null,2));}catch{console.log(JSON.stringify({status:'error',error:'host_smoke_failed'}));process.exitCode=1;}}
+if(isMainModule(import.meta.url)){try{if(process.argv.length!==4)throw bad();console.log(JSON.stringify(await hostSmoke(process.argv[2],process.argv[3]),null,2));}catch{console.log(JSON.stringify({status:'error',error:'host_smoke_failed'}));process.exitCode=1;}}

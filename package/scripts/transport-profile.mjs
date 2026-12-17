@@ -7,6 +7,7 @@ import {race} from './race.mjs';
 import {localFetch,OLLAMA_URL} from './local-network.mjs';
 import {verifyPackage} from './integrity.mjs';
 import {release} from './release-info.mjs';
+import {isMainModule} from './main-module.mjs';
 const fail=()=>new Error('transport_profile_failed');
 const text='synthetic sample '.repeat(5000);
 const body=JSON.stringify({message:{content:text},done:true,done_reason:'stop'});
@@ -48,7 +49,7 @@ export async function profileTransport(mode,{rounds=100}={}){
     return {mode,rounds,calls,peakConcurrent:peak,responseCharacters:text.length,elapsedMs:Number(elapsed.toFixed(2)),callsPerSecond:Number((calls*1000/elapsed).toFixed(2)),p50Ms:pct(.5),p95Ms:pct(.95),cloudCalls:0};
   }finally{server.closeAllConnections();await new Promise(r=>server.close(r));}
 }
-if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
+if(isMainModule(import.meta.url)){
   try{
     if(process.argv.length!==2)throw fail();
     const integrity=await verifyPackage(fileURLToPath(new URL('../',import.meta.url)));

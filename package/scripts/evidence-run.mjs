@@ -8,6 +8,7 @@ import {parseStrictJson} from './strict-json.mjs';
 import {validateEvidencePair} from './evidence-pair.mjs';
 import {matrixPlatforms,matrixRuntimes} from './evidence-matrix.mjs';
 import {reportByteLimit} from './evidence-collect.mjs';
+import {isMainModule} from './main-module.mjs';
 const bad=()=>new Error('evidence_run_failed');
 const root=fileURLToPath(new URL('../',import.meta.url));
 const allow=['PATH','Path','SystemRoot','WINDIR','TEMP','TMP','TMPDIR','HOME','USERPROFILE','COMSPEC'];
@@ -59,7 +60,7 @@ export async function runEvidence(requested){
   const memory=run(['--expose-gc',join(root,'scripts','memory-gate.mjs')],240000);
   return writePair(directory,preflight,memory,integrity,environment);
 }
-if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
+if(isMainModule(import.meta.url)){
   try{if(process.argv.length!==3)throw bad();console.log(JSON.stringify(await runEvidence(process.argv[2]),null,2));}
   catch{console.log(JSON.stringify({status:'error',error:'evidence_run_failed'}));process.exitCode=1;}
 }

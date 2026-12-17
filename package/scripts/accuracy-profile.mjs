@@ -6,6 +6,7 @@ import {evaluate} from './evaluate.mjs';
 import {EXECUTABLE_PROVIDER_IDS} from './providers.mjs';
 import {hasDenseEntries} from './dense-array.mjs';
 import {snapshotRequest} from './request-data.mjs';
+import {isMainModule} from './main-module.mjs';
 const fail=()=>Object.assign(new Error('invalid_accuracy_profile'),{code:'invalid_accuracy_profile'});
 const exact=(x,keys)=>x!==null&&typeof x==='object'&&!Array.isArray(x)&&Object.keys(x).length===keys.length&&keys.every(k=>Object.hasOwn(x,k));
 const int=(x,min,max)=>Number.isSafeInteger(x)&&x>=min&&x<=max;
@@ -41,4 +42,4 @@ export function accuracyOrder(configs,profile,task,minSamples=10){
   const ranked=safeConfigs.filter(eligible).sort((a,b)=>get(b).correct-get(a).correct);
   let i=0;return safeConfigs.map(p=>eligible(p)?ranked[i++]:p);
 }
-if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){try{if(process.argv.length!==2)throw fail();const inputBytes=await readInputBytes(process.stdin,16_000_000,()=>fail());console.log(JSON.stringify(buildProfile(parseStrictJson(new TextDecoder('utf-8',{fatal:true}).decode(inputBytes),{exactNumbers:true})),null,2));}catch{console.log(JSON.stringify({status:'error',error:'invalid_accuracy_profile'}));process.exitCode=1;}}
+if(isMainModule(import.meta.url)){try{if(process.argv.length!==2)throw fail();const inputBytes=await readInputBytes(process.stdin,16_000_000,()=>fail());console.log(JSON.stringify(buildProfile(parseStrictJson(new TextDecoder('utf-8',{fatal:true}).decode(inputBytes),{exactNumbers:true})),null,2));}catch{console.log(JSON.stringify({status:'error',error:'invalid_accuracy_profile'}));process.exitCode=1;}}

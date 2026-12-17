@@ -7,6 +7,7 @@ const evidenceProviders=EXECUTABLE_PROVIDER_IDS.filter(p=>p!=='custom');
 import {parseStrictJson} from './strict-json.mjs';
 // Offline summary of explicitly supplied race reports; no network or persistence.
 import {pathToFileURL} from 'node:url';
+import {isMainModule} from './main-module.mjs';
 const invalid=()=>Object.assign(new Error('invalid_benchmark_report'),{code:'invalid_benchmark_report'});
 const checks=['number','json','javascript-script-syntax'];
 const safeCount=n=>Number.isSafeInteger(n)&&n>=0;
@@ -36,6 +37,6 @@ export function summarize(runs,env=process.env){
   const percentile=(a,p)=>a.length?a[Math.ceil(a.length*p)-1]:null;
   return {status:'summarized',runs:runs.length,models:[...models.values()].map(({latencies,...m})=>{latencies.sort((a,b)=>a-b);return {...m,completionRate:m.attempted?m.complete/m.attempted:null,p50LatencyMs:percentile(latencies,.5),p95LatencyMs:percentile(latencies,.95)};}),disclaimer:'Descriptive statistics of supplied runs, including failed call latency. Unauthenticated samples; no causal, factual-quality, or general model ranking claims. Check passes require recognized completion; syntax checks do not establish correctness.'};
 }
-if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
+if(isMainModule(import.meta.url)){
   try{if(process.argv.length!==2)throw invalid();const inputBytes=await readInputBytes(process.stdin,16_000_000,()=>invalid());console.log(JSON.stringify(summarize(parseStrictJson(new TextDecoder('utf-8',{fatal:true}).decode(inputBytes),{exactNumbers:true})),null,2));}catch{console.log(JSON.stringify({status:'error',error:'invalid_benchmark_report'}));process.exitCode=1;}
 }

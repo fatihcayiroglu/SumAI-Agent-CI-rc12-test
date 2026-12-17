@@ -5,6 +5,7 @@ import {pathToFileURL} from 'node:url';
 import {hostPlan,checkInstalledRelease} from './host-layout.mjs';
 import {verifyPackage} from './integrity.mjs';
 import {installHost} from './host-install.mjs';
+import {isMainModule} from './main-module.mjs';
 const bad=()=>new Error('host_restore_failed');
 const within=(a,b)=>{const r=relative(a,b);return r===''||(!isAbsolute(r)&&r!=='..'&&!r.startsWith('..'+sep));};
 const overlaps=(a,b)=>within(a,b)||within(b,a);
@@ -37,7 +38,7 @@ export async function restoreHost(host,project,workspace,previous,{execute=false
   await checkInstalledRelease(host,base,prior);
   return {...report,status:'restored_layout_verified',disclaimer:'Retained backup is not removed. Stable trusted trees and stopped hosts required; not crash-atomic. No host execution or live inference.'};
 }
-if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
+if(isMainModule(import.meta.url)){
   try{const [host,project,workspace,previous,flag,...rest]=process.argv.slice(2);
     if(rest.length||!previous||(flag!==undefined&&flag!=='--execute'))throw bad();
     console.log(JSON.stringify(await restoreHost(host,project,workspace,previous,{execute:flag==='--execute'}),null,2));

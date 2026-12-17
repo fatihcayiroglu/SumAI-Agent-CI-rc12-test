@@ -5,6 +5,7 @@ import {fileURLToPath,pathToFileURL} from 'node:url';
 import {hostPlan,checkInstalledRelease} from './host-layout.mjs';
 import {installHost} from './host-install.mjs';
 import {verifyPackage} from './integrity.mjs';
+import {isMainModule} from './main-module.mjs';
 const sourceRoot=fileURLToPath(new URL('../',import.meta.url));
 const bad=()=>new Error('host_upgrade_failed');
 const within=(a,b)=>{const r=relative(a,b);return r===''||(!isAbsolute(r)&&r!=='..'&&!r.startsWith('..'+sep));};
@@ -58,7 +59,7 @@ export async function upgradeHost(host,project,previous,{source=sourceRoot,execu
     backupRetained:status==='upgraded_layout_verified'?true:status==='upgrade_recovery_required'?null:false,
     disclaimer:'Stop hosts and other writers. Not crash-atomic; retained workspace may require manual recovery. No host execution or live inference.'};
 }
-if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
+if(isMainModule(import.meta.url)){
   try{
     const [host,project,previous,flag,...rest]=process.argv.slice(2);
     if(rest.length||!previous||(flag!==undefined&&flag!=='--execute'))throw bad();

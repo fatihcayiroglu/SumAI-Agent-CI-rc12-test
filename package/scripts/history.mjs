@@ -9,6 +9,7 @@ import {posix,win32} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {summarize} from './benchmark.mjs';
 import {EXECUTABLE_PROVIDER_IDS,PROVIDER_KEY_ENVS} from './providers.mjs';
+import {isMainModule} from './main-module.mjs';
 const fail=()=>Object.assign(new Error('invalid_history'),{code:'invalid_history'});
 const object=x=>x!==null&&typeof x==='object'&&!Array.isArray(x);
 const exact=(x,keys)=>object(x)&&Object.keys(x).every(k=>keys.includes(k));
@@ -87,6 +88,6 @@ export async function saveNew(path,state,env=process.env){
 export function cleanupHistoryOrphans(directory,options={}){
   return cleanupOrphans(directory,{...options,purpose:'history'});
 }
-if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
+if(isMainModule(import.meta.url)){
   try{const args=process.argv.slice(2);if(args.length!==0&&(args.length!==2||args[0]!=='--save-new'))throw fail();const inputBytes=await readInputBytes(process.stdin,16_000_000,()=>fail());const out=updateHistory(parseStrictJson(new TextDecoder('utf-8',{fatal:true}).decode(inputBytes),{exactNumbers:true}));if(args.length)await saveNew(args[1],out.snapshot);console.log(JSON.stringify(out,null,2));}catch{console.log(JSON.stringify({status:'error',error:'history_operation_failed'}));process.exitCode=1;}
 }

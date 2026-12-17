@@ -7,6 +7,7 @@ import {release} from './release-info.mjs';
 import {verifyPackage} from './integrity.mjs';
 import {fileURLToPath,pathToFileURL} from 'node:url';
 import {race} from './race.mjs';
+import {isMainModule} from './main-module.mjs';
 const MiB=1024*1024;
 export const policy=Object.freeze({rounds:1000,interval:100,warmup:200,heapGrowthBytes:8*MiB,arrayBufferGrowthBytes:8*MiB,externalGrowthBytes:16*MiB});
 const fields=['heapUsed','arrayBuffers','external','rss'];
@@ -65,6 +66,6 @@ export async function memoryGate({nativeDiagnostic=false}={}){
     disclaimer:nativeDiagnostic?'Separate native local HTTP diagnostic using the same provisional retention thresholds, not a substitute for required fetch-based matrix evidence. Synthetic loopback only, forced GC; RSS informational; no proof of leak absence or production capacity.':'Synthetic loopback only, forced GC, provisional engineering thresholds. RSS is informational; passing is not proof of leak absence or production capacity.'};
 }
 
-if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
+if(isMainModule(import.meta.url)){
   try{const nativeDiagnostic=process.argv.length===3&&process.argv[2]==='--native-diagnostic';if(process.argv.length!==2&&!nativeDiagnostic)throw Error('invalid_option');const r=await memoryGate({nativeDiagnostic});console.log(JSON.stringify(r,null,2));if(r.status!==(nativeDiagnostic?'native_retention_diagnostic_pass':'retention_gate_pass'))process.exitCode=1;}catch{console.log(JSON.stringify({status:'error',error:'memory_gate_failed'}));process.exitCode=1;}
 }

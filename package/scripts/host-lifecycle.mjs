@@ -13,6 +13,7 @@ import {upgradeStatus} from './host-upgrade-status.mjs';
 import {hostSmoke} from './host-smoke.mjs';
 import {removeHost} from './host-remove.mjs';
 import {restoreHost} from './host-restore.mjs';
+import {isMainModule} from './main-module.mjs';
 const source=fileURLToPath(new URL('../',import.meta.url));
 const hosts=['claude-code','codex','cursor'];
 const bad=()=>new Error('host_lifecycle_failed');
@@ -53,7 +54,7 @@ export async function hostLifecycle(){
   return {status:'offline_host_lifecycle_pass',version:release.version,manifestSha256:integrity.manifestSha256,environment:{platform:process.platform,arch:process.arch,node:process.versions.node},results,hostExecution:'not_run',liveProviders:'not_run',disclaimer:'Synthetic previous release and temporary project layouts only; not a real agent invocation, live inference, crash recovery or cross-platform acceptance. Unsigned report.'};
  }finally{await rm(root,{recursive:true,force:true});}
 }
-if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
+if(isMainModule(import.meta.url)){
  try{if(process.argv.length!==2)throw bad();console.log(JSON.stringify(await hostLifecycle(),null,2));}
  catch{console.log(JSON.stringify({status:'error',error:'host_lifecycle_failed'}));process.exitCode=1;}
 }

@@ -7,6 +7,7 @@ import {verifyPackage} from './integrity.mjs';
 import {release} from './release-info.mjs';
 import {assessRetention,policy} from './memory-gate.mjs';
 import {parseStrictJson} from './strict-json.mjs';
+import {isMainModule} from './main-module.mjs';
 const invalid=()=>new Error('evidence_pair_invalid');
 const digest=x=>typeof x==='string'&&/^[0-9a-f]{64}$/.test(x);
 const expectedPlatforms=['linux','win32','darwin'];
@@ -21,6 +22,6 @@ export function validateEvidencePair(preflight,memory,integrity){
   if(actual.status!=='retention_gate_pass'||memory.status!==actual.status||!isDeepStrictEqual(memory.metrics,actual.metrics)||!isDeepStrictEqual(memory.rssInformational,actual.rssInformational))throw invalid();
   return {status:'offline_evidence_pair_pass',version:release.version,manifestSha256:integrity.manifestSha256,environment:{platform:e.platform,arch:e.arch,node:e.node},tests:s.tests,calls:memory.calls,liveProviders:'not_run',agentHosts:'not_run',marketplace:'not_verified',disclaimer:'Consistency of unsigned supplied reports only. Not provenance, actual execution, cross-platform matrix acceptance, leak absence, live API, host or commercial approval.'};
 }
-if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
+if(isMainModule(import.meta.url)){
   try{if(process.argv.length!==2)throw invalid();const inputBytes=await readInputBytes(process.stdin,1_000_000,()=>invalid());const input=parseStrictJson(new TextDecoder('utf-8',{fatal:true}).decode(inputBytes),{exactNumbers:true});if(!input||Object.keys(input).length!==2||!Object.hasOwn(input,'preflight')||!Object.hasOwn(input,'memory'))throw invalid();const integrity=await verifyPackage(fileURLToPath(new URL('../',import.meta.url)));console.log(JSON.stringify(validateEvidencePair(input.preflight,input.memory,integrity),null,2));}catch{console.log(JSON.stringify({status:'error',error:'evidence_pair_invalid'}));process.exitCode=1;}
 }
