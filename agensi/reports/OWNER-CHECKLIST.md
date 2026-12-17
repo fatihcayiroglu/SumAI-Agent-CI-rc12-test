@@ -1,5 +1,9 @@
 # Remaining external acceptance and owner approvals
 
+Owner decision of 2026-12-17: the existing prices and plans stay as they are. Technical work,
+packaging and tests continue; only the commercial publication decision waits until Agensi
+confirms the commercial model. The owner is sending Agensi the questions in item 6 himself.
+
 Every item below needs the owner, an external account or real credentials. None was done in this
 work. Order is a suggestion.
 

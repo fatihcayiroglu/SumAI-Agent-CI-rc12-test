@@ -157,7 +157,7 @@ Release: `agensi/release/SumAI-Agent-Agensi.zip`, 1,287,756 bytes, 21 files, SHA
 | `node --test agensi/tests/agensi-distribution.test.mjs` | 0 | 43/43 |
 | `node --test verification/rc87-beta-journeys.test.mjs` | 0 | 12/12 |
 
-Nine-environment CI and full numbers: `agensi/reports/TEST-RESULTS.md`. Owner decisions (annual price vs whole-percent discount, Founder Lifetime and its 500 cap, Free quotas, no entitlement API, Türkiye payouts via Zoneless USDC): `agensi/reports/COMMERCIAL-COMPATIBILITY.md` and `OWNER-CHECKLIST.md`.
+Owner decision (2026-12-17): prices and plans stay unchanged; technical work continues; only the commercial publication decision waits for Agensi's answers, which the owner requests himself. Independent ZIP readers (Info-ZIP, Python) and 5x repeats of the new suites were added to the evidence. Nine-environment CI and full numbers: `agensi/reports/TEST-RESULTS.md`. Owner decisions (annual price vs whole-percent discount, Founder Lifetime and its 500 cap, Free quotas, no entitlement API, Türkiye payouts via Zoneless USDC): `agensi/reports/COMMERCIAL-COMPATIBILITY.md` and `OWNER-CHECKLIST.md`.
 
 ## Open backlog
 

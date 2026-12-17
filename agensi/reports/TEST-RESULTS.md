@@ -20,7 +20,19 @@ Agensi tool or payment was used. Fixture results are not live inference evidence
 The RC87 regression (1240 tests) is contained unchanged in the 1258; 18 tests were added
 (15 commercial task, 3 trace CLI). No test was removed, skipped or weakened.
 
-## Nine-environment CI (GitHub Actions run 50026378852, commit 50446f3)
+## Additional checks after the owner's hold on publication (2026-12-17)
+
+| Check | Result |
+|---|---|
+| `unzip -tq` (Info-ZIP) on the committed ZIP | No errors |
+| Python `zipfile.testzip()` and header inspection | No bad entries; 21 files, all stored, UTF-8 names, fixed 1980-01-01 time, sorted, no duplicate or unsafe paths |
+| Each script extracted by Python, copied alone to an empty directory, `node --check` | 14/14 pass |
+| Each extracted script run alone with an empty environment and empty stdin | 14/14 start; 12 return a structured JSON input error, `doctor` reports, `resource-check` gives `fixture_passed`; no module-resolution error |
+| `agensi-distribution` ×5 | 43/43 each run |
+| `rc88-commercial-task` + `rc88-trace-cli` ×5 | 18/18 each run |
+| Plan, payment, licence, commercial-gate and usage-accounting sources vs `sumai-agent-rc87` (1fa4eac) | Identical; plan prices and limits stay pinned by `rc82-plans` |
+
+## Nine-environment CI (GitHub Actions run 50026378852 at 50446f3, repeated by run 50028206442 at 26bbc02)
 
 Each environment ran the package suite, the Agensi distribution tests and the beta journeys.
 
