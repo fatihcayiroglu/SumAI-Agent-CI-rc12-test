@@ -3,12 +3,12 @@
 ## Mevcut Sürüm ve Kaynak Durumu
 
 - Çalışma ağacı: `C:\Users\fatih\SumAI-Agent`
-- Sürüm kimliği: `1.0-rc84` (`scripts/release-info.mjs`, `testCount:1137`)
+- Sürüm kimliği: `1.0-rc85` (`scripts/release-info.mjs`, `testCount:1157`); önceki aday `1.0-rc84` (`testCount:1137`)
 - Kaynak modülleri: 63 `scripts/*.mjs`
-- Test dosyaları: 94 `tests/*.test.mjs`
-- Toplam regresyon testi: 1137 (Windows Node.js v26.13.0: 1136 PASS, 1 ortam kaynaklı FAIL, 0 SKIP)
-- Son bütünlük doğrulaması: `integrity_ok`, 176 dosya; güncel manifest SHA-256 değeri `MANIFEST.sha256` ve dış teslim raporunda kayıtlıdır (checkpoint kendisi manifest kapsamında olduğu için burada tekrarlanmaz)
-- `.git` yok; değişiklik geçmişi dosya bazlı izlenir. RC78 tabanına ait diff artefaktı bu nedenle doğrudan üretilemez; dosya değişiklik özeti teslim klasöründe tutulur.
+- Test dosyaları: 97 `tests/*.test.mjs` (RC85: +3 yeni dosya)
+- Toplam regresyon testi: 1157 (Linux x64 Node.js v22.23.5: 1157 PASS, 0 FAIL, 0 SKIP). RC84 Windows Node.js v26.13.0 sonucu 1136/1137 idi; RC85 Windows'ta henüz çalıştırılmadı.
+- Son bütünlük doğrulaması: `integrity_ok`, 179 dosya (manifest depo kökündeki `tools/regenerate-manifest.mjs` ile üretildi; araç RC84 manifestini bayt bayt yeniden üretir); güncel manifest SHA-256 değeri `MANIFEST.sha256` ve dış teslim raporunda kayıtlıdır (checkpoint kendisi manifest kapsamında olduğu için burada tekrarlanmaz)
+- Git: özel depo `sumai-agent-rc85` dalı (taban `sumai-agent-rc84`). Ayrıntılı ilerleme kaydı depo kökünde `TAKEOVER_PROGRESS.md`.
 
 ## Bu Oturumda Tamamlanan İşler
 
@@ -47,7 +47,30 @@
 - `tests/rc84-commercial-gate.test.mjs` (9 test) ve `tests/rc84-orchestrator-integration.test.mjs` (7 test) eklendi; sağlayıcı kataloğu kaynaklı regresyonlar giderildi.
 - Yeni belgeler: `references/providers.md`, `references/commercial.md`, `references/payments-turkiye.md`; `references/marketplace-draft.md` sağlayıcı kataloğuyla uyumlu hale getirildi.
 
-## Test Komutları ve Gerçek Sonuçlar (Windows, Node.js v26.13.0)
+### RC85 — Bağımsız tam kaynak denetimi ve doğrulanmış düzeltmeler (Claude devralma)
+Her bulgu değiştirilmemiş RC84 kodunda çalıştırılabilir bir yeniden üretimle doğrulandı; her biri için önce başarısız olan, düzeltmeden sonra geçen regresyon testi eklendi. Mevcut hiçbir doğrulama zayıflatılmadı, silinmedi veya atlanmadı.
+- `usage-accounting.mjs` (P1): kilit bekleme süresi dondurulmuş saatle hesaplandığı için `lockTimeoutMs` hiç devreye girmiyor, canlı bir kilit sahibi karşısında işlem süresiz askıda kalıyordu; bayat kilit tespiti de bekleme boyunca güncellenmiyordu. Bekleme artık monoton saatle sınırlı, bayatlık her turda yeniden değerlendiriliyor. Oluşturma ile yazma arasında çöken süreçten kalan boş/okunamaz kilit dosya yaşıyla geri alınıyor. Kilit sahiplik jetonu taşıyor; işlem başka sahibin kilidini silmiyor; bayat kilit atomik olarak kenara taşınıp içeriği doğrulanmadan silinmiyor. `months` alanı dizi olan durum dosyası artık bozuk sayılıyor.
+- `task-orchestrator.mjs` (P1): açık `estimateUsd` belirlenebilir planlı tahmini düşürüp fiyatlı bulut görevini harcama limitinin altına sokabiliyordu (`estimateUsd:0` ile 1 ücretli çağrı doğrulandı); artık açık tahmin yalnızca yükseltebilir. Çok hedefli yarış `advanced:false` ile standart göreve düşürülebiliyordu; artık reddediliyor. İstek ve ortam bir kez anlık görüntüleniyor; planlanan/rezerve edilen istek ile yürütülen istek aynı.
+- `cost-policy.mjs` (P1): yalnızca kendi veri alanları okunuyor; kalıtılmış veya prototip kirlenmesiyle gelen limitler (ör. `Infinity`) yok sayılıyor.
+- `license.mjs` (P1): saat imzalı `issuedAt` değerinden önceyse (saat geri alma) entitlement `clock_before_issue` ile reddediliyor; tolerans `maxClockSkewMs` (varsayılan 5 dk, en çok 24 sa).
+- `commercial-gate.mjs` (P2): yürütme sonrası commit hatası sonucu kaybetmiyor; hata `executed:true` ve `result` taşıyor.
+- `combined.mjs` (P1): rezervasyon çağrı sayısı yarış yeniden denemelerini içermiyordu; `maxCalls` aşılabiliyordu.
+- `race.mjs` (P1/P2): yeniden denemede önceki başarısız denemeler gözlenen maliyette 0 sayılıyordu (artık `null`); başka hedef devre kesiciyi açtıktan sonra bekleme sonrası yeniden deneme gönderilmiyor.
+- `credentials.mjs` (P2): satır sonu ve başıboş ters eğik çizgiden sonra gelen kaçışlı kimlik bilgisi tespit edilemiyordu.
+- `providers.mjs` (P2): `selectCapableTargets` hedef getter'larını çalıştırmıyor (kontrol/kullanım yarışı kapandı).
+- `sse.mjs` (P2): bekleyen okuma sırasında iptal artık sonuçlanıyor ve kaynak serbest bırakılıyor; tamponunu yeniden kullanan üreticilerin parçaları kopyalanıyor.
+- `atomic-storage.mjs` (P2): sahip kaydı yazımı başarısız olunca kalan `.owner` temizleniyor; kesilmiş/sırasız taramada yalnız sahip kaydı silinip geçici dosya kalıcı yetim bırakılmıyor.
+- `tests/rc84-commercial-gate.test.mjs` (test bütünlüğü): imza kurcalama fixture'ı son iki base64url karakterini `AA` yaparak oluşturuluyordu; Ed25519 S değerinin son baytının üst bitleri çoğunlukla sıfır olduğundan bu, anahtarların ~%6'sında imzayı hiç değiştirmiyor ve test rastgele başarısız oluyordu (4000 anahtarda 229 kez doğrulandı). Kurcalama artık R'nin bir bitini çevirerek deterministik; doğrulama aynı.
+- `tests/release.test.mjs`: symlink testi bayt-özdeş hedeflerle güçlendirildi (yalnız bağlantı tespiti reddi açıklayabilir); Windows'ta yetkisiz dosya symlink'i EPERM verirse gerçek NTFS junction ile dizin bağlantısı ayrıca sınanıyor ve kullanılan mekanizma tanı satırında raporlanıyor. Gerçek Windows çalıştırması hâlâ gerekli.
+
+## RC85 Test Komutları ve Gerçek Sonuçlar (Linux x64, Node.js v22.23.5)
+
+- `node scripts/integrity.mjs` → `integrity_ok`, 179 dosya.
+- `node scripts/test-all.mjs` → 1157 test, 1157 PASS, 0 FAIL/SKIP/TODO/CANCELLED.
+- `node scripts/preflight.mjs` → `offline_preflight_pass` (1.0-rc85).
+- Ayrıntılı komutlar, çıkış kodları ve kalan iş listesi: depo kökünde `TAKEOVER_PROGRESS.md`.
+
+## RC84 Test Komutları ve Gerçek Sonuçlar (Windows, Node.js v26.13.0)
 
 - Odaklı RC81/RC84: `rtk proxy node --test tests/rc84-commercial-gate.test.mjs tests/rc84-orchestrator-integration.test.mjs tests/rc81-runtime-providers.test.mjs` → **22/22 PASS**.
 - Tam paket: `rtk proxy cmd /c "node scripts/test-all.mjs > %TEMP%\sumai-rc84-full.log 2>&1"` → **1137 test, 1136 PASS, 1 FAIL, 0 SKIP** (süre ~20.7 sn).
@@ -66,7 +89,7 @@
 - Windows symlink fixture kısıtı nedeniyle 1 test bu ortamda başarısız; Linux/macOS veya yükseltilmiş Windows ortamında ayrıca doğrulanmalıdır.
 - Canlı ödeme hesabı, gerçek işlem, marketplace yayını, hukuki/vergi teyidi ve ticari sözleşme için yetki yok. Paddle/Lemon Squeezy/Polar Türkiye uygunluğu doğrulanmadı; `references/payments-turkiye.md` açık soruları listeliyor.
 - Agensi'nin belgelenmemiş API/MCP/araç kimlikleri, faturalama, abonelik ve entitlement yetenekleri doğrulanmadı; yalnızca açık bir `unverified_boundary` vardır.
-- `v1.0.0` kararlı sürüm etiketi verilmedi; son doğrulanmış aday `1.0-rc84`'tür.
+- `v1.0.0` kararlı sürüm etiketi verilmedi; son doğrulanmış aday `1.0-rc85`'tir (yalnız Linux'ta doğrulandı).
 
 ## Sonraki Adım
 
