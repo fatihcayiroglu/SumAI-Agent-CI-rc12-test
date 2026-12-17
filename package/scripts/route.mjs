@@ -8,10 +8,29 @@ import {PROVIDERS as PROVIDER_CATALOG,selectCapableTargets} from './providers.mj
 const fail=(code='invalid_routing')=>Object.assign(new Error(code),{code});
 const TASKS=['general','code','math','writing','analysis'];
 const POLICIES=['given-order','local-first','lowest-estimate','task-fit','observed-performance','observed-accuracy'];
+// RC87: optional session stickiness. A caller that continues a conversation can name the
+// target it used last; if that target is still configured and eligible it is moved to the
+// front, so fallback keeps the same provider (and any provider-side prompt cache) instead of
+// switching. It never adds a target, never bypasses capability or privacy filtering and never
+// changes which targets a parallel race calls.
+function sticky(ordered,session){
+  if(session===undefined)return {ordered,session:null};
+  if(!session||typeof session!=='object'||Array.isArray(session)||Object.keys(session).some(k=>!['previousTargetId'].includes(k))||typeof session.previousTargetId!=='string'||!/^[a-z][a-z0-9_-]{0,39}$/.test(session.previousTargetId))throw fail();
+  const i=ordered.findIndex(p=>p.targetId===session.previousTargetId);
+  if(i<0)return {ordered,session:{previousTargetId:session.previousTargetId,kept:false,reason:'previous_target_unavailable',cacheContinuity:'switched'}};
+  return {ordered:[ordered[i],...ordered.slice(0,i),...ordered.slice(i+1)],session:{previousTargetId:session.previousTargetId,kept:true,reason:i===0?'already_first':'promoted_previous_target',cacheContinuity:'same_target_first'}};
+}
 export function route(configs, costs, routing){
   if(routing===undefined)return {ordered:configs,policy:'given-order',task:null};
-  routing=snapshotFields(routing,{policy:"invalid_routing",task:"invalid_routing",capabilities:"invalid_routing",history:"invalid_routing",minSamples:"invalid_routing",accuracyProfile:"invalid_routing",requirements:"invalid_routing"},"invalid_routing");
-  if(!routing||typeof routing!=='object'||Array.isArray(routing)||Object.keys(routing).some(k=>!['policy','task','capabilities','history','minSamples','accuracyProfile','requirements'].includes(k)))throw fail();
+  routing=snapshotFields(routing,{policy:"invalid_routing",task:"invalid_routing",capabilities:"invalid_routing",history:"invalid_routing",minSamples:"invalid_routing",accuracyProfile:"invalid_routing",requirements:"invalid_routing",session:"invalid_routing"},"invalid_routing");
+  if(!routing||typeof routing!=='object'||Array.isArray(routing)||Object.keys(routing).some(k=>!['policy','task','capabilities','history','minSamples','accuracyProfile','requirements','session'].includes(k)))throw fail();
+  const {session,...rest}=routing;
+  const out=policyRoute(configs,costs,rest);
+  if(session===undefined)return out;
+  const s=sticky(out.ordered,session);
+  return {...out,ordered:s.ordered,session:s.session};
+}
+function policyRoute(configs,costs,routing){
   const {policy='given-order',task,capabilities={},history,minSamples,accuracyProfile,requirements}=routing;
   if(!POLICIES.includes(policy)|| (task!==undefined&&!TASKS.includes(task))||!capabilities||typeof capabilities!=='object'||Array.isArray(capabilities))throw fail();
   if(policy==='task-fit'&&task===undefined)throw fail();

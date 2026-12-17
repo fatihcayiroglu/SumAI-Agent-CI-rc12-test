@@ -7,6 +7,7 @@ import {pathToFileURL} from 'node:url';
 import {planDetails} from './race.mjs';
 import {judgePlanDetails,judge} from './judge.mjs';
 import {isMainModule} from './main-module.mjs';
+import {validatePrivacyPolicy,samePrivacyPolicy} from './privacy-policy.mjs';
 const fail=code=>Object.assign(new Error(code),{code});
 const exact=(x,keys)=>x!==null&&typeof x==='object'&&!Array.isArray(x)&&Object.keys(x).every(k=>keys.includes(k));
 const integer=(x,min,max)=>Number.isSafeInteger(x)&&x>=min&&x<=max;
@@ -19,6 +20,8 @@ export function combinedPlan(input,env=process.env){
   const race=planDetails(input.raceRequest,env),a=race.planned;let review;try{review=judgePlanDetails(input.judgeRequest,env);}catch(e){if(e?.code==='duplicate_judge_model')throw fail('combined_candidate_mismatch');throw e;}
   const b=review.planned;
   if(input.raceRequest.prompt!==input.judgeRequest.prompt)throw fail('combined_prompt_mismatch');
+  // RC87: the judge receives candidate text from the race, so it must run under the same privacy policy.
+  if(!samePrivacyPolicy(validatePrivacyPolicy(input.raceRequest.privacy),validatePrivacyPolicy(input.judgeRequest.privacy)))throw fail('combined_privacy_mismatch');
   if(a.targets.some(t=>t.provider===b.targets[0].provider))throw fail('combined_judge_not_distinct');
   const matched=new Set();
   for(const c of input.judgeRequest.candidates){

@@ -20,6 +20,8 @@ import {validateRecovery,recoveryGate} from './recovery.mjs';
 import {reviewPacket,failureCategory,retryAfterSeconds} from './review.mjs';
 import {validateRetry,plannedAttempts,executeWithRetry,sleep as abortableSleep} from './resilience.mjs';
 import {isMainModule} from './main-module.mjs';
+import {validatePrivacyPolicy,admitTargets} from './privacy-policy.mjs';
+import {validatePricingOptions,lookupPrice,categoryCost,PRICING_DISCLAIMER} from './pricing.mjs';
 
 // Executable transports come from the single capability catalog. Agensi is omitted
 // until an officially documented connector is available; it can still participate
@@ -36,11 +38,11 @@ const LOCAL_IDS=new Set(Object.keys(PROVIDER_CATALOG).filter(isLocalProvider));
 const fail=(code)=>Object.assign(new Error(code),{code});
 const int=(n,min,max)=>Number.isInteger(n)&&n>=min&&n<=max;
 const ownData=d=>d!==undefined&&d.enumerable&&Object.hasOwn(d,'value');
-export function validate(input, env=process.env) {
+export function validate(input, env=process.env, {now=Date.now}={}) {
   env=snapshotEnv(env);
-  input=snapshotFields(input,{prompt:'invalid_prompt',targets:'invalid_providers',providers:'invalid_providers',allowCloud:'cloud_consent_required',maxTokens:'invalid_limits',timeoutMs:'invalid_limits',check:'invalid_check',mode:'invalid_mode',maxCloudCalls:'cloud_call_limit',estimatedBudgetUsd:'invalid_budget',rates:'invalid_rates',routing:'invalid_routing',maxConcurrency:'invalid_concurrency',maxTotalCalls:'invalid_total_limits',maxTotalOutputTokens:'invalid_total_limits',circuitBreaker:'invalid_circuit_breaker',recovery:'invalid_recovery',retry:'invalid_retry'},'invalid_input','unknown_input_field');
+  input=snapshotFields(input,{prompt:'invalid_prompt',targets:'invalid_providers',providers:'invalid_providers',allowCloud:'cloud_consent_required',maxTokens:'invalid_limits',timeoutMs:'invalid_limits',check:'invalid_check',mode:'invalid_mode',maxCloudCalls:'cloud_call_limit',estimatedBudgetUsd:'invalid_budget',rates:'invalid_rates',routing:'invalid_routing',maxConcurrency:'invalid_concurrency',maxTotalCalls:'invalid_total_limits',maxTotalOutputTokens:'invalid_total_limits',circuitBreaker:'invalid_circuit_breaker',recovery:'invalid_recovery',retry:'invalid_retry',privacy:'invalid_privacy_policy',pricing:'invalid_pricing'},'invalid_input','unknown_input_field');
   if(!input || typeof input!=='object' || Array.isArray(input)) throw fail('invalid_input');
-  if(Object.keys(input).some(k=>!['prompt','targets','providers','allowCloud','maxTokens','timeoutMs','check','mode','maxCloudCalls','estimatedBudgetUsd','rates','routing','maxConcurrency','maxTotalCalls','maxTotalOutputTokens','circuitBreaker','recovery','retry'].includes(k)))throw fail('unknown_input_field');
+  if(Object.keys(input).some(k=>!['prompt','targets','providers','allowCloud','maxTokens','timeoutMs','check','mode','maxCloudCalls','estimatedBudgetUsd','rates','routing','maxConcurrency','maxTotalCalls','maxTotalOutputTokens','circuitBreaker','recovery','retry','privacy','pricing'].includes(k)))throw fail('unknown_input_field');
   if(typeof input.prompt!=='string'||!input.prompt.trim()||input.prompt.length>24000) throw fail('invalid_prompt');
   const multi=Object.hasOwn(input,'targets');
   if(multi&&Object.hasOwn(input,'providers')) throw fail('ambiguous_targets');
@@ -68,6 +70,10 @@ export function validate(input, env=process.env) {
   if(containsCredential(input.prompt,knownKeys)||knownKeys.some(key=>configs.flatMap(q=>[q.model,q.targetId,...(q.id==='custom'?[q.url]:[])]).some(v=>v.includes(key))))throw fail('credential_in_input');
   if(configs.some(p=>p.id==='custom'&&Object.entries(PROVIDERS).some(([id,q])=>id!=='custom'&&q.key&&env[q.key]===p.key)))throw fail('custom_key_reuse');
   if(new Set(configs.map(p=>JSON.stringify([p.id,p.model]))).size!==configs.length) throw fail('duplicate_model');
+  // RC87: privacy admission covers every approved target before routing, so fallback order,
+  // retries and recovery can only ever reach admitted targets.
+  const nowMs=input.privacy!==undefined||input.pricing!==undefined?now():null;
+  const privacy=admitTargets(validatePrivacyPolicy(input.privacy),configs.map(p=>({targetId:p.targetId,provider:p.id})),nowMs);
   const mode=(input.mode===undefined?'parallel':input.mode);
   if(!['parallel','fallback'].includes(mode)) throw fail('invalid_mode');
   const cloudTargets=configs.filter(p=>p.key).length;
@@ -78,7 +84,21 @@ export function validate(input, env=process.env) {
   // Buyer-supplied price estimates only; no claim of a provider-enforced dollar cap.
   const budget=input.estimatedBudgetUsd;
   if(budget!==undefined && (typeof budget!=='number'||!Number.isFinite(budget)||budget<0||budget>1000)) throw fail('invalid_budget');
-  const suppliedRates=(input.rates===undefined?{}:input.rates);
+  // RC87: a versioned offline price catalog is an alternative to per-request rates, never both.
+  if(input.pricing!==undefined&&input.rates!==undefined)throw fail('ambiguous_pricing');
+  const pricing=validatePricingOptions(input.pricing,Object.keys(PROVIDERS));
+  const priceEntries={},pricingTargets=[];
+  if(pricing){
+    for(const p of configs){
+      if(!p.key)continue;
+      const found=lookupPrice(pricing,p.id,p.model,nowMs);
+      if(found.status==='invalid_future_retrieval')throw fail('invalid_pricing_catalog');
+      if(found.status==='stale'&&pricing.onStale==='refuse')throw Object.assign(fail('pricing_stale'),{targetId:p.targetId});
+      if(found.status==='priced')priceEntries[p.targetId]=found.entry;
+      pricingTargets.push({targetId:p.targetId,status:found.status,...(found.entry?{effectiveFrom:found.entry.effectiveFrom,retrievedAt:found.entry.retrievedAt,source:{...found.entry.source}}:{})});
+    }
+  }
+  const suppliedRates=pricing?Object.fromEntries(Object.entries(priceEntries).map(([id,e])=>[id,{inputUsdPerMillion:e.rates.inputUsdPerMillion,outputUsdPerMillion:e.rates.outputUsdPerMillion}])):(input.rates===undefined?{}:input.rates);
   if(!suppliedRates||typeof suppliedRates!=='object'||Array.isArray(suppliedRates)) throw fail('invalid_rates');
   const validRate=x=>typeof x==='number'&&Number.isFinite(x)&&x>=0&&x<=100000;
   const fields=['inputUsdPerMillion','outputUsdPerMillion'];
@@ -107,7 +127,8 @@ export function validate(input, env=process.env) {
   const recovery=validateRecovery(input.recovery,configs);
   const maxConcurrency=(input.maxConcurrency===undefined?configs.length:input.maxConcurrency);
   if(!int(maxConcurrency,1,6))throw fail('invalid_concurrency');
-  return {prompt:input.prompt,configs:routing.ordered,maxTokens,timeoutMs,mode,assumedInputTokens,estimates,plannedUsd,amounts,rates,cloudCount,check,routingPolicy:routing.policy,task:routing.task,maxConcurrency,limits,knownKeys,recovery,retry};
+  const pricingSummary=pricing?{catalogVersion:pricing.catalog.catalogVersion,maxAgeDays:pricing.maxAgeDays,onStale:pricing.onStale,targets:pricingTargets,disclaimer:PRICING_DISCLAIMER}:null;
+  return {prompt:input.prompt,configs:routing.ordered,maxTokens,timeoutMs,mode,assumedInputTokens,estimates,plannedUsd,amounts,rates,cloudCount,check,routingPolicy:routing.policy,task:routing.task,routingSession:routing.session??null,maxConcurrency,limits,knownKeys,recovery,retry,privacy,pricing:pricingSummary,priceEntries};
 }
 function request(p,prompt,maxTokens){
   const headers={'Content-Type':'application/json'};
@@ -184,7 +205,10 @@ function safeUsage(u,kind){
     const total=count(u?.totalTokenCount);
     // Unknown or unexplained token categories must not produce an apparently complete cost estimate.
     const accounted=inputTokens!==null&&outputTokens!==null&&toolTokens===0&&cachedTokens===0&&(u?.totalTokenCount===undefined||(total!==null&&total===inputTokens+outputTokens))&&textModalities(u?.promptTokensDetails,inputTokens)&&textModalities(u?.candidatesTokensDetails,candidateTokens)&&textModalities(u?.cacheTokensDetails,0)&&textModalities(u?.toolUsePromptTokensDetails,0);
-    return {inputTokens,outputTokens,candidateTokens,thoughtTokens,accountingComplete:accounted};
+    // RC87: cached prompt tokens are a priced subset of promptTokenCount; tool-use prompt
+    // tokens and non-text modalities stay unsupported.
+    const categorized=inputTokens!==null&&outputTokens!==null&&toolTokens===0&&cachedTokens!==null&&cachedTokens<=inputTokens&&(u?.totalTokenCount===undefined||(total!==null&&total===inputTokens+outputTokens))&&textModalities(u?.promptTokensDetails,inputTokens)&&textModalities(u?.candidatesTokensDetails,candidateTokens)&&textModalities(u?.cacheTokensDetails,cachedTokens)&&textModalities(u?.toolUsePromptTokensDetails,0);
+    return {inputTokens,outputTokens,candidateTokens,thoughtTokens,accountingComplete:accounted,categories:categorized?{uncachedInput:inputTokens-cachedTokens,cachedInput:cachedTokens,cacheWrite:0,output:outputTokens}:null,reasoningTokens:thoughtTokens};
   }
   if(kind==='anthropic'){
     const inputTokens=count(u?.input_tokens),outputTokens=count(u?.output_tokens);
@@ -192,13 +216,24 @@ function safeUsage(u,kind){
     const cacheReadTokens=u?.cache_read_input_tokens===undefined?0:count(u.cache_read_input_tokens);
     // Cache classes have distinct prices, not represented by the two-rate estimate.
     const accountingComplete=inputTokens!==null&&outputTokens!==null&&cacheCreationTokens===0&&cacheReadTokens===0&&(u?.server_tool_use===undefined||u.server_tool_use===null||record(u.server_tool_use)&&Object.values(u.server_tool_use).every(v=>v===0))&&knownDetails(u?.cache_creation,[]);
-    return {inputTokens,outputTokens,cacheCreationTokens,cacheReadTokens,accountingComplete};
+    // RC87: cache reads and 5-minute cache writes are priced categories; 1-hour cache writes
+    // and server tool use have other prices and stay unsupported.
+    const creation=u?.cache_creation;
+    const fiveMinuteOnly=creation===undefined||record(creation)&&Object.entries(creation).every(([k,v])=>k==='ephemeral_5m_input_tokens'?count(v)!==null:v===0)&&(creation.ephemeral_5m_input_tokens===undefined||creation.ephemeral_5m_input_tokens===cacheCreationTokens);
+    const categorized=inputTokens!==null&&outputTokens!==null&&cacheCreationTokens!==null&&cacheReadTokens!==null&&(u?.server_tool_use===undefined||u.server_tool_use===null||record(u.server_tool_use)&&Object.values(u.server_tool_use).every(v=>v===0))&&fiveMinuteOnly;
+    return {inputTokens,outputTokens,cacheCreationTokens,cacheReadTokens,accountingComplete,categories:categorized?{uncachedInput:inputTokens,cachedInput:cacheReadTokens,cacheWrite:cacheCreationTokens,output:outputTokens}:null,reasoningTokens:null};
   }
   const inputTokens=count(kind==='ollama'?u?.input_tokens:u?.prompt_tokens),outputTokens=count(kind==='ollama'?u?.output_tokens:u?.completion_tokens);
   const total=count(u?.total_tokens);
   const cachedTokens=u?.prompt_tokens_details?.cached_tokens===undefined?0:count(u.prompt_tokens_details.cached_tokens);
-  const accountingComplete=inputTokens!==null&&outputTokens!==null&&(u?.total_tokens===undefined||(total!==null&&total===inputTokens+outputTokens))&&cachedTokens===0&&knownDetails(u?.prompt_tokens_details,['cached_tokens'])&&knownDetails(u?.completion_tokens_details,['reasoning_tokens'])&&(u?.completion_tokens_details?.reasoning_tokens===undefined||count(u.completion_tokens_details.reasoning_tokens)!==null&&outputTokens!==null&&u.completion_tokens_details.reasoning_tokens<=outputTokens);
-  return {inputTokens,outputTokens,accountingComplete};
+  const consistent=inputTokens!==null&&outputTokens!==null&&(u?.total_tokens===undefined||(total!==null&&total===inputTokens+outputTokens))&&knownDetails(u?.prompt_tokens_details,['cached_tokens'])&&knownDetails(u?.completion_tokens_details,['reasoning_tokens'])&&(u?.completion_tokens_details?.reasoning_tokens===undefined||count(u.completion_tokens_details.reasoning_tokens)!==null&&outputTokens!==null&&u.completion_tokens_details.reasoning_tokens<=outputTokens);
+  const accountingComplete=consistent&&cachedTokens===0;
+  // RC87: OpenAI-style cached_tokens are a priced subset of prompt_tokens. A vendor-specific
+  // cache-hit field without the standard detail is not interpreted.
+  const vendorCache=['prompt_cache_hit_tokens','prompt_cache_miss_tokens'].some(k=>u?.[k]!==undefined&&u[k]!==0);
+  const categories=consistent&&cachedTokens!==null&&cachedTokens<=inputTokens&&!vendorCache?{uncachedInput:inputTokens-cachedTokens,cachedInput:cachedTokens,cacheWrite:0,output:outputTokens}:null;
+  const reasoningTokens=u?.completion_tokens_details?.reasoning_tokens===undefined?null:count(u.completion_tokens_details.reasoning_tokens);
+  return {inputTokens,outputTokens,accountingComplete,categories,reasoningTokens};
 }
 const FINISH_REASONS={gemini:['STOP','MAX_TOKENS'],anthropic:['end_turn','stop_sequence','max_tokens'],ollama:['stop','length'],openai:['stop','length'],compatible:['stop','length']};
 async function limitedJson(res,signal){
@@ -258,7 +293,7 @@ function compare(results){
   return candidates.map((r,i)=>({candidateId:`C${i+1}`,provider:r.provider,targetId:r.targetId,model:r.model,verification:r.verification,lexicalSimilarity:isComplete(r)?matrix[i].filter(pair=>isComplete(candidates[Number(pair.candidateId.slice(1))-1])):[],completion:isComplete(r)?'complete':isTruncated(r)?'truncated':'unknown',characters:characterCount(r.text),latencyMs:r.latencyMs,exactMatchWith:candidates.flatMap((other,j)=>i!==j&&isComplete(r)&&isComplete(other)&&trimmed[i]===trimmed[j]?[`C${j+1}`]:[])}));
 }
 export async function race(input,{env=process.env,fetcher=fetch,random=Math.random,now=Date.now,sleepFn=abortableSleep,signal}={}){
-  const config=validate(input,env);
+  const config=validate(input,env,{now});
   let results=[];
   const circuit=breaker(config.limits.circuitThreshold);
   const recovery=recoveryGate(config.recovery);
@@ -298,18 +333,27 @@ export async function race(input,{env=process.env,fetcher=fetch,random=Math.rand
   const attempted=results.filter(r=>r.status!=='not_called');
   const cloudAttempted=attempted.filter(r=>!LOCAL_IDS.has(r.provider));
   const attemptedCloudCalls=cloudAttempted.reduce((total,r)=>total+(Number.isSafeInteger(r.attempts)&&r.attempts>0?r.attempts:1),0);
+  const observedCategories=[];
   const observed=cloudAttempted.map(r=>{
+    // RC87: with a price catalog, every reported token category is priced or the estimate is unknown.
+    if(config.pricing){
+      const entry=Object.hasOwn(config.priceEntries,r.targetId)?config.priceEntries[r.targetId]:null;
+      if(r.status!=='ok'||(r.attempts??1)!==1||!entry){observedCategories.push({targetId:r.targetId,estimatedUsd:null,reason:r.status!=='ok'?'failed_request_billing_unknown':(r.attempts??1)!==1?'retried_request_billing_unknown':'unpriced_target'});return null;}
+      const c=categoryCost(r.usage.categories,entry.rates);
+      observedCategories.push({targetId:r.targetId,categories:r.usage.categories,reasoningTokens:r.usage.reasoningTokens??null,estimatedUsd:c.terms===null?null:sumCosts(c.terms).value,...(c.reason?{reason:c.reason,...(c.category?{category:c.category}:{})}:{})});
+      return c.terms;
+    }
     const rate=Object.hasOwn(config.rates,r.targetId)?config.rates[r.targetId]:null;
     // Earlier failed retry attempts have unknown billing, never an implicit zero.
     return r.status==='ok'&&(r.attempts??1)===1&&rate&&r.usage.inputTokens!==null&&r.usage.outputTokens!==null&&r.usage.accountingComplete!==false?usageCosts(r.usage.inputTokens,r.usage.outputTokens,rate):null;
   });
-  return {limits:config.limits,recovery:recovery.snapshot(),circuit:{scope:'single_run',states:circuit.snapshot()},routing:{policy:config.routingPolicy,task:config.task,orderedTargetIds:config.configs.map(p=>p.targetId),maxConcurrency:config.mode==='fallback'?1:config.maxConcurrency},selectionStatus:provisional?'provisional_complete':'no_complete_candidate',status:successful.length===0?'failed':successful.length<attempted.length?'partial':'ok',mode:config.mode,comparison:successful.filter(isComplete).length>=2?'available':'insufficient_candidates',selectionPolicy:config.check?'fastest complete response passing the requested limited check; not a truth score':'fastest complete response (provisional; not a quality or truth score)',verificationStatus:config.check?(complete.length?'passed':'no_complete_verified_candidate'):'not_requested',provisionalTargetId:provisional?.targetId??null,provisionalModel:provisional?.model??null,provisionalProvider:provisional?.provider??null,diagnostics:compare(results),review:reviewPacket(results,config.check),...(config.retry?{retry:config.retry}:{}),budget:{plannedCloudCalls:config.cloudCount,attemptedCloudCalls,assumedInputTokens:config.assumedInputTokens,plannedEstimatedUsd:config.plannedUsd,perProviderEstimates:config.estimates,observedEstimatedUsd:observed.some(x=>x===null)?null:sumCosts(observed.flat()).value,disclaimer:'User-supplied rates and approximate token assumptions; not a hard monetary cap or verified invoice. Failed requests may be billed.'},results};
+  return {limits:config.limits,recovery:recovery.snapshot(),circuit:{scope:'single_run',states:circuit.snapshot()},routing:{policy:config.routingPolicy,task:config.task,orderedTargetIds:config.configs.map(p=>p.targetId),maxConcurrency:config.mode==='fallback'?1:config.maxConcurrency},selectionStatus:provisional?'provisional_complete':'no_complete_candidate',status:successful.length===0?'failed':successful.length<attempted.length?'partial':'ok',mode:config.mode,comparison:successful.filter(isComplete).length>=2?'available':'insufficient_candidates',selectionPolicy:config.check?'fastest complete response passing the requested limited check; not a truth score':'fastest complete response (provisional; not a quality or truth score)',verificationStatus:config.check?(complete.length?'passed':'no_complete_verified_candidate'):'not_requested',provisionalTargetId:provisional?.targetId??null,provisionalModel:provisional?.model??null,provisionalProvider:provisional?.provider??null,diagnostics:compare(results),review:reviewPacket(results,config.check),...(config.retry?{retry:config.retry}:{}),budget:{plannedCloudCalls:config.cloudCount,attemptedCloudCalls,assumedInputTokens:config.assumedInputTokens,plannedEstimatedUsd:config.plannedUsd,perProviderEstimates:config.estimates,observedEstimatedUsd:observed.some(x=>x===null)?null:sumCosts(observed.flat()).value,disclaimer:'User-supplied rates and approximate token assumptions; not a hard monetary cap or verified invoice. Failed requests may be billed.',...(config.pricing?{pricing:config.pricing,observedByTarget:observedCategories}:{})},...(config.privacy?{privacy:config.privacy}:{}),...(config.routingSession?{session:config.routingSession}:{}),results};
 }
-export function planDetails(input,env=process.env){
-  const c=validate(input,env);
-  return {amounts:c.amounts,planned:{status:'planned',limits:c.limits,recovery:c.recovery,mode:c.mode,...(c.retry?{retry:c.retry,plannedAttempts:plannedAttempts(c.configs.length,c.retry)}:{}),routing:{policy:c.routingPolicy,task:c.task,maxConcurrency:c.mode==='fallback'?1:c.maxConcurrency},targets:c.configs.map(p=>({targetId:p.targetId,provider:p.id,model:p.model,estimatedUsd:c.estimates.find(e=>e.targetId===p.targetId).estimatedUsd})),maxTokens:c.maxTokens,timeoutMs:c.timeoutMs,plannedCloudCalls:c.cloudCount,plannedEstimatedUsd:c.plannedUsd,disclaimer:'No requests sent. Estimated cost only; not a guaranteed bill.'}};
+export function planDetails(input,env=process.env,options={}){
+  const c=validate(input,env,options);
+  return {amounts:c.amounts,planned:{status:'planned',limits:c.limits,recovery:c.recovery,mode:c.mode,...(c.retry?{retry:c.retry,plannedAttempts:plannedAttempts(c.configs.length,c.retry)}:{}),routing:{policy:c.routingPolicy,task:c.task,maxConcurrency:c.mode==='fallback'?1:c.maxConcurrency},targets:c.configs.map(p=>({targetId:p.targetId,provider:p.id,model:p.model,estimatedUsd:c.estimates.find(e=>e.targetId===p.targetId).estimatedUsd})),maxTokens:c.maxTokens,timeoutMs:c.timeoutMs,plannedCloudCalls:c.cloudCount,plannedEstimatedUsd:c.plannedUsd,...(c.pricing?{pricing:c.pricing}:{}),...(c.privacy?{privacy:c.privacy}:{}),...(c.routingSession?{session:c.routingSession}:{}),disclaimer:'No requests sent. Estimated cost only; not a guaranteed bill.'}};
 }
-export function plan(input,env=process.env){return planDetails(input,env).planned;}
+export function plan(input,env=process.env,options={}){return planDetails(input,env,options).planned;}
 export function resultExitCode(out){return out.status==='failed'||out.selectionStatus==='no_complete_candidate'?2:0;}
 async function main(){
   try{const inputBytes=await readInputBytes(process.stdin,128000,()=>fail('input_too_large'));let input;try{input=parseStrictJson(new TextDecoder('utf-8',{fatal:true}).decode(inputBytes),{exactNumbers:true});}catch{throw fail('invalid_json_input');}if(process.argv.length>3||(process.argv.length===3&&process.argv[2]!=='--plan'))throw fail('invalid_cli_option');const out=process.argv[2]==='--plan'?plan(input):await race(input);console.log(JSON.stringify(out,null,2));process.exitCode=resultExitCode(out);}
