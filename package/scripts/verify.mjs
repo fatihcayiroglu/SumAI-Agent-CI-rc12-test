@@ -1,6 +1,7 @@
 import {Script} from 'node:vm';
 import {parseStrictJson} from './strict-json.mjs';
 import {snapshotRequest} from './request-data.mjs';
+import {validateSchema,checkSchema} from './schema-check.mjs';
 const fail=()=>Object.assign(new Error('invalid_check'),{code:'invalid_check'});
 // Expected values are supplied by the user, not inferred from candidate consensus.
 export function validateCheck(check){
@@ -16,6 +17,8 @@ export function validateCheck(check){
     return {kind:'number',expected:x.expected,absoluteTolerance:tolerance};
   }
   if(['json','javascript-script-syntax'].includes(x.kind)&&Object.keys(x).length===1)return {kind:x.kind};
+  // RC87: bounded JSON Schema subset (no $ref, no regular expressions).
+  if(x.kind==='json-schema'&&Object.keys(x).length===2&&Object.hasOwn(x,'schema'))return {kind:'json-schema',schema:validateSchema(x.schema)};
   throw fail();
 }
 // Compare bounded decimal literals without binary floating-point rounding or underflow.
@@ -37,7 +40,7 @@ function decimalWithin(value,expected,tolerance){
 }
 export function verify(text,check){
   if(!check)return {kind:'none',passed:null};
-  let passed=false,reason;
+  let passed=false,reason,violation=null;
   const value=text.trim();
   if(value.length>100000)return {kind:check.kind,passed:false,reason:'check_size_limit'};
   try{
@@ -47,12 +50,13 @@ export function verify(text,check){
         passed=decimalWithin(value,check.expected,check.absoluteTolerance);
       }
     }else if(check.kind==='json'){parseStrictJson(value);passed=true;}
+    else if(check.kind==='json-schema'){violation=checkSchema(parseStrictJson(value),check.schema);passed=violation===null;if(violation)reason='schema_violation';}
     else if(check.kind==='javascript-script-syntax'){
       // Compile only. Never run the script, import modules, or execute commands.
       new Script(value);passed=true;
     }
-  }catch(e){passed=false;if(check.kind==='json'&&e instanceof SyntaxError&&e.message==='duplicate_json_key')reason='duplicate_json_key';}
-  return {kind:check.kind,passed,...(reason?{reason}:{}),scope:check.kind==='number'?'matches supplied numeric reference within tolerance':check.kind==='json'?'JSON syntax only with unique object keys; not schema validation':'JavaScript script syntax only; not execution or functional correctness'};
+  }catch(e){passed=false;if(['json','json-schema'].includes(check.kind)&&e instanceof SyntaxError&&e.message==='duplicate_json_key')reason='duplicate_json_key';}
+  return {kind:check.kind,passed,...(reason?{reason}:{}),...(violation?{violation:{path:violation.path.slice(0,200),keyword:violation.keyword}}:{}),scope:check.kind==='json-schema'?'Supplied JSON Schema subset (types, properties, required, items, bounds, enum, const); not factual correctness':check.kind==='number'?'matches supplied numeric reference within tolerance':check.kind==='json'?'JSON syntax only with unique object keys; not schema validation':'JavaScript script syntax only; not execution or functional correctness'};
 }
 function tokens(s){return new Set((s.slice(0,24000).normalize('NFKC').toLowerCase().match(/[\p{L}\p{N}]+/gu)||[]).slice(0,4000));}
 // Compute each bounded token set once per comparison, then each unordered pair once.
