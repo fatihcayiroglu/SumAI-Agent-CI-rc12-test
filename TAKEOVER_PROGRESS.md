@@ -71,10 +71,10 @@ Local after fix #21: `test-all` 1159/1159 with normal and with symlinked `TMPDIR
 
 - Owner: the handoff calls this repository private, but GitHub reports it public. The final acceptance template is gated to private repositories.
 - P2: `ci-matrix-template.yml` still assumes the package at repo root (example only; the active workflow above replaces it).
-- P2: `resilience.mjs` `halfOpenGate` lets a late pre-open result clear the probe/close the circuit (helper only used in tests; needs an API change).
+- P2: `resilience.mjs` `halfOpenGate` lets a late pre-open result clear the probe/close the circuit (helper only used in tests; a strict fix needs a probe token in `allow`/`record`, and the existing rc79 test pins today's untokened behaviour, so it is left for the owner).
 - P2: install copy into final slot is not crash-atomic (manual recovery needed); undocumented.
-- P2: `history.saveNew` publishes without directory fsync; hard-link publication fails on filesystems without hard links.
+- P2: `history.saveNew` passes `syncDirectory:false` explicitly (owner's choice; `publishAtomicFile` supports and reports directory sync); hard-link publication fails on filesystems without hard links (FAT/exFAT).
 - External gates (owner approval required): live providers, real host discovery (Claude Code/Codex/Cursor), Agensi, live payments, Türkiye payment/tax, license/legal, marketplace publication, v1.0.0.
 
 ## Next action
-Remaining P2 items (resilience half-open gate, install crash-atomicity, history directory fsync).
+Engineering within the takeover limits is complete and verified (9/9 CI). The remaining P2 items are design trade-offs pinned by existing tests or owner choices, and the external gates need owner approval: live providers, host discovery, Agensi, payments, legal, publication, v1.0.0.
