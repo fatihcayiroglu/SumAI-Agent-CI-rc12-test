@@ -105,7 +105,7 @@ export function publicKeyFromPrivate(privateKey){
 export function verifyEntitlement(envelope,options={}){
   const result=(reason,extra={})=>({valid:false,status:'invalid',reason,...extra});
   try{
-    if(!inspectPlain(options,['publicKeys','nowMs','graceMs','deviceId','revoked']))return result('invalid_options');
+    if(!inspectPlain(options,['publicKeys','nowMs','graceMs','deviceId','revoked','maxClockSkewMs']))return result('invalid_options');
     if(!inspectPlain(envelope,ENVELOPE_KEYS))return result('malformed_envelope');
     if(ownData(envelope,'schemaVersion')!==ENTITLEMENT_SCHEMA_VERSION)return result('unsupported_schema');
     if(ownData(envelope,'alg')!==ENTITLEMENT_ALG)return result('unsupported_algorithm');
@@ -151,6 +151,11 @@ export function verifyEntitlement(envelope,options={}){
     const graceMs=ownData(options,'graceMs')??7*24*60*60*1000;
     if(!Number.isSafeInteger(nowMs)||nowMs<0)return result('invalid_time');
     if(!Number.isSafeInteger(graceMs)||graceMs<0||graceMs>365*24*60*60*1000)return result('invalid_grace');
+    // A clock earlier than the signed issue time means a rolled-back or wrong clock: no
+    // entitlement state (active or grace) can be established from it, so fail closed.
+    const maxClockSkewMs=ownData(options,'maxClockSkewMs')??5*60*1000;
+    if(!Number.isSafeInteger(maxClockSkewMs)||maxClockSkewMs<0||maxClockSkewMs>24*60*60*1000)return result('invalid_clock_skew');
+    if(nowMs+maxClockSkewMs<ownData(payload,'issuedAt'))return result('clock_before_issue',{licenseId,keyId:envelopeKeyId});
     const plan=getPlan(ownData(payload,'plan'));
     const expiresAt=ownData(payload,'expiresAt');
     const boundDevice=ownData(payload,'deviceId');

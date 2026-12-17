@@ -7,7 +7,9 @@ export function validateSpendPolicy(policy){
   const keys=Reflect.ownKeys(policy);
   const allowed=['perTaskLimitUsd','dailyLimitUsd','monthlyLimitUsd'];
   for(const k of keys){if(typeof k!=='string'||!allowed.includes(k))throw fail('invalid_spend_policy');const d=Object.getOwnPropertyDescriptor(policy,k);if(!d||!Object.hasOwn(d,'value')||d.get||d.set||(d.value!==null&&!SAFE_USD(d.value)))throw fail('invalid_spend_policy');}
-  return Object.freeze({perTaskLimitUsd:policy.perTaskLimitUsd??null,dailyLimitUsd:policy.dailyLimitUsd??null,monthlyLimitUsd:policy.monthlyLimitUsd??null});
+  // Own data properties only: inherited or polluted prototype values must never become limits.
+  const own=k=>{const d=Object.getOwnPropertyDescriptor(policy,k);return d?d.value:null;};
+  return Object.freeze({perTaskLimitUsd:own('perTaskLimitUsd'),dailyLimitUsd:own('dailyLimitUsd'),monthlyLimitUsd:own('monthlyLimitUsd')});
 }
 export function authorizeSpend({estimateUsd,spentTodayUsd=0,spentThisMonthUsd=0,policy={},approved=false}={}){
   if(!SAFE_USD(estimateUsd))throw fail('invalid_spend_estimate');

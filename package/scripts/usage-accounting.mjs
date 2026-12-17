@@ -3,7 +3,7 @@
 // A user who controls the machine can edit local state; authoritative enforcement for paid
 // plans must happen in the commercial backend. This module provides honest, crash-recoverable
 // client-side accounting with atomic reservation, commit and release semantics.
-import {open,readFile,rename,unlink,mkdir} from 'node:fs/promises';
+import {open,readFile,rename,unlink,mkdir,link,lstat} from 'node:fs/promises';
 import {dirname,resolve} from 'node:path';
 import {randomBytes} from 'node:crypto';
 import {getPlan,monthWindow} from './plans.mjs';
@@ -27,7 +27,7 @@ function validateStored(raw){
   if(keys.length!==4||!['schemaVersion','months','reservations','commits'].every(k=>keys.includes(k)))throw fail('usage_state_corrupt');
   if(raw.schemaVersion!==USAGE_SCHEMA_VERSION)throw fail('usage_state_unsupported');
   const state=emptyState();
-  if(raw.months===null||typeof raw.months!=='object'||Array.isArray(raw))throw fail('usage_state_corrupt');
+  if(raw.months===null||typeof raw.months!=='object'||Array.isArray(raw.months))throw fail('usage_state_corrupt');
   for(const key of Object.keys(raw.months)){
     if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(key))throw fail('usage_state_corrupt');
     const m=raw.months[key];
@@ -100,43 +100,68 @@ function runInProcess(key,fn){
   next.finally(()=>{if(inProcessLocks.get(key)===next)inProcessLocks.delete(key);}).catch(()=>{});
   return next;
 }
-async function acquireFileLock(lockPath,{nowMs,maxWaitMs,staleMs}){
-  const deadline=nowMs+maxWaitMs;
+const pause=ms=>new Promise(r=>setTimeout(r,ms));
+// Remove a stale lock only if it still holds the exact content judged stale. The lock is first
+// moved aside atomically; if a live lock was moved by a concurrent cleaner it is restored.
+async function removeStaleLock(lockPath,staleText){
+  const aside=lockPath+'.stale-'+process.pid+'-'+randomBytes(8).toString('hex');
+  try{await rename(lockPath,aside);}catch{return false;}
+  let text=null;try{text=await readFile(aside,'utf8');}catch{}
+  if(text===staleText){try{await unlink(aside);}catch{}return true;}
+  try{await link(aside,lockPath);}catch{/* A newer holder already exists; never overwrite it. */}
+  try{await unlink(aside);}catch{}
+  return false;
+}
+async function acquireFileLock(lockPath,{now,maxWaitMs,staleMs}){
+  // Wait budget uses a monotonic clock; staleness uses the account clock re-read on every pass.
+  const started=performance.now(),token=randomBytes(16).toString('hex');
   let delay=4;
   for(;;){
     try{
       const handle=await open(lockPath,'wx',0o600);
-      try{await handle.writeFile(JSON.stringify({pid:process.pid,createdAtMs:nowMs})+'\n','utf8');}
+      try{await handle.writeFile(JSON.stringify({pid:process.pid,createdAtMs:now(),token})+'\n','utf8');}
       finally{try{await handle.close();}catch{}}
-      return;
+      return token;
     }catch(e){
       if(!e||e.code!=='EEXIST')throw fail('usage_lock_failed');
-      let stale=false;
+      let staleText=null;
       try{
-        const raw=parseStrictJson(await readFile(lockPath,'utf8'));
-        if(raw&&typeof raw==='object'&&Number.isSafeInteger(raw.createdAtMs)&&nowMs-raw.createdAtMs>staleMs){
-          let alive='unknown';
-          try{alive=isProcessAlive(raw.pid);}catch{}
-          if(alive!==true)stale=true;
+        const text=await readFile(lockPath,'utf8');
+        let raw=null;try{raw=parseStrictJson(text);}catch{}
+        if(raw&&typeof raw==='object'&&Number.isSafeInteger(raw.createdAtMs)){
+          if(now()-raw.createdAtMs>staleMs){
+            let alive='unknown';
+            try{alive=isProcessAlive(raw.pid);}catch{}
+            if(alive!==true)staleText=text;
+          }
+        }else{
+          // Unreadable or partially written lock (crash between create and write): stale once its
+          // filesystem age exceeds the stale window.
+          const info=await lstat(lockPath);
+          if(info.isFile()&&Date.now()-info.mtimeMs>staleMs)staleText=text;
         }
-      }catch{/* Unreadable lock is treated as active until it ages out below. */}
-      if(stale){try{await unlink(lockPath);}catch{}continue;}
-      if(nowMs>=deadline)throw fail('usage_lock_timeout');
-      if(nowMs+delay>deadline)throw fail('usage_lock_timeout');
-      await new Promise(r=>setTimeout(r,delay));
+      }catch{/* Lock vanished or is unreadable right now; retry within the wait budget. */}
+      if(staleText!==null&&await removeStaleLock(lockPath,staleText))continue;
+      if(performance.now()-started+delay>maxWaitMs)throw fail('usage_lock_timeout');
+      await pause(delay);
       delay=Math.min(50,delay*2);
     }
   }
 }
+async function releaseFileLock(lockPath,token){
+  // Never delete a lock this holder does not own (e.g. one reclaimed by another process).
+  let raw=null;
+  try{raw=parseStrictJson(await readFile(lockPath,'utf8'));}catch{return;}
+  if(raw&&typeof raw==='object'&&raw.token===token){try{await unlink(lockPath);}catch{}}
+}
 async function withLock(path,options,fn){
   const key=resolve(path);
   return runInProcess(key,async()=>{
-    const nowMs=options.now();
     const lockPath=path+'.lock';
     await mkdir(dirname(path),{recursive:true});
-    await acquireFileLock(lockPath,{nowMs,maxWaitMs:options.lockTimeoutMs,staleMs:options.lockStaleMs});
+    const token=await acquireFileLock(lockPath,{now:options.now,maxWaitMs:options.lockTimeoutMs,staleMs:options.lockStaleMs});
     try{return await fn();}
-    finally{try{await unlink(lockPath);}catch{}}
+    finally{await releaseFileLock(lockPath,token);}
   });
 }
 function pruneExpired(state,nowMs){

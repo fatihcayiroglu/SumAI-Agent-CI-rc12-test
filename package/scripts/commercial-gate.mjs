@@ -44,6 +44,9 @@ export async function executeGatedTask({taskId,advanced=false,envelope,licenseOp
   let ok=true;
   if(success){try{ok=success(result)===true;}catch(error){try{await account.release(taskId);}catch{}throw error;}}
   if(!ok){const release=await account.release(taskId);return {status:'released',taskId,plan:entitlement.plan.id,executed:true,result,reservation,spend,release};}
-  const commit=await account.commit(taskId);
+  // The task already executed: a commit failure must not discard its result or hide that it ran.
+  let commit;
+  try{commit=await account.commit(taskId);}
+  catch(error){if(error&&typeof error==='object'){error.executed=true;error.taskId=taskId;error.result=result;}throw error;}
   return {status:'completed',taskId,plan:entitlement.plan.id,executed:true,result,reservation,spend,commit};
 }
