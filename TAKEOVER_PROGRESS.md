@@ -1,4 +1,4 @@
-# SumAI Agent — Claude takeover progress (RC84 → RC85 → RC86)
+# SumAI Agent — Claude takeover progress (RC84 → RC85 → RC86 → RC87 → RC88)
 
 Persistent progress register. Every entry records exact commands, exit codes and counts. Logs are kept outside `package/`.
 
@@ -134,13 +134,39 @@ Also: `integrity.mjs` inventory bound raised from 200 to 300 files (400 to 600 e
 
 CI: the first three runs exposed three platform issues, all fixed: macOS adds `__CF_USER_TEXT_ENCODING` to every process (test now checks no parent variable leaks); Windows held the temp directory after a timeout kill (now waits for exit, retries, reports cleanup); Windows libuv copies system variables (now reported) and two POSIX-only tests were skipped, which the evidence gate rejects (they now run on every platform). Run 50017983134 at 69aeef7: **9/9 environments 1240/1240**, acceptance `offline_matrix_consistency_pass`, version `1.0-rc87`, manifest matching the local one (saved: `verification/rc87-ci-matrix-summary.json`).
 
+## RC88 — Agensi production readiness (branch `sumai-agent-agensi-readiness`, base `sumai-agent-beta-validation` @ 4ab6f24)
+
+Owner instructions of 2026-12-17: prepare SumAI Agent for Agensi.io as the primary marketplace, keep the Node.js engine, $0 budget, no publication, submission, payments or v1.0.0. The RC87 branch is not modified.
+
+1. Agensi documentation audited (packaging, how-agents-load-skills, mcp-server, tools, security, pricing-your-skill, earnings-and-payouts). Agensi offers no LLM tool, no license/quota/entitlement API and runs each script alone from a temporary file. Details: `agensi/reports/AGENSI-COMPATIBILITY.md`.
+2. Beta finding fixed: `runCommercialTask` in `task-orchestrator.mjs` runs a race and an explicitly approved judge as one logical task, one reservation, one commit (`taskUnits:1`). The judge cost is reserved on a worst-case candidate length so the spend limit holds before the race. 15 tests in `rc88-commercial-task` (old flow 2 units vs new 1; duplicate and concurrent IDs; last advanced slot; partial/total failure and retry; judge failure; interruption and lease recovery; unknown prices; privacy binding).
+3. `trace-export.mjs` gained a CLI (stdin, opt-in, `--save-new` exclusive write); 3 tests.
+4. `agensi/build.mjs` builds `SumAI-Agent-Agensi.zip` deterministically from the single `package/` source tree: 14 self-contained scripts (each inlines its modules verbatim, imports only `node:` built-ins), 5 references, `SKILL.md`, `BUILD-INFO.json` with source hashes. No minification. Features that cannot work under Agensi's one-file execution are excluded with reasons (isolated candidate-code tests, license/usage ledger/commercial gate, host install, evidence and CI tooling). Nothing was removed from the source.
+5. `agensi/tests/agensi-distribution.test.mjs`, 43 tests: reproducibility (incl. a separate process and the committed ZIP), structure and Agensi limits, self-containment, traceability, credential/local-path scan, 27 source-vs-bundle equivalence cases run from isolated temp directories (as .mjs, .js and extensionless), and real loopback HTTP servers on the Ollama and LM Studio ports (race equality, blinded judge, echoed key never printed, local_only makes zero connections).
+6. CI workflow runs on the new branch and adds the Agensi tests and the 12 synthetic beta journeys.
+
+Release: `agensi/release/SumAI-Agent-Agensi.zip`, 1,287,756 bytes, 21 files, SHA-256 `aac62993b681ac67dbb83bd5b6322de3395577aecd73dbe9a48c13b9ee510de7`.
+
+### RC88 verification (Linux x64, Node.js v22.23.5)
+| Command | Exit | Result |
+|---|---|---|
+| `node scripts/integrity.mjs` (cwd `package/`) | 0 | `integrity_ok`, 202 files |
+| `node scripts/test-all.mjs` (normal and symlinked TMPDIR) | 0 | 1258/1258, 0 skipped |
+| `node scripts/preflight.mjs` | 0 | `offline_preflight_pass`, `1.0-rc88` |
+| `node --expose-gc scripts/memory-gate.mjs` | 0 | `retention_gate_pass` |
+| `node --test agensi/tests/agensi-distribution.test.mjs` | 0 | 43/43 |
+| `node --test verification/rc87-beta-journeys.test.mjs` | 0 | 12/12 |
+
+Nine-environment CI and full numbers: `agensi/reports/TEST-RESULTS.md`. Owner decisions (annual price vs whole-percent discount, Founder Lifetime and its 500 cap, Free quotas, no entitlement API, Türkiye payouts via Zoneless USDC): `agensi/reports/COMMERCIAL-COMPATIBILITY.md` and `OWNER-CHECKLIST.md`.
+
 ## Open backlog
 
 - Owner: the handoff calls this repository private, but GitHub reports it public. The final acceptance template is gated to private repositories.
 - Resolved in RC86: the four RC85 P2 items (CI template layout, half-open stale completions, install crash atomicity, history directory sync and hard-link-only publication); see #22–#25.
 - Resolved in RC87: #26–#28 (publication races).
+- Resolved in RC88: commercial race plus judge counted as two task units.
 - Known limits (documented, not defects): Node.js cannot flush a directory on Windows, so durability there is reported `content_only`; POSIX directory publication is `claimed`, not `guaranteed`; usage-lock residual window; isolated tests are not an OS sandbox and cannot block network on runtimes without `--allow-net`.
 - External gates (owner approval required): live providers, real host discovery (Claude Code/Codex/Cursor), Agensi, live payments, Türkiye payment/tax, license/legal, marketplace publication, v1.0.0.
 
 ## Next action
-RC87 is verified locally and on the nine-environment matrix. The next objective is controlled real-user beta acceptance, using the RC87 procedure in `references/live-acceptance.md`, which needs owner approval and budgets. No open engineering findings remain within the takeover limits. What is left needs the owner: the private final acceptance run, live providers, host discovery, Agensi, payments, legal, publication and a stable v1.0.0.
+RC88 is verified locally and on the CI matrix (see TEST-RESULTS.md). The Agensi ZIP is built and reproducible but not installed on Agensi, not submitted and not published. What is left needs the owner: pricing decisions for Agensi, the Agensi account and payout method, real Agensi runtime acceptance, live BYOK acceptance with a budget, submission, and v1.0.0. See `agensi/reports/OWNER-CHECKLIST.md`.

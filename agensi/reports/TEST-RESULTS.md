@@ -1,0 +1,54 @@
+# Test results: SumAI Agent 1.0-rc88 and the Agensi distribution
+
+All runs below used fixtures, loopback servers or no network. No real provider key, paid call,
+Agensi tool or payment was used. Fixture results are not live inference evidence.
+
+## Local (Linux x64, Node.js v22.23.5, branch `sumai-agent-agensi-readiness`)
+
+| Command | Exit | Result |
+|---|---|---|
+| `cd package && node scripts/integrity.mjs` | 0 | `integrity_ok`, 202 files, manifest SHA-256 `0393474e…09c5` |
+| `cd package && node scripts/test-all.mjs` | 0 | 1258 tests, 1258 pass, 0 fail, 0 skipped |
+| same with `TMPDIR` behind a symlink | 0 | 1258/1258, 0 skipped |
+| `cd package && node scripts/preflight.mjs` | 0 | `offline_preflight_pass`, version `1.0-rc88`, testCount 1258 |
+| `cd package && node --expose-gc scripts/memory-gate.mjs` | 0 | `retention_gate_pass` (synthetic loopback, not a production leak proof) |
+| `node --test package/tests/rc88-commercial-task.test.mjs` ×3 | 0 | 15/15 each run |
+| `node --test agensi/tests/agensi-distribution.test.mjs` | 0 | 43/43, 0 skipped |
+| `node --test verification/rc87-beta-journeys.test.mjs` | 0 | 12/12 synthetic beta scenarios |
+| `node agensi/build.mjs --out <new dir>` twice, compared | 0 | byte-identical ZIP |
+
+The RC87 regression (1240 tests) is contained unchanged in the 1258; 18 tests were added
+(15 commercial task, 3 trace CLI). No test was removed, skipped or weakened.
+
+## Nine-environment CI (GitHub Actions run 50026378852, commit 50446f3)
+
+Each environment ran the package suite, the Agensi distribution tests and the beta journeys.
+
+| Platform | Node 22.24.0 | Node 24.24.0 | Node 26.15.0 |
+|---|---|---|---|
+| Linux x64 | 1258 + 43 + 12 pass | 1258 + 43 + 12 pass | 1258 + 43 + 12 pass |
+| Windows x64 | 1258 + 43 + 12 pass | 1258 + 43 + 12 pass | 1258 + 43 + 12 pass |
+| macOS arm64 | 1258 + 43 + 12 pass | 1258 + 43 + 12 pass | 1258 + 43 + 12 pass |
+
+0 failed and 0 skipped everywhere. Acceptance job: `offline_matrix_consistency_pass`, version
+`1.0-rc88`, 11322 package tests in total, manifest SHA-256 identical to the local one. Summary saved
+in `verification/rc88-ci-matrix-summary.json`. The report itself states: `liveProviders: not_run`,
+`agentHosts: not_run`, `marketplace: not_verified`.
+
+## What the Agensi tests cover
+
+- Reproducibility: two builds, a separate-process build and the committed release ZIP are identical.
+- Agensi packaging rules: one root SKILL.md with name and description, text files only, no blocked
+  extensions, under the file-count and size limits, LF line endings.
+- Self-containment: every script imports only `node:` modules, runs from an empty temp directory
+  with no other skill files, and also runs saved as `.js` or with no extension.
+- Traceability: each script's embedded source hashes and BUILD-INFO.json match the current source.
+- Equivalence: 27 command cases give the same output from source and bundle.
+- Loopback HTTP (real sockets, fixture models): race output equal to source, judge sees only
+  blinded answers, an echoed configured key is never printed, `local_only` opens zero connections.
+- Security scans: no credential-like strings or local build paths shipped; excluded modules refused.
+
+## Not tested (needs external access)
+
+Agensi buyer runtime, live providers with real keys, real invoices, agent host discovery,
+marketplace review and payments.

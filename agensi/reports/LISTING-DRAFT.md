@@ -1,0 +1,43 @@
+# Agensi listing draft (NOT published, NOT submitted)
+
+Draft text for the owner to review. Nothing here has been entered into Agensi. Prices are left
+blank on purpose until the owner decides the questions in `COMMERCIAL-COMPATIBILITY.md`.
+
+**Title:** SumAI Agent: multi-model race, fallback and blinded judge
+
+**Short summary (one line):** Compare answers from your own local models or API keys in one
+step, with fallback, a blinded independent judge, privacy routing and cost estimates. No model
+credits included.
+
+**Description:**
+
+SumAI Agent lets your coding or chat agent ask several language models the same question and
+compare the answers, using models you already run or pay for. It works with local servers
+(Ollama, LM Studio, llama.cpp, vLLM) and with your own keys for OpenAI, Anthropic, Gemini,
+DeepSeek, Mistral, xAI, Groq, OpenRouter or a custom OpenAI-compatible HTTPS endpoint.
+
+- Race two to six models in parallel, or fall back through them in an order you approve.
+- Ask a separate judge model for an advisory verdict on anonymised, shuffled answers.
+- Check answers deterministically (exact match, JSON, numbers, JavaScript syntax, schema) without
+  running any generated code.
+- Keep sensitive prompts on local models only, or restrict cloud use to an allowlist.
+- See an estimated cost before any cloud call. Estimates come from a dated price table and are not
+  invoices; unknown prices are reported as unknown.
+- Export a redacted, opt-in trace for debugging. Prompts and keys are never exported.
+
+**What you need:** Node.js 22 or newer, plus at least one local model server or your own provider
+API keys set as environment variables. The skill never asks for keys in chat. Cloud calls are
+billed by your provider to your account.
+
+**What it does not do:** it does not include model access or credits, does not run model-generated
+code or commands, and does not guarantee provider privacy or prices.
+
+**Tags:** llm, model-comparison, multi-model, byok, local-models, ollama, evaluation, judge
+
+**Requires line (as in SKILL.md):** Node.js 22+, network access to the providers the user selects,
+and the buyer's own local models and/or API keys. No Agensi tools are required.
+
+**Pricing:** to be decided by the owner (see the commercial compatibility report).
+
+**Support and privacy notes:** link the SumAI support contact and privacy notice once the owner
+provides them; none is invented here.
