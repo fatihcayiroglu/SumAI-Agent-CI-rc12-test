@@ -9,7 +9,14 @@ import {validateEvidencePair} from './evidence-pair.mjs';
 import {matrixPlatforms,matrixRuntimes} from './evidence-matrix.mjs';
 import {reportByteLimit} from './evidence-collect.mjs';
 import {isMainModule} from './main-module.mjs';
+import {PREFLIGHT_REASONS} from './preflight.mjs';
 const bad=()=>new Error('evidence_run_failed');
+// Child budgets. Preflight runs the whole suite (REGRESSION_TIMEOUT_MS) plus integrity and a
+// plan check, so it needs more than the suite itself. Both together stay inside the CI job limit.
+export const PREFLIGHT_TIMEOUT_MS=270000;
+export const MEMORY_GATE_TIMEOUT_MS=240000;
+const STAGES=new Set(['arguments','output','integrity','preflight','memory_gate','write']);
+function staged(stage,error){if(error&&typeof error==='object'&&error.stage===undefined)error.stage=stage;return error;}
 const root=fileURLToPath(new URL('../',import.meta.url));
 const allow=['PATH','Path','SystemRoot','WINDIR','TEMP','TMP','TMPDIR','HOME','USERPROFILE','COMSPEC'];
 export function checkEnvironment(e){
@@ -17,6 +24,7 @@ export function checkEnvironment(e){
   return `${e.platform}-${e.node}`;
 }
 export function readChildReport(result){
+  if(result?.error?.code==='ETIMEDOUT'){const e=bad();e.timedOut=true;throw e;}
   if(result?.status!==0||result.error||typeof result.stdout!=='string'||Buffer.byteLength(result.stdout)>reportByteLimit)throw bad();
   return parseStrictJson(result.stdout,{exactNumbers:true});
 }
@@ -48,19 +56,35 @@ export async function writePair(directory,preflight,memory,integrity,environment
   }catch(error){await rm(directory,{recursive:true,force:true});throw error;}
   return pair;
 }
-function run(args,timeout){
+function run(stage,args,timeout){
   const env=Object.fromEntries(allow.filter(k=>typeof process.env[k]==='string').map(k=>[k,process.env[k]]));
-  return readChildReport(spawnSync(process.execPath,args,{cwd:root,env,encoding:'utf8',timeout,maxBuffer:reportByteLimit,shell:false,windowsHide:true}));
+  const result=spawnSync(process.execPath,args,{cwd:root,env,encoding:'utf8',timeout,maxBuffer:reportByteLimit,shell:false,windowsHide:true});
+  try{return readChildReport(result);}
+  catch(error){if(stage==='preflight')error.reason=childReason(result);throw staged(stage,error);}
 }
+// Only a fixed preflight code is carried over from a failed child, never its free text.
+export function childReason(result){
+  try{const r=parseStrictJson(String(result?.stdout??'').trim());return PREFLIGHT_REASONS.has(r?.reason)?r.reason:undefined;}catch{return undefined;}
+}
+async function step(stage,fn){try{return await fn();}catch(error){throw staged(stage,error);}}
 export async function runEvidence(requested){
   const environment={platform:process.platform,node:process.versions.node,arch:process.arch};
-  const directory=await outputDirectory(root,requested,environment);
-  const integrity=await verifyPackage(root);
-  const preflight=run([join(root,'scripts','preflight.mjs')],150000);
-  const memory=run(['--expose-gc',join(root,'scripts','memory-gate.mjs')],240000);
-  return writePair(directory,preflight,memory,integrity,environment);
+  const directory=await step('output',()=>outputDirectory(root,requested,environment));
+  const integrity=await step('integrity',()=>verifyPackage(root));
+  const preflight=run('preflight',[join(root,'scripts','preflight.mjs')],PREFLIGHT_TIMEOUT_MS);
+  const memory=run('memory_gate',['--expose-gc',join(root,'scripts','memory-gate.mjs')],MEMORY_GATE_TIMEOUT_MS);
+  return step('write',()=>writePair(directory,preflight,memory,integrity,environment));
+}
+// A failure names its stage, whether a child ran out of time and a fixed preflight code, so a CI
+// log shows where the run stopped without exposing any other output.
+export function failureReport(error){
+  const report={status:'error',error:'evidence_run_failed'};
+  if(STAGES.has(error?.stage))report.stage=error.stage;
+  if(error?.timedOut===true)report.timedOut=true;
+  if(PREFLIGHT_REASONS.has(error?.reason))report.reason=error.reason;
+  return report;
 }
 if(isMainModule(import.meta.url)){
-  try{if(process.argv.length!==3)throw bad();console.log(JSON.stringify(await runEvidence(process.argv[2]),null,2));}
-  catch{console.log(JSON.stringify({status:'error',error:'evidence_run_failed'}));process.exitCode=1;}
+  try{if(process.argv.length!==3)throw staged('arguments',bad());console.log(JSON.stringify(await runEvidence(process.argv[2]),null,2));}
+  catch(error){console.log(JSON.stringify(failureReport(error)));process.exitCode=1;}
 }

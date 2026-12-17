@@ -7,18 +7,18 @@ Agensi tool or payment was used. Fixture results are not live inference evidence
 
 | Command | Exit | Result |
 |---|---|---|
-| `cd package && node scripts/integrity.mjs` | 0 | `integrity_ok`, 202 files, manifest SHA-256 `0393474e…09c5` |
-| `cd package && node scripts/test-all.mjs` | 0 | 1258 tests, 1258 pass, 0 fail, 0 skipped |
-| same with `TMPDIR` behind a symlink | 0 | 1258/1258, 0 skipped |
-| `cd package && node scripts/preflight.mjs` | 0 | `offline_preflight_pass`, version `1.0-rc88`, testCount 1258 |
+| `cd package && node scripts/integrity.mjs` | 0 | `integrity_ok`, 203 files, manifest SHA-256 `b7a0760b…6cd1` |
+| `cd package && node scripts/test-all.mjs` | 0 | 1264 tests, 1264 pass, 0 fail, 0 skipped |
+| same with `TMPDIR` behind a symlink | 0 | 1264/1264, 0 skipped |
+| `cd package && node scripts/preflight.mjs` | 0 | `offline_preflight_pass`, version `1.0-rc88`, testCount 1264 |
 | `cd package && node --expose-gc scripts/memory-gate.mjs` | 0 | `retention_gate_pass` (synthetic loopback, not a production leak proof) |
 | `node --test package/tests/rc88-commercial-task.test.mjs` ×3 | 0 | 15/15 each run |
 | `node --test agensi/tests/agensi-distribution.test.mjs` | 0 | 43/43, 0 skipped |
 | `node --test verification/rc87-beta-journeys.test.mjs` | 0 | 12/12 synthetic beta scenarios |
 | `node agensi/build.mjs --out <new dir>` twice, compared | 0 | byte-identical ZIP |
 
-The RC87 regression (1240 tests) is contained unchanged in the 1258; 18 tests were added
-(15 commercial task, 3 trace CLI). No test was removed, skipped or weakened.
+The RC87 regression (1240 tests) is contained unchanged in the 1264; 24 tests were added
+(15 commercial task, 3 trace CLI, 6 evidence budget). No test was removed, skipped or weakened.
 
 ## Additional checks after the owner's hold on publication (2026-12-17)
 
@@ -31,6 +31,17 @@ The RC87 regression (1240 tests) is contained unchanged in the 1258; 18 tests we
 | `agensi-distribution` ×5 | 43/43 each run |
 | `rc88-commercial-task` + `rc88-trace-cli` ×5 | 18/18 each run |
 | Plan, payment, licence, commercial-gate and usage-accounting sources vs `sumai-agent-rc87` (1fa4eac) | Identical; plan prices and limits stay pinned by `rc82-plans` |
+
+## CI finding fixed: Windows preflight time budget
+
+Run 50031059418 at 7af91d0 (a documentation-only commit) failed on Windows Node 22.24.0: the
+package suite (1258/1258), the Agensi tests (43/43) and the beta journeys (12/12) all passed, but
+`evidence-run.mjs` printed only `evidence_run_failed` after 121 s. Step timings show the full suite
+takes 90 to 120 s on the Windows runners, and `preflight.mjs` gave its own run of the suite exactly
+120 s, so a slower runner timed out. The earlier runs passed with little margin. Fix: suite budget
+240 s, preflight budget 270 s, memory gate 240 s (together within the 12 minute job of
+`ci-final-template.yml`); failures now report the stage, whether a child timed out and a fixed
+preflight code. 6 tests in `rc88-evidence-budget`. No test was changed or skipped.
 
 ## Nine-environment CI (GitHub Actions run 50026378852 at 50446f3, repeated by run 50028206442 at 26bbc02)
 

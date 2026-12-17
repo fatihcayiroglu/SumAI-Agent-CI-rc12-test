@@ -150,14 +150,14 @@ Release: `agensi/release/SumAI-Agent-Agensi.zip`, 1,287,756 bytes, 21 files, SHA
 ### RC88 verification (Linux x64, Node.js v22.23.5)
 | Command | Exit | Result |
 |---|---|---|
-| `node scripts/integrity.mjs` (cwd `package/`) | 0 | `integrity_ok`, 202 files |
-| `node scripts/test-all.mjs` (normal and symlinked TMPDIR) | 0 | 1258/1258, 0 skipped |
+| `node scripts/integrity.mjs` (cwd `package/`) | 0 | `integrity_ok`, 203 files |
+| `node scripts/test-all.mjs` (normal and symlinked TMPDIR) | 0 | 1264/1264, 0 skipped |
 | `node scripts/preflight.mjs` | 0 | `offline_preflight_pass`, `1.0-rc88` |
 | `node --expose-gc scripts/memory-gate.mjs` | 0 | `retention_gate_pass` |
 | `node --test agensi/tests/agensi-distribution.test.mjs` | 0 | 43/43 |
 | `node --test verification/rc87-beta-journeys.test.mjs` | 0 | 12/12 |
 
-Owner decision (2026-12-17): prices and plans stay unchanged; technical work continues; only the commercial publication decision waits for Agensi's answers, which the owner requests himself. Independent ZIP readers (Info-ZIP, Python) and 5x repeats of the new suites were added to the evidence. Nine-environment CI and full numbers: `agensi/reports/TEST-RESULTS.md`. Owner decisions (annual price vs whole-percent discount, Founder Lifetime and its 500 cap, Free quotas, no entitlement API, Türkiye payouts via Zoneless USDC): `agensi/reports/COMMERCIAL-COMPATIBILITY.md` and `OWNER-CHECKLIST.md`.
+Owner decision (2026-12-17): prices and plans stay unchanged; technical work continues; only the commercial publication decision waits for Agensi's answers, which the owner requests himself. Independent ZIP readers (Info-ZIP, Python) and 5x repeats of the new suites were added to the evidence. CI finding #29: on Windows the suite inside `preflight.mjs` ran past its 120 s budget with every test passing (run 50031059418); budgets raised to 240/270 s within the CI job limit, failures now name their stage; 6 tests in `rc88-evidence-budget`. Nine-environment CI and full numbers: `agensi/reports/TEST-RESULTS.md`. Owner decisions (annual price vs whole-percent discount, Founder Lifetime and its 500 cap, Free quotas, no entitlement API, Türkiye payouts via Zoneless USDC): `agensi/reports/COMMERCIAL-COMPATIBILITY.md` and `OWNER-CHECKLIST.md`.
 
 ## Open backlog
 
