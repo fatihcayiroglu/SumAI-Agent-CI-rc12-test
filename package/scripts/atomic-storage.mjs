@@ -74,6 +74,7 @@ async function cleanupPair(tempPath,ownerPath,fs,{keepOwnerOnTempFailure=true}={
 // flushed from Node.js; that is reported as unsupported, never as synced.
 const DIRECTORY_SYNC_UNSUPPORTED={win32:new Set(['EPERM','EISDIR','EINVAL','EACCES','ENOTSUP','EOPNOTSUPP']),posix:new Set(['EINVAL','ENOTSUP','EOPNOTSUPP'])};
 const DIRECTORY_SYNC_TRANSIENT=new Set(['EINTR','EAGAIN']);
+const LINK_UNSUPPORTED=new Set(['EPERM','ENOTSUP','EOPNOTSUPP','ENOSYS']);
 export async function syncDirectoryDurability(directory,{fs=defaultFs,platform=process.platform}={}){
   if(typeof directory!=='string'||!directory)throw fail('invalid_directory');
   const unsupported=platform==='win32'?DIRECTORY_SYNC_UNSUPPORTED.win32:DIRECTORY_SYNC_UNSUPPORTED.posix;
@@ -125,7 +126,7 @@ export async function publishAtomicFile(path,data,options={}){
   let token;try{token=options.token??randomBytes(16).toString('hex');}catch{throw fail('invalid_storage_token');}
   if(typeof token!=='string'||!TOKEN.test(token))throw fail('invalid_storage_token');
   const metadata={schemaVersion:1,purpose,tempFile:temp,pid,host,createdAtMs:now(),processStart,token};
-  let ownerCreated=false,tempCreated=false,published=false;
+  let ownerCreated=false,tempCreated=false,published=false,publication=null;
   try{
     await writeOwner(ownerPath,metadata,fs,()=>{ownerCreated=true;});
     const handle=await fs.open(tempPath,'wx',options.mode??0o600);tempCreated=true;
@@ -133,7 +134,17 @@ export async function publishAtomicFile(path,data,options={}){
       try{await handle.writeFile(data,typeof data==='string'?'utf8':undefined);await handle.sync();}
       finally{try{await handle.close();}catch{}}
     }catch(e){throw e;}
-    await fs.link(tempPath,path);
+    // Hard links give an atomic, no-clobber publication. File systems without
+    // hard links (FAT/exFAT and some network shares) fall back to a checked
+    // rename: still atomic for readers and crash-safe, but exclusivity against a
+    // concurrent writer of the same path is best effort and reported as such.
+    try{await fs.link(tempPath,path);publication='hard_link';}
+    catch(e){
+      if(!LINK_UNSUPPORTED.has(errorCode(e))||options.linkFallback===false)throw e;
+      let exists=true;try{await fs.lstat(path);}catch(error){if(errorCode(error)!=='ENOENT')throw error;exists=false;}
+      if(exists)throw Object.assign(new Error('EEXIST: destination exists'),{code:'EEXIST'});
+      await fs.rename(tempPath,path);publication='checked_rename';
+    }
     published=true;
   }catch(e){
     let cleanup=null;
@@ -145,7 +156,7 @@ export async function publishAtomicFile(path,data,options={}){
   // and must never turn a successful publication into a retryable failure.
   const durability=durabilityReport(options.syncDirectory===false?null:await syncDirectoryDurability(directory,{fs,platform:options.platform??process.platform}));
   const cleanup=await cleanupPair(tempPath,ownerPath,fs,{keepOwnerOnTempFailure:true});
-  const result={status:'published',path,published:true,bytes:typeof data==='string'?Buffer.byteLength(data,'utf8'):data?.byteLength??null,durability,cleanup};
+  const result={status:'published',path,published:true,publication,exclusive:publication==='hard_link',bytes:typeof data==='string'?Buffer.byteLength(data,'utf8'):data?.byteLength??null,durability,cleanup};
   if(cleanup.temp.status==='failed')result.warnings=[{stage:'temp_cleanup',code:cleanup.temp.code}];
   if(cleanup.owner.status==='failed'){(result.warnings??=[]).push({stage:'owner_cleanup',code:cleanup.owner.code});}
   return result;

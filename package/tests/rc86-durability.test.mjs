@@ -72,3 +72,23 @@ test('a failed usage flush fails closed and keeps on-disk accounting conservativ
   for(mode of ['throw','bogus']){await acct.reserve('task-'+mode).then(()=>assert.fail('accepted'),e=>assert.equal(e.code,'usage_durability_failed'));}
   assert.throws(()=>createUsageAccount({path,planId:'free',directorySync:'no'}),{code:'invalid_usage_options'});
 }));
+test('without hard links, publication falls back to a checked rename and says it is not exclusive',()=>inTemp(async dir=>{
+  const noLink=code=>Object.assign({},realFs,{link:async()=>{throw fail(code);}});
+  for(const code of ['EPERM','ENOTSUP','EOPNOTSUPP','ENOSYS']){
+    const path=join(dir,code+'.json');
+    const r=await publishAtomicFile(path,'{"ok":true}\n',{fs:noLink(code)});
+    assert.equal(r.publication,'checked_rename');assert.equal(r.exclusive,false);
+    assert.equal(await readFile(path,'utf8'),'{"ok":true}\n');
+    assert.deepEqual((await realFs.readdir(dir)).filter(n=>!n.endsWith('.json')),[],'no temp or owner files left');
+  }
+  // An existing destination is never replaced by the fallback.
+  const path=join(dir,'EPERM.json');
+  await assert.rejects(publishAtomicFile(path,'new\n',{fs:noLink('EPERM')}),{code:'EEXIST'});
+  assert.equal(await readFile(path,'utf8'),'{"ok":true}\n');
+  // Other link failures, or an explicit opt-out, still fail closed.
+  await assert.rejects(publishAtomicFile(join(dir,'io.json'),'x',{fs:noLink('EIO')}),{code:'EIO'});
+  await assert.rejects(publishAtomicFile(join(dir,'off.json'),'x',{fs:noLink('EPERM'),linkFallback:false}),{code:'EPERM'});
+  assert.deepEqual((await realFs.readdir(dir)).sort(),['ENOSYS.json','ENOTSUP.json','EOPNOTSUPP.json','EPERM.json']);
+  const normal=await publishAtomicFile(join(dir,'linked.json'),'x');
+  assert.equal(normal.publication,'hard_link');assert.equal(normal.exclusive,true);
+}));
