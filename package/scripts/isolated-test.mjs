@@ -11,8 +11,9 @@
 // What the isolation provides, and only this:
 // - file writes, child processes, worker threads, native addons and WASI are refused by the
 //   Node.js permission model; file reads are limited to the run's own temporary directory;
-// - the child receives no parent environment variables (Windows keeps only SystemRoot, which Node.js needs to start;
-//   the operating system may add its own, such as macOS's __CF_USER_TEXT_ENCODING);
+// - the child receives no parent environment variables except, on Windows, the system variables that
+//   Node.js's process launcher (libuv) always copies (PATH, SYSTEMROOT, TEMP, USERNAME, USERPROFILE and
+//   similar); the operating system may also add its own, such as macOS's __CF_USER_TEXT_ENCODING;
 // - a wall-clock limit, a heap limit and an output limit, after which the child is killed.
 // Network access is denied only on runtimes whose permission model controls it (--allow-net);
 // elsewhere it is NOT restricted, and the caller must accept that explicitly or the run is
@@ -31,9 +32,9 @@ const object=x=>x!==null&&typeof x==='object'&&!Array.isArray(x);
 const exact=(x,keys)=>object(x)&&Object.keys(x).every(k=>keys.includes(k));
 const int=(n,min,max)=>Number.isSafeInteger(n)&&n>=min&&n<=max;
 const IDENT=/^[A-Za-z_$][A-Za-z0-9_$]{0,63}$/;
-export function isolationCapabilities(flags=process.allowedNodeEnvironmentFlags){
+export function isolationCapabilities(flags=process.allowedNodeEnvironmentFlags,platform=process.platform){
   const permission=flags.has('--permission');
-  return {permissionModel:permission,filesystemWrite:permission?'denied':'unavailable',filesystemRead:permission?'run_directory_only':'unavailable',childProcesses:permission?'denied':'unavailable',workerThreads:permission?'denied':'unavailable',nativeAddons:permission?'denied':'unavailable',network:permission&&flags.has('--allow-net')?'denied':'not_restricted',environment:'empty'};
+  return {permissionModel:permission,filesystemWrite:permission?'denied':'unavailable',filesystemRead:permission?'run_directory_only':'unavailable',childProcesses:permission?'denied':'unavailable',workerThreads:permission?'denied':'unavailable',nativeAddons:permission?'denied':'unavailable',network:permission&&flags.has('--allow-net')?'denied':'not_restricted',environment:platform==='win32'?'cleared_except_windows_system_variables':'cleared'};
 }
 function validate(raw){
   let x;try{x=snapshotRequest(raw,'invalid_isolated_test');}catch{throw fail('invalid_isolated_test');}
@@ -73,7 +74,7 @@ for(let i=0;i<cases.length;i++){const c=cases[i];
 write('\\n'+nonce+stringify(out)+'\\n');`;
 export async function runIsolatedTests(raw,{flags=process.allowedNodeEnvironmentFlags,execPath=process.execPath,platform=process.platform}={}){
   const x=validate(raw);
-  const isolation=isolationCapabilities(flags);
+  const isolation=isolationCapabilities(flags,platform);
   if(!isolation.permissionModel)throw fail('isolation_unavailable');
   if(isolation.network!=='denied'&&!x.acceptUnrestrictedNetwork)throw fail('isolation_insufficient_network_unrestricted');
   const dir=await realpath(await mkdtemp(join(tmpdir(),'sumai-isolated-')));
