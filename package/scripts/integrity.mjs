@@ -26,11 +26,11 @@ async function inventory(root,relative='',depth=0,state={files:[],dirs:[],count:
   if(depth>8)throw bad();
   const dir=await opendir(join(root,relative));
   for await(const entry of dir){
-    if(++state.count>400)throw bad();
+    if(++state.count>600)throw bad(); // RC87: 300 files, 600 entries (was 200/400)
     const p=relative?relative+'/'+entry.name:entry.name;
     if(!safePath(p)||entry.isSymbolicLink())throw bad();
     if(entry.isDirectory()){state.dirs.push(p);await inventory(root,p,depth+1,state);}
-    else if(entry.isFile()){state.files.push(p);if(state.files.length>200)throw bad();}else throw bad();
+    else if(entry.isFile()){state.files.push(p);if(state.files.length>300)throw bad();}else throw bad();
   }return state;
 }
 export async function verifyPackage(root){

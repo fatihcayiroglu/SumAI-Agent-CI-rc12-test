@@ -17,3 +17,7 @@ test('reject expanded payload over aggregate limit despite valid hashes',()=>fix
 test('accept exact aggregate boundary',()=>fixture([...Array(6).fill(8_000_000),2_000_000-Buffer.byteLength(skill)],async root=>assert.equal((await verifyPackage(root)).files,8)));
 test('reject one byte over exact aggregate boundary',()=>fixture([...Array(6).fill(8_000_000),2_000_001-Buffer.byteLength(skill)],root=>assert.rejects(verifyPackage(root),/package_integrity_failed/)));
 test('installer rejects oversized source before creating layout',()=>fixture(Array(7).fill(8_000_000),async(root,dir)=>{const {mkdir,readdir}=await import('node:fs/promises');const project=join(dir,'project');await mkdir(project);await assert.rejects(installHost('codex',project,{source:root,execute:true}),/package_integrity_failed/);assert.deepEqual(await readdir(project),[]);}));
+test('RC87 file-count boundary: 300 files accepted, 301 rejected',async()=>{
+  await fixture(Array(298).fill(1),async root=>assert.equal((await verifyPackage(root)).files,299)); // 300 on disk; the count excludes the manifest
+  await fixture(Array(299).fill(1),root=>assert.rejects(verifyPackage(root),/package_integrity_failed/));
+});

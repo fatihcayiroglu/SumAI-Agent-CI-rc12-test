@@ -3,12 +3,12 @@
 ## Mevcut Sürüm ve Kaynak Durumu
 
 - Çalışma ağacı: `C:\Users\fatih\SumAI-Agent`
-- Sürüm kimliği: `1.0-rc86` (`scripts/release-info.mjs`, `testCount:1190`); önceki adaylar `1.0-rc85` (`testCount:1159`) ve `1.0-rc84` (`testCount:1137`)
-- Kaynak modülleri: 64 `scripts/*.mjs`
-- Test dosyaları: 102 `tests/*.test.mjs` (RC85: +4, RC86: +4 yeni dosya)
-- Toplam regresyon testi: 1190 (Linux x64 Node.js v22.23.5: 1190 PASS, 0 FAIL, 0 SKIP; ayrıca sembolik bağlantılı TMPDIR ile). RC85 dokuz ortamlı matrisi 1159/1159 ile geçti. RC86 matris sonucu depo kökündeki `TAKEOVER_PROGRESS.md` dosyasındadır (checkpoint manifest kapsamında olduğu için CI sonucundan önce yazılır).
-- Son bütünlük doğrulaması: `integrity_ok`, 185 dosya (manifest depo kökündeki `tools/regenerate-manifest.mjs` ile üretildi; araç RC84 manifestini bayt bayt yeniden üretir); güncel manifest SHA-256 değeri `MANIFEST.sha256` ve dış teslim raporunda kayıtlıdır (checkpoint kendisi manifest kapsamında olduğu için burada tekrarlanmaz)
-- Git: `sumai-agent-rc86` dalı (taban `sumai-agent-rc85`, onun tabanı `sumai-agent-rc84`). Ayrıntılı ilerleme kaydı depo kökünde `TAKEOVER_PROGRESS.md`.
+- Sürüm kimliği: `1.0-rc87` (`scripts/release-info.mjs`, `testCount:1240`); önceki adaylar `1.0-rc86` (`testCount:1190`), `1.0-rc85` (`testCount:1159`) ve `1.0-rc84` (`testCount:1137`)
+- Kaynak modülleri: 71 `scripts/*.mjs`
+- Test dosyaları: 109 `tests/*.test.mjs` (RC85: +4, RC86: +4, RC87: +7 yeni dosya)
+- Toplam regresyon testi: 1240 (Linux x64 Node.js v22.23.5: 1240 PASS, 0 FAIL, 0 SKIP; ayrıca sembolik bağlantılı TMPDIR ile). RC85 dokuz ortamlı matrisi 1159/1159, RC86 matrisi 1190/1190 ile geçti. RC87 matris sonucu depo kökündeki `TAKEOVER_PROGRESS.md` dosyasındadır (checkpoint manifest kapsamında olduğu için CI sonucundan önce yazılır).
+- Son bütünlük doğrulaması: `integrity_ok`, 200 dosya (manifest depo kökündeki `tools/regenerate-manifest.mjs` ile üretildi; araç RC84 manifestini bayt bayt yeniden üretir); güncel manifest SHA-256 değeri `MANIFEST.sha256` ve dış teslim raporunda kayıtlıdır (checkpoint kendisi manifest kapsamında olduğu için burada tekrarlanmaz)
+- Git: `sumai-agent-rc87` dalı (taban `sumai-agent-rc86`, onun tabanı `sumai-agent-rc85`). Ayrıntılı ilerleme kaydı depo kökünde `TAKEOVER_PROGRESS.md`.
 
 ## Bu Oturumda Tamamlanan İşler
 
@@ -74,6 +74,28 @@ Sahip, `TAKEOVER_PROGRESS.md` içindeki dört P2 bulgusu için mimari değişikl
 - Etkileşim denetimi: `commercial-gate.mjs` başarısız mantıksal görevden sonra serbest bırakma hatası alırsa (artık dayanıklılık hatası dahil) sağlayıcının çağrıldığını gizliyordu; hata artık `executed:true`, `taskId`, `result` taşıyor (`runCommercialRace` başarısız yarışta bu yoldan geçer). Rezervasyon dayanıklılığı doğrulanamazsa sağlayıcı çağrılmaz; rezervasyon kira süresi boyunca diskte kalır ve aynı görev kimliğiyle tekrar deneme çift çalıştırma yapmaz.
 - Yeni testler: `rc86-circuit-generation` (6), `rc86-durability` (7), `rc86-install-recovery` (11, alt süreçte gerçek çökme ve 4 eşzamanlı kurulum dahil), `rc86-interactions` (6), `rc52-ci-pins` +1.
 
+### RC87 — Yayın yarışı düzeltmesi ve ürün iyileştirmeleri (sahip onaylı)
+Önce kontrol-sonra-rename yarışları kapatıldı, ardından sekiz ürün maddesi denetlenip uygulandı. Canlı sağlayıcı çağrısı, ödeme, yayın veya kararlı sürüm yapılmadı.
+- `exclusive-publish.mjs` (yeni): klasör yayını Windows'ta değiştirmeyen rename ile (`guaranteed`), POSIX'te `mkdir` sahiplenmesi ve kendi boş klasörümüze rename ile (`claimed`). `host-install.mjs` ve `host-upgrade.mjs` bunu kullanır; günlük `staging`/`publishing` aşaması tutar, kurtarma yalnız kendi boş sahiplik klasörünü kaldırır.
+- `atomic-storage.mjs`: `requireExclusive:true` iken hard link yoksa kapalı başarısız; sonuçta `atomic`, `exclusivity` (`guaranteed`/`none`) ve dayanıklılık ayrı alanlar. `history.mjs` `saveNew` bu modu kullanır. `usage-accounting.mjs` kilidi yazımdan hemen önce yeniden doğrular (`usage_lock_lost`).
+- `tests/rc86-install-recovery.test.mjs` içindeki tek bir doğrulama, onaylı tasarım düzeltmesi olarak güncellendi: tam hazırlıktan sonra çökmede POSIX'te boş sahiplik klasörü görünür, Windows'ta görünmez (açıklama satırıyla). Başka RC86 testi değişmedi.
+- Gizlilik (`privacy-policy.mjs`): `local_only` ve `allowlist`, operatör beyanları (kaynak, tarih, en fazla 180 gün), gereksinimler; yönlendirmeden önce çalıştığı için yedek, yeniden deneme ve hakem çağrılarını da kapsar. Birleşik akış aynı politikayı ister.
+- Yönlendirme (`route.mjs`): isteğe bağlı oturum yapışkanlığı (`routing.session.previousTargetId`), önbellek sürekliliği raporu.
+- Fiyatlandırma (`pricing.mjs`): sürümlü katalog, kaynak ve tarih, tazelik (`refuse`/`unpriced`), önbellekli/yazma/çıktı kategorileri; bilinmeyen kategori maliyeti `null` yapar, sıfır saymaz. Tahminler fatura değildir.
+- Doğrulama: `schema-check.mjs` sınırlı JSON Schema alt kümesi (`json-schema` denetimi); `isolated-test.mjs` yalnız açık yetkiyle, izin modeli kısıtlı alt Node sürecinde aday kod testi. Model tarafından üretilen komutlar asla çalıştırılmaz.
+- Hakem: yapılandırılmış rubrik (en fazla 8 ölçüt), tutarlılık raporu; `judge-calibration.mjs` ile çoğunluk/ayrışma ve etiketli vakalarda hakem doğruluğu.
+- `trace-export.mjs`: yalnız açık onayla, izin listesinden kurulan iz; istem hiç dışa aktarılmaz, yanıt metni SHA-256 özetidir, yapılandırılmış anahtar içeren metin saklanır; dosya mevcut dosyanın üzerine yazmaz.
+- `references/web-integration-boundaries.md`: SumAI Web için taşınabilir çekirdek modüller ve Node'a bağlı modüller; `rc87-web-boundaries` testi sınırı sabitler. Kod taşınmadı.
+- `references/live-acceptance.md`: kontrollü beta için sahip onaylı çok sağlayıcılı, gizlilik/fiyat, fatura mutabakatı ve ajan barındırıcı kabul prosedürü (çalıştırılmadı).
+- `integrity.mjs`: paket envanter sınırı 200'den 300 dosyaya (girdi sınırı 400'den 600'e) yükseltildi; RC87 dosyalarıyla paket diskte manifest dahil 201 dosyaya çıktı. Sınır testi `rc24-package-size` içinde.
+- Yeni testler: `rc87-exclusive-publication` (13), `rc87-privacy-routing` (7), `rc87-pricing` (9), `rc87-judge-calibration` (4), `rc87-verification` (7), `rc87-trace-export` (6), `rc87-web-boundaries` (3), `rc24-package-size` +1.
+
+## RC87 Test Komutları ve Gerçek Sonuçlar (Linux x64, Node.js v22.23.5)
+
+- `node scripts/integrity.mjs` → `integrity_ok`, 200 dosya.
+- `node scripts/test-all.mjs` → 1240 test, 1240 PASS, 0 FAIL/SKIP/TODO/CANCELLED (normal ve sembolik bağlantılı TMPDIR).
+- `node scripts/preflight.mjs` → `offline_preflight_pass` (1.0-rc87).
+
 ## RC86 Test Komutları ve Gerçek Sonuçlar (Linux x64, Node.js v22.23.5)
 
 - `node scripts/integrity.mjs` → `integrity_ok`, 185 dosya.
@@ -106,8 +128,12 @@ Sahip, `TAKEOVER_PROGRESS.md` içindeki dört P2 bulgusu için mimari değişikl
 - Windows symlink fixture kısıtı nedeniyle 1 test bu ortamda başarısız; Linux/macOS veya yükseltilmiş Windows ortamında ayrıca doğrulanmalıdır.
 - Canlı ödeme hesabı, gerçek işlem, marketplace yayını, hukuki/vergi teyidi ve ticari sözleşme için yetki yok. Paddle/Lemon Squeezy/Polar Türkiye uygunluğu doğrulanmadı; `references/payments-turkiye.md` açık soruları listeliyor.
 - Agensi'nin belgelenmemiş API/MCP/araç kimlikleri, faturalama, abonelik ve entitlement yetenekleri doğrulanmadı; yalnızca açık bir `unverified_boundary` vardır.
-- `v1.0.0` kararlı sürüm etiketi verilmedi; son aday `1.0-rc86`'dır (dokuz ortam sonucu `TAKEOVER_PROGRESS.md` içinde).
-- Klasör diske yazımı Windows'ta Node.js üzerinden desteklenmiyor; orada sonuçlar dürüstçe `content_only` raporlanır. Kurulum yayını aynı dosya sistemi içinde rename gerektirir; boş yuva denetimi ile rename arasında başka bir yazarın boş klasör oluşturması kalan dar bir yarıştır ve rename boş klasörü değiştirebilir.
+- `v1.0.0` kararlı sürüm etiketi verilmedi; son aday `1.0-rc87`'dir (dokuz ortam sonucu `TAKEOVER_PROGRESS.md` içinde).
+- Klasör diske yazımı Windows'ta Node.js üzerinden desteklenmiyor; orada sonuçlar dürüstçe `content_only` raporlanır. RC87'den itibaren klasör yayını Windows'ta işletim sistemi garantili (dolu ya da boş mevcut hedef reddedilir); POSIX'te `mkdir` ile hedef sahiplenilir ve rename yalnız kendi boş sahiplik klasörümüzü değiştirir (`exclusivity:'claimed'`). Node.js'te `RENAME_NOREPLACE` olmadığı için, aynı kullanıcı olarak çalışan bir dış yazarın sahiplik klasörümüzü silip yerine boş klasör koyduğu son pencere POSIX'te kapatılamaz; bu durum belgelenmiştir.
+- Hard link desteklemeyen dosya sistemlerinde (FAT/exFAT) `requireExclusive:true` ile dosya yayını `exclusive_publication_unsupported` ile kapalı başarısız olur (geçmiş ve izleme dosyaları bu modu kullanır); diğer yollar `exclusivity:'none'` raporlar.
+- Kullanım kilidi yazımdan hemen önce yeniden doğrulanır (`usage_lock_lost`); doğrulama ile rename arasındaki çok dar pencere kalıcıdır ve belgelenmiştir.
+- İzole test çalıştırma Node izin modelini kullanır; Node 22/24'te ağ erişimi kısıtlanamaz ve bu dürüstçe raporlanır (`acceptUnrestrictedNetwork` olmadan reddedilir). İşletim sistemi korumalı alanı değildir.
+- Gizlilik beyanları (eğitim yok, saklama süresi) operatör tarafından girilir; SumAI bunları doğrulamaz, yalnız eksik/eski/yetersiz olanları reddeder.
 
 ## Sonraki Adım
 
