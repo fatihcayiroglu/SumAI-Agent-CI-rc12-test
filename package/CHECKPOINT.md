@@ -3,12 +3,12 @@
 ## Mevcut Sürüm ve Kaynak Durumu
 
 - Çalışma ağacı: `C:\Users\fatih\SumAI-Agent`
-- Sürüm kimliği: `1.0-rc85` (`scripts/release-info.mjs`, `testCount:1159`); önceki aday `1.0-rc84` (`testCount:1137`)
-- Kaynak modülleri: 63 `scripts/*.mjs`
-- Test dosyaları: 97 `tests/*.test.mjs` (RC85: +3 yeni dosya)
-- Toplam regresyon testi: 1159 (Linux x64 Node.js v22.23.5: 1159 PASS, 0 FAIL, 0 SKIP; ayrıca sembolik bağlantılı TMPDIR ile 1159/1159). İlk RC85 matris çalıştırmasında (1157 test) Linux ve Windows 6/6 ortam tam geçti, macOS 3/3 ortamda 9 test başarısız oldu; neden aşağıdaki giriş noktası hatasıdır. Düzeltilmiş sürümün matris sonucu dış teslim raporunda ve depo kökündeki `TAKEOVER_PROGRESS.md` dosyasındadır.
-- Son bütünlük doğrulaması: `integrity_ok`, 181 dosya (manifest depo kökündeki `tools/regenerate-manifest.mjs` ile üretildi; araç RC84 manifestini bayt bayt yeniden üretir); güncel manifest SHA-256 değeri `MANIFEST.sha256` ve dış teslim raporunda kayıtlıdır (checkpoint kendisi manifest kapsamında olduğu için burada tekrarlanmaz)
-- Git: özel depo `sumai-agent-rc85` dalı (taban `sumai-agent-rc84`). Ayrıntılı ilerleme kaydı depo kökünde `TAKEOVER_PROGRESS.md`.
+- Sürüm kimliği: `1.0-rc86` (`scripts/release-info.mjs`, `testCount:1190`); önceki adaylar `1.0-rc85` (`testCount:1159`) ve `1.0-rc84` (`testCount:1137`)
+- Kaynak modülleri: 64 `scripts/*.mjs`
+- Test dosyaları: 102 `tests/*.test.mjs` (RC85: +4, RC86: +4 yeni dosya)
+- Toplam regresyon testi: 1190 (Linux x64 Node.js v22.23.5: 1190 PASS, 0 FAIL, 0 SKIP; ayrıca sembolik bağlantılı TMPDIR ile). RC85 dokuz ortamlı matrisi 1159/1159 ile geçti. RC86 matris sonucu depo kökündeki `TAKEOVER_PROGRESS.md` dosyasındadır (checkpoint manifest kapsamında olduğu için CI sonucundan önce yazılır).
+- Son bütünlük doğrulaması: `integrity_ok`, 185 dosya (manifest depo kökündeki `tools/regenerate-manifest.mjs` ile üretildi; araç RC84 manifestini bayt bayt yeniden üretir); güncel manifest SHA-256 değeri `MANIFEST.sha256` ve dış teslim raporunda kayıtlıdır (checkpoint kendisi manifest kapsamında olduğu için burada tekrarlanmaz)
+- Git: `sumai-agent-rc86` dalı (taban `sumai-agent-rc85`, onun tabanı `sumai-agent-rc84`). Ayrıntılı ilerleme kaydı depo kökünde `TAKEOVER_PROGRESS.md`.
 
 ## Bu Oturumda Tamamlanan İşler
 
@@ -64,6 +64,22 @@ Her bulgu değiştirilmemiş RC84 kodunda çalıştırılabilir bir yeniden üre
 - `scripts/main-module.mjs` (yeni) + 29 CLI betiği: giriş noktası denetimi `import.meta.url` ile `process.argv[1]` URL'sini düz karşılaştırıyordu; Node ana modülü sembolik bağlantıları çözerek yüklediği için bağlantılı bir yoldan (macOS geçici dizini `/var` → `/private/var`) çalıştırılan her CLI hiçbir şey yazmadan 0 koduyla çıkıyordu. Artık kanonik yollar karşılaştırılıyor. Test: `tests/rc85-main-module.test.mjs` (2 test).
 - `tests/release.test.mjs`: symlink testi bayt-özdeş hedeflerle güçlendirildi (yalnız bağlantı tespiti reddi açıklayabilir); Windows'ta yetkisiz dosya symlink'i EPERM verirse gerçek NTFS junction ile dizin bağlantısı ayrıca sınanıyor ve kullanılan mekanizma tanı satırında raporlanıyor. GitHub Actions Windows (Node 22.24.0/24.24.0/26.15.0) çalıştırmasında geçti.
 
+### RC86 — Kalan dört P2 bulgusunun mimari düzeltmesi (sahip onaylı)
+Sahip, `TAKEOVER_PROGRESS.md` içindeki dört P2 bulgusu için mimari değişikliğe onay verdi. Her değişiklik için RC85 kodunda başarısız olan regresyon, hata enjeksiyonu veya eşzamanlılık testi eklendi.
+- `resilience.mjs` `halfOpenGate`: sağlayıcı başına nesil sayacı ve tek kullanımlık jetonlar. `allow()` bir `ticket` döndürür; `record()` jetonsuz, yabancı veya tekrar kullanılan jetonu `invalid_half_open_ticket` ile reddeder. Durum her değiştiğinde (açılma, deneme kabulü, deneme sonucu) nesil artar; eski nesilden gelen geç sonuç `stale:true` döner ve devreyi kapatamaz, yarı açık denemeyi bozamaz. Yalnız deneme jetonu yarı açık durumu sonuçlandırır. `tests/rc79-resilience.test.mjs` içindeki jetonsuz kullanım, onaylı tasarım düzeltmesi olarak jetonlu çağrıya güncellendi (açıklama satırıyla). Yarış yolu (`race.mjs`) çalıştırma kapsamlı `breaker` kullandığı için etkilenmedi.
+- `atomic-storage.mjs`: yeni `syncDirectoryDurability` klasör diske yazımını platforma göre `synced`, `unsupported` (Windows'ta EPERM/EISDIR/EINVAL/EACCES, POSIX'te EINVAL/ENOTSUP) veya `failed` olarak raporlar; EINTR/EAGAIN bir kez yeniden denenir. Sonuçta `directory` ve `guarantee` (`crash_durable`/`content_only`) alanları var; eski alanlar korunuyor. Hard link desteklemeyen dosya sistemlerinde (FAT/exFAT) yayın, hedefin yokluğu doğrulanarak rename ile yapılır ve `publication:'checked_rename'`, `exclusive:false` raporlanır; mevcut dosya asla ezilmez.
+- `history.mjs` artık klasörü de diske yazar. `usage-accounting.mjs` her durum yazımından sonra klasörü diske yazar; `failed` durumunda `usage_durability_failed` ile kapalı başarısız olur, desteklenmeyen platformda `content_only` raporlar. `reserve/commit/release/recover` sonuçlarında `durability` alanı var.
+- `host-install.mjs`: kurulum proje kökündeki `.sumai-install-XXXXXX` hazırlık alanına günlük (`install.json`) ile kopyalanır, her dosya diske yazılır, kaynak manifestiyle doğrulanır ve boş yuvaya tek `rename` ile yayımlanır (dolu yuva asla değiştirilmez). Yayından sonraki hata kopyayı görünmez alana geri taşır. Yeni `recoverHostInstall` (CLI `--recover`) tam ve doğrulanmış hazırlığı boş yuvaya taşır, eksik olanı siler, yabancı içerik ve başka ana bilgisayar alanlarına dokunmaz. `host-upgrade.mjs` klasörleri diske yazar, `durability` raporlar; yeni `recoverHostUpgrade` iki rename arasında kesilen yükseltmeyi yalnız rename ile tamamlar veya önceki sürüme döndürür, hiçbir şey silmez.
+- CI şablonları: `ci-matrix-template.yml` paket kökü varsayımı yerine `package/**` ve `node package/scripts/test-all.mjs` kullanıyor; iki şablonun aynı düzeni kullandığı testle sabitlendi. Etkin iş akışı `sumai-release-matrix.yml` adıyla `sumai-agent-rc*` dallarında çalışıyor.
+- Etkileşim denetimi: `commercial-gate.mjs` başarısız mantıksal görevden sonra serbest bırakma hatası alırsa (artık dayanıklılık hatası dahil) sağlayıcının çağrıldığını gizliyordu; hata artık `executed:true`, `taskId`, `result` taşıyor (`runCommercialRace` başarısız yarışta bu yoldan geçer). Rezervasyon dayanıklılığı doğrulanamazsa sağlayıcı çağrılmaz; rezervasyon kira süresi boyunca diskte kalır ve aynı görev kimliğiyle tekrar deneme çift çalıştırma yapmaz.
+- Yeni testler: `rc86-circuit-generation` (6), `rc86-durability` (7), `rc86-install-recovery` (11, alt süreçte gerçek çökme ve 4 eşzamanlı kurulum dahil), `rc86-interactions` (6), `rc52-ci-pins` +1.
+
+## RC86 Test Komutları ve Gerçek Sonuçlar (Linux x64, Node.js v22.23.5)
+
+- `node scripts/integrity.mjs` → `integrity_ok`, 185 dosya.
+- `node scripts/test-all.mjs` → 1190 test, 1190 PASS, 0 FAIL/SKIP/TODO/CANCELLED (normal ve sembolik bağlantılı TMPDIR).
+- `node scripts/preflight.mjs` → `offline_preflight_pass` (1.0-rc86).
+
 ## RC85 Test Komutları ve Gerçek Sonuçlar (Linux x64, Node.js v22.23.5)
 
 - `node scripts/integrity.mjs` → `integrity_ok`, 181 dosya.
@@ -84,13 +100,14 @@ Her bulgu değiştirilmemiş RC84 kodunda çalıştırılabilir bir yeniden üre
 
 ## Bilinen Sınırlamalar ve Altyapı Engelleri
 
-- Dokuz ortamlı CI matrisi (Windows/Linux/macOS × 3 Node.js) bu makinede çalıştırılamadı; `references/ci-matrix-template.yml` ve `references/ci-final-template.yml` korunuyor. **9/9 PASS iddia edilmiyor.**
+- Dokuz ortamlı CI matrisi (Windows/Linux/macOS × 3 Node.js) GitHub Actions'ta genel test deposunda çalıştırılıyor (RC85: 9/9). Bu regresyon kanıtıdır; `references/ci-final-template.yml` ile özel depoda yapılacak son kabul çalıştırması sahibin adımıdır.
 - Linux üzerinde daha önce raporlanan 1050/1051 sonucu bu makinede bağımsız olarak yeniden üretilmedi; güncel doğrulama Windows Node.js v26.13.0 sonucudur.
 - Gerçek sağlayıcı kabul testleri için yetkili kimlik bilgisi ve bütçe yok; tüm sağlayıcı testleri mock/loopback düzeyindedir. Canlı kabul olarak sunulmamalıdır.
 - Windows symlink fixture kısıtı nedeniyle 1 test bu ortamda başarısız; Linux/macOS veya yükseltilmiş Windows ortamında ayrıca doğrulanmalıdır.
 - Canlı ödeme hesabı, gerçek işlem, marketplace yayını, hukuki/vergi teyidi ve ticari sözleşme için yetki yok. Paddle/Lemon Squeezy/Polar Türkiye uygunluğu doğrulanmadı; `references/payments-turkiye.md` açık soruları listeliyor.
 - Agensi'nin belgelenmemiş API/MCP/araç kimlikleri, faturalama, abonelik ve entitlement yetenekleri doğrulanmadı; yalnızca açık bir `unverified_boundary` vardır.
-- `v1.0.0` kararlı sürüm etiketi verilmedi; son doğrulanmış aday `1.0-rc85`'tir (Linux'ta yerelde; dokuz ortam sonucu `TAKEOVER_PROGRESS.md` içinde).
+- `v1.0.0` kararlı sürüm etiketi verilmedi; son aday `1.0-rc86`'dır (dokuz ortam sonucu `TAKEOVER_PROGRESS.md` içinde).
+- Klasör diske yazımı Windows'ta Node.js üzerinden desteklenmiyor; orada sonuçlar dürüstçe `content_only` raporlanır. Kurulum yayını aynı dosya sistemi içinde rename gerektirir; boş yuva denetimi ile rename arasında başka bir yazarın boş klasör oluşturması kalan dar bir yarıştır ve rename boş klasörü değiştirebilir.
 
 ## Sonraki Adım
 
