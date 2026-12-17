@@ -45,7 +45,11 @@ test('feature gate blocks Pro-only features on Free and allows them on Pro',()=>
 
 test('invalid, expired, revoked and device-mismatched entitlements fail closed before reservation',()=>withAccount('free',async account=>{
   const good=entitlement('free');
-  const tampered={...good,signature:good.signature.slice(0,-2)+'AA'};
+  // Flip one bit of R deterministically. (Replacing the last two base64url characters with 'AA' was a
+  // no-op for ~1 in 16 keys, because the top bits of an Ed25519 S value's last byte are usually zero.)
+  const flipped=Buffer.from(good.signature,'base64url');flipped[0]^=0x01;
+  const tampered={...good,signature:flipped.toString('base64url')};
+  assert.notEqual(tampered.signature,good.signature);
   await assert.rejects(executeGatedTask(baseTask(account,{envelope:tampered})),{code:'entitlement_required'});
   const expired=entitlement('pro_monthly',{issuedAt:NOW-10_000_000,expiresAt:NOW-5000});
   await assert.rejects(executeGatedTask(baseTask(account,{envelope:expired})),error=>error.code==='entitlement_required'&&error.reason==='expired');

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdtemp,writeFile,rm,symlink,mkdir} from 'node:fs/promises';
+import {mkdtemp,writeFile,rm,symlink,mkdir,lstat} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {createHash} from 'node:crypto';
@@ -26,4 +26,21 @@ test('integrity accepts matching inventory',()=>fixture(async root=>{assert.equa
 test('integrity detects content changes',()=>fixture(async root=>{await writeFile(join(root,'SKILL.md'),'changed');await assert.rejects(verifyPackage(root));}));
 test('integrity detects missing and unexpected files',()=>fixture(async root=>{await rm(join(root,'scripts','a.mjs'));await assert.rejects(verifyPackage(root));await writeFile(join(root,'scripts','a.mjs'),'script');await writeFile(join(root,'extra'),'extra');await assert.rejects(verifyPackage(root));}));
 test('integrity rejects traversal and duplicate manifest paths',()=>fixture(async root=>{const h='a'.repeat(64);await writeFile(join(root,'MANIFEST.sha256'),`${h}  ../outside\n`);await assert.rejects(verifyPackage(root));await writeFile(join(root,'MANIFEST.sha256'),`${h}  SKILL.md\n${h}  SKILL.md\n`);await assert.rejects(verifyPackage(root));}));
-test('integrity rejects symlink payload',()=>fixture(async root=>{await rm(join(root,'scripts','a.mjs'));await symlink(join(root,'SKILL.md'),join(root,'scripts','a.mjs'));await assert.rejects(verifyPackage(root));}));
+// Real links only. Targets hold byte-identical content, so rejection can only come from link detection.
+// Unprivileged Windows cannot create file symlinks (EPERM); a directory junction is a real reparse point without privilege.
+test('integrity rejects symlink payload',t=>fixture(async root=>{
+  const outside=await mkdtemp(join(tmpdir(),'sumai-release-link-'));
+  try{
+    await writeFile(join(outside,'a.mjs'),'script');assert.equal((await verifyPackage(root)).files,2);
+    const payload=join(root,'scripts','a.mjs');await rm(payload);let file;
+    try{await symlink(join(outside,'a.mjs'),payload,'file');file='file-symlink';}
+    catch(e){if(process.platform!=='win32'||!['EPERM','EACCES'].includes(e.code))throw e;file='unavailable:'+e.code;await writeFile(payload,'script');}
+    if(file==='file-symlink'){assert.equal((await lstat(payload)).isSymbolicLink(),true);await assert.rejects(verifyPackage(root),/package_integrity_failed/);await rm(payload);await writeFile(payload,'script');}
+    assert.equal((await verifyPackage(root)).files,2);
+    // Directory link: NTFS junction on Windows, ordinary directory symlink elsewhere ('junction' is ignored off Windows).
+    await rm(join(root,'scripts'),{recursive:true});await symlink(outside,join(root,'scripts'),'junction');
+    assert.equal((await lstat(join(root,'scripts'))).isSymbolicLink(),true);
+    await assert.rejects(verifyPackage(root),/package_integrity_failed/);
+    t.diagnostic('integrity link mechanisms: file='+file+' directory='+(process.platform==='win32'?'junction':'dir-symlink'));
+  }finally{await rm(outside,{recursive:true,force:true});}
+}));
