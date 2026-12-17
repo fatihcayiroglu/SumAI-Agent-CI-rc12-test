@@ -1,4 +1,4 @@
-# SumAI Agent — Claude takeover progress (RC84 → RC85)
+# SumAI Agent — Claude takeover progress (RC84 → RC85 → RC86)
 
 Persistent progress register. Every entry records exact commands, exit codes and counts. Logs are kept outside `package/`.
 
@@ -67,14 +67,43 @@ Derived from `package/references/ci-final-template.yml` (same pins, same evidenc
 
 Local after fix #21: `test-all` 1159/1159 with normal and with symlinked `TMPDIR`; integrity_ok 181 files; preflight pass.
 
+## RC86 — owner-authorized fixes for the four P2 findings (branch `sumai-agent-rc86`, base `sumai-agent-rc85` @ 636142d)
+
+The owner authorized architectural changes for the four P2 items (2026-12-17). Each change has new tests that fail on RC85 code (new test files fail at import on RC85; the template-layout test fails on the RC85 template; the gate interaction test fails on RC85 `commercial-gate.mjs`).
+
+| # | Area | Change | Tests |
+|---|---|---|---|
+| 22 | `resilience.mjs` `halfOpenGate` | Per-provider generation and single-use tickets. `allow()` returns a ticket; `record()` rejects a missing, foreign or replayed ticket (`invalid_half_open_ticket`). Every state change (open, probe admitted, probe settled) bumps the generation; a result from an older generation returns `stale:true` and cannot close the circuit or settle the probe. Only the probe's ticket settles half-open. The rc79 test that used untokened calls was updated to pass tickets (authorized design correction, commented). | `rc86-circuit-generation` (6, incl. randomized interleavings) |
+| 23 | `atomic-storage.mjs`, `history.mjs`, `usage-accounting.mjs` | `syncDirectoryDurability` classifies a directory flush as `synced`, `unsupported` (win32: EPERM/EISDIR/EINVAL/EACCES/ENOTSUP/EOPNOTSUPP; POSIX: EINVAL/ENOTSUP/EOPNOTSUPP) or `failed`; EINTR/EAGAIN retried once. Reports carry `directory` and `guarantee` (`crash_durable`/`content_only`) next to the old fields. History now flushes its directory. Usage accounting flushes after every state rename; `failed` throws `usage_durability_failed`, `unsupported` reports `content_only`; results carry `durability`. Where hard links are unsupported (FAT/exFAT), publication falls back to a rename after checking the destination is absent and reports `publication:'checked_rename'`, `exclusive:false`. | `rc86-durability` (7) |
+| 24 | `host-install.mjs`, `host-upgrade.mjs` | Installs stage into a journaled `.sumai-install-XXXXXX` workspace in the project root, fsync each file, verify the staged copy against the source manifest and publish with one rename into a vacant slot (an occupied slot is never replaced; EPERM/EACCES/EBUSY retried while vacant). A failure after publication moves the copy back out of sight. `recoverHostInstall` (CLI `--recover`) rolls a complete verified workspace forward, discards partial ones and leaves foreign content and other hosts' workspaces alone. Upgrades flush their directories and report durability; `recoverHostUpgrade` completes or rolls back an upgrade interrupted between its two renames, using renames only. | `rc86-install-recovery` (11: real child-process crashes at three points, copy faults, rename retries, a competing writer, 4 concurrent installs, upgrade recovery, CLI) |
+| 25 | CI templates | `ci-matrix-template.yml` watched `scripts/**`/`tests/**` and ran `scripts/test-all.mjs` from the checkout root; it now uses the same `package/` layout as the final template and docs. The active workflow is now `sumai-release-matrix.yml` for `sumai-agent-rc*` branches. | `rc52-ci-pins` +1 |
+| 26 | `commercial-gate.mjs` (found in the interaction audit) | After a task ran but failed its success predicate, the gate released the reservation unguarded: a release failure (now also `usage_durability_failed`) hid that the provider had been called. `runCommercialRace` takes this path for a failed race. The error now carries `executed`, `taskId` and `result`, as the commit path already did. | `rc86-interactions` (6) |
+
+Interaction audit (item 5):
+- Usage accounting and gate: a reservation whose durability cannot be confirmed fails before `execute`, so no provider call happens; the reservation stays on disk until its lease ends, so a retry with the same task id returns `already_reserved` instead of running twice. A commit durability failure keeps the result and counts the usage. Platforms without directory flush (Windows) complete normally with `guarantee:'content_only'`.
+- Provider execution: `race.mjs` uses the run-scoped `breaker` in `policy.mjs`, and `recovery.mjs` takes caller-built entries; neither uses `halfOpenGate`, so no stale-completion path exists there. The new gate is exercised against late concurrent completions in `rc86-interactions`.
+- Host lifecycle: `restoreHost` and the lifecycle script reinstall through the new `installHost` (source inside an upgrade workspace is allowed; only a source that contains the project is refused). Install recovery matches only `.sumai-install-*` and leaves `.sumai-upgrade-*` workspaces and their retained releases untouched (tested).
+- Residual, documented: the vacancy check before the publishing rename leaves a narrow race in which another writer's empty directory could be replaced; a cross-device stage (EXDEV) fails closed.
+
+Verification (Linux x64, Node.js v22.23.5, cwd `package/`):
+
+| Command | Exit | Result |
+|---|---|---|
+| `node scripts/integrity.mjs` | 0 | `integrity_ok`, 185 files, manifest `813e61e9…6789` |
+| `node scripts/test-all.mjs` | 0 | 1190 tests, 1190 pass, 0 fail |
+| `TMPDIR=<symlinked dir> node scripts/test-all.mjs` | 0 | 1190/1190 |
+| `node scripts/preflight.mjs` | 0 | `offline_preflight_pass`, version `1.0-rc86` |
+| `node --expose-gc scripts/memory-gate.mjs` | 0 | `retention_gate_pass` |
+| `node --test tests/rc86-*.test.mjs` ×5 | 0 | 30/30 each run |
+
+CI: run 50008729107 at a539d86 (`SumAI release matrix`, one run): **9/9 environments 1190/1190** (macOS arm64, Linux/Windows x64); acceptance `offline_matrix_consistency_pass`, version `1.0-rc86`, manifest `813e61e9…6789`, matching the local manifest (saved: `verification/rc86-ci-matrix-summary.json`).
+
 ## Open backlog
 
 - Owner: the handoff calls this repository private, but GitHub reports it public. The final acceptance template is gated to private repositories.
-- P2: `ci-matrix-template.yml` still assumes the package at repo root (example only; the active workflow above replaces it).
-- P2: `resilience.mjs` `halfOpenGate` lets a late pre-open result clear the probe/close the circuit (helper only used in tests; a strict fix needs a probe token in `allow`/`record`, and the existing rc79 test pins today's untokened behaviour, so it is left for the owner).
-- P2: install copy into final slot is not crash-atomic (manual recovery needed); undocumented.
-- P2: `history.saveNew` passes `syncDirectory:false` explicitly (owner's choice; `publishAtomicFile` supports and reports directory sync); hard-link publication fails on filesystems without hard links (FAT/exFAT).
+- Resolved in RC86: the four RC85 P2 items (CI template layout, half-open stale completions, install crash atomicity, history directory sync and hard-link-only publication); see #22–#25.
+- Known limits (documented, not defects): Node.js cannot flush a directory on Windows, so durability there is reported `content_only`; the residual vacancy race and EXDEV behaviour of install publication noted above.
 - External gates (owner approval required): live providers, real host discovery (Claude Code/Codex/Cursor), Agensi, live payments, Türkiye payment/tax, license/legal, marketplace publication, v1.0.0.
 
 ## Next action
-Engineering within the takeover limits is complete and verified (9/9 CI). The remaining P2 items are design trade-offs pinned by existing tests or owner choices, and the external gates need owner approval: live providers, host discovery, Agensi, payments, legal, publication, v1.0.0.
+RC86 is verified locally and on the nine-environment matrix. No open engineering findings remain within the takeover limits. What is left needs the owner: the private final acceptance run, live providers, host discovery, Agensi, payments, legal, publication and a stable v1.0.0.
