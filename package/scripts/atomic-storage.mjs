@@ -137,10 +137,15 @@ export async function publishAtomicFile(path,data,options={}){
     // Hard links give an atomic, no-clobber publication. File systems without
     // hard links (FAT/exFAT and some network shares) fall back to a checked
     // rename: still atomic for readers and crash-safe, but exclusivity against a
-    // concurrent writer of the same path is best effort and reported as such.
+    // concurrent writer of the same path is NOT guaranteed (a file created between
+    // the check and the rename is replaced); it is reported as exclusivity 'none'.
     try{await fs.link(tempPath,path);publication='hard_link';}
     catch(e){
       if(!LINK_UNSUPPORTED.has(errorCode(e))||options.linkFallback===false)throw e;
+      // RC87: no platform API reachable from Node.js offers an atomic no-replace
+      // rename for files (Windows replaces, POSIX replaces), so a caller that
+      // requires exclusive publication fails closed here instead of racing.
+      if(options.requireExclusive===true)throw Object.assign(new Error('exclusive_publication_unsupported'),{code:'exclusive_publication_unsupported',linkError:errorCode(e)});
       let exists=true;try{await fs.lstat(path);}catch(error){if(errorCode(error)!=='ENOENT')throw error;exists=false;}
       if(exists)throw Object.assign(new Error('EEXIST: destination exists'),{code:'EEXIST'});
       await fs.rename(tempPath,path);publication='checked_rename';
@@ -156,7 +161,7 @@ export async function publishAtomicFile(path,data,options={}){
   // and must never turn a successful publication into a retryable failure.
   const durability=durabilityReport(options.syncDirectory===false?null:await syncDirectoryDurability(directory,{fs,platform:options.platform??process.platform}));
   const cleanup=await cleanupPair(tempPath,ownerPath,fs,{keepOwnerOnTempFailure:true});
-  const result={status:'published',path,published:true,publication,exclusive:publication==='hard_link',bytes:typeof data==='string'?Buffer.byteLength(data,'utf8'):data?.byteLength??null,durability,cleanup};
+  const result={status:'published',path,published:true,publication,atomic:true,exclusive:publication==='hard_link',exclusivity:publication==='hard_link'?'guaranteed':'none',bytes:typeof data==='string'?Buffer.byteLength(data,'utf8'):data?.byteLength??null,durability,cleanup};
   if(cleanup.temp.status==='failed')result.warnings=[{stage:'temp_cleanup',code:cleanup.temp.code}];
   if(cleanup.owner.status==='failed'){(result.warnings??=[]).push({stage:'owner_cleanup',code:cleanup.owner.code});}
   return result;

@@ -75,15 +75,16 @@ export function validateSnapshotPath(path,platform=process.platform){
     for(const part of rest.split(/[\\/]/).filter(Boolean))if(part!=='.'&&part!=='..'&&!normalName(part))throw fail();
   }
 }
-export async function saveNew(path,state,env=process.env){
+export async function saveNew(path,state,env=process.env,{fs}={}){
   env=snapshotEnv(env);
   // Never overwrite or follow an existing destination symlink. Parent directory must be user-controlled.
   validateSnapshotPath(path);
   if(state===undefined)throw fail();
   const clean=snapshot(state,env);
-  // Hard-link publication is atomic and refuses an existing destination.
+  // Hard-link publication is atomic and refuses an existing destination. saveNew must never
+  // overwrite, so where hard links are unsupported it fails closed (RC87) rather than race.
   // Post-publication cleanup failures are reported on the result, never as publish failure.
-  return publishAtomicFile(path,JSON.stringify(clean,null,2)+'\n',{purpose:'history'});
+  return publishAtomicFile(path,JSON.stringify(clean,null,2)+'\n',{purpose:'history',requireExclusive:true,...(fs?{fs}:{})});
 }
 export function cleanupHistoryOrphans(directory,options={}){
   return cleanupOrphans(directory,{...options,purpose:'history'});

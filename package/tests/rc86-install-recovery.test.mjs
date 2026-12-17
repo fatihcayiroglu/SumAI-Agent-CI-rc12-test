@@ -70,7 +70,10 @@ test('crash while staging leaves the slot vacant and recovery discards the parti
 }));
 test('crash after a complete verified staging rolls forward',()=>fixture(async p=>{
   const r=crashInstall(p,'prepublish');assert.equal(r.status,70,r.stderr);
-  assert.equal(await absent(target(p)),true);
+  // RC87 design correction (owner-authorized exclusive publication): on POSIX the slot is
+  // claimed with an empty directory before the rename, so a crash here leaves that claim.
+  if(process.platform==='win32')assert.equal(await absent(target(p)),true);
+  else assert.deepEqual(await readdir(target(p)),[]);
   const ws=await workspaces(p);assert.equal(ws.length,1);
   assert.equal((await recoverHostInstall('codex',p)).workspaces[0].action,'planned_roll_forward');
   const done=await recoverHostInstall('codex',p,{execute:true});

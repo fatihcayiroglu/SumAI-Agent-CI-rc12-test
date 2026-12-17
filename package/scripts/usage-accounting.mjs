@@ -81,7 +81,12 @@ async function readState(path){
 // caller treats the operation as not done; on-disk state stays conservative:
 // a reservation expires with its lease, a commit is still counted). A platform
 // that cannot flush directories is reported as such in the result.
-async function writeState(path,state,directorySync=syncDirectoryDurability){
+// RC87: lock ownership is re-checked immediately before the commit rename. A stale-lock
+// cleaner that misjudged a live lock, or a file system without hard links, can make a
+// holder lose its lock; the holder then fails closed (usage_lock_lost) instead of
+// committing alongside a second holder. A residual window between this check and the
+// rename remains; no Node.js API can make the check and the rename one step.
+async function writeState(path,state,directorySync=syncDirectoryDurability,verifyHeld=async()=>{}){
   await mkdir(dirname(path),{recursive:true});
   const temp=path+'.tmp-'+process.pid+'-'+randomBytes(8).toString('hex');
   let handle;
@@ -90,6 +95,7 @@ async function writeState(path,state,directorySync=syncDirectoryDurability){
     await handle.writeFile(JSON.stringify(state)+'\n','utf8');
     await handle.sync();
     await handle.close();handle=null;
+    await verifyHeld();
     await rename(temp,path);
   }catch(e){
     if(handle){try{await handle.close();}catch{}}
@@ -170,7 +176,11 @@ async function withLock(path,options,fn){
     const lockPath=path+'.lock';
     await mkdir(dirname(path),{recursive:true});
     const token=await acquireFileLock(lockPath,{now:options.now,maxWaitMs:options.lockTimeoutMs,staleMs:options.lockStaleMs});
-    try{return await fn();}
+    const verifyHeld=async()=>{
+      let raw=null;try{raw=parseStrictJson(await readFile(lockPath,'utf8'));}catch{}
+      if(!raw||typeof raw!=='object'||raw.token!==token)throw fail('usage_lock_lost');
+    };
+    try{return await fn(verifyHeld);}
     finally{await releaseFileLock(lockPath,token);}
   });
 }
@@ -211,12 +221,17 @@ export function createUsageAccount(options={}){
   if(!Number.isSafeInteger(lockStaleMs)||lockStaleMs<1000||lockStaleMs>600000)throw fail('invalid_lock_stale');
   const limits={total:plan.totalTasksPerMonth,advanced:plan.advancedTasksPerMonth};
   const clock=()=>{const v=now();if(!Number.isSafeInteger(v)||v<0)throw fail('invalid_time');return v;};
-  const operation=(fn,{prune=true}={})=>withLock(path,{now:clock,lockTimeoutMs,lockStaleMs},async()=>{
-    const nowMs=clock();
-    const state=await readState(path);
-    if(prune)pruneExpired(state,nowMs);
-    return fn(state,nowMs);
+  let held=null;
+  const operation=(fn,{prune=true}={})=>withLock(path,{now:clock,lockTimeoutMs,lockStaleMs},async verifyHeld=>{
+    held=verifyHeld;
+    try{
+      const nowMs=clock();
+      const state=await readState(path);
+      if(prune)pruneExpired(state,nowMs);
+      return await fn(state,nowMs);
+    }finally{held=null;}
   });
+  const commitState=(state)=>writeState(path,state,directorySync,held??undefined);
   const remaining=(state,monthKey)=>{
     if(limits.total===null)return {total:null,advanced:null};
     const u=usageFor(state,monthKey);
@@ -248,7 +263,7 @@ export function createUsageAccount(options={}){
         }
         const leaseUntilMs=nowMs+leaseMs;
         state.reservations.push({taskId,advanced,monthKey,leaseUntilMs});
-        const durability=await writeState(path,state,directorySync);
+        const durability=await commitState(state);
         return {status:'reserved',taskId,advanced,monthKey,leaseUntilMs,remaining:remaining(state,monthKey),durability};
       });
     },
@@ -266,7 +281,7 @@ export function createUsageAccount(options={}){
         month.totalUsed+=1;
         if(reservation.advanced)month.advancedUsed+=1;
         state.commits.push({taskId,advanced:reservation.advanced,monthKey:reservation.monthKey,committedAtMs:nowMs});
-        const durability=await writeState(path,state,directorySync);
+        const durability=await commitState(state);
         return {status:'committed',taskId,advanced:reservation.advanced,monthKey:reservation.monthKey,remaining:remaining(state,reservation.monthKey),durability};
       });
     },
@@ -277,7 +292,7 @@ export function createUsageAccount(options={}){
         const index=state.reservations.findIndex(r=>r.taskId===taskId);
         if(index<0)return {status:'not_reserved',taskId};
         state.reservations.splice(index,1);
-        const durability=await writeState(path,state,directorySync);
+        const durability=await commitState(state);
         return {status:'released',taskId,durability};
       });
     },
@@ -288,7 +303,7 @@ export function createUsageAccount(options={}){
         const [year,month]=monthKey.split('-').map(Number);
         const prev=(month===1?`${year-1}-12`:`${year}-${String(month-1).padStart(2,'0')}`);
         const before=state.commits.length;
-        state.commits=state.commits.filter(c=>c.monthKey===monthKey||c.monthKey===prev).slice(-5000);        const durability=await writeState(path,state,directorySync);
+        state.commits=state.commits.filter(c=>c.monthKey===monthKey||c.monthKey===prev).slice(-5000);        const durability=await commitState(state);
         return {status:'recovered',releasedReservations:released,prunedCommits:before-state.commits.length,activeReservations:state.reservations.length,durability};
       },{prune:false});
     },

@@ -4,6 +4,11 @@
 // single directory rename. A crash leaves either no skill folder (plus a
 // workspace that recoverHostInstall rolls forward or discards) or the complete
 // verified release, never a partial skill folder.
+// RC87: publication goes through publishDirectory (exclusive-publish.mjs): on
+// POSIX the slot is claimed with mkdir before the rename, so an existing or
+// concurrently created destination is never replaced; on Windows the directory
+// rename itself refuses an existing target. A crash between claim and rename
+// leaves an empty claim directory that the journal marks and recovery handles.
 import {lstat,mkdir,readFile,copyFile,rm,realpath,mkdtemp,rename,rmdir,open,readdir,writeFile,unlink} from 'node:fs/promises';
 import {constants} from 'node:fs';
 import {join,dirname,isAbsolute,relative,sep} from 'node:path';
@@ -13,6 +18,7 @@ import {verifyPackage} from './integrity.mjs';
 import {syncDirectoryDurability} from './atomic-storage.mjs';
 import {parseStrictJson} from './strict-json.mjs';
 import {isMainModule} from './main-module.mjs';
+import {publishDirectory,directoryPublication,isEmptyDirectory} from './exclusive-publish.mjs';
 const packageRoot=fileURLToPath(new URL('../',import.meta.url));
 const bad=()=>new Error('host_install_failed');
 const WORKSPACE=/^\.sumai-install-[A-Za-z0-9]{6}$/;
@@ -30,18 +36,16 @@ function summarize(results){
   if(results.some(r=>r.status==='unsupported'))return {directory:'unsupported',guarantee:'content_only'};
   return {directory:'synced',guarantee:'crash_durable'};
 }
-async function publish(staged,dest,ops){
-  // Vacancy check first: an existing skill folder, even an empty one or a link, is never replaced.
-  // rename() itself also refuses non-empty directories and non-directories.
-  for(let attempt=0;;attempt++){
-    if(!await absent(dest))throw bad();
-    try{await ops.rename(staged,dest);return;}
-    catch(e){
-      // Windows can briefly hold new files open (indexers, antivirus); retry while the slot stays vacant.
-      if(attempt<5&&['EPERM','EACCES','EBUSY'].includes(e?.code))await ops.pause(25*(attempt+1));
-      else throw e;
-    }
-  }
+async function publish(staged,dest,ops,journal){
+  // Record the claim intent durably first, so recovery can recognise our own empty claim.
+  const onClaim=journal?async()=>{await writeJournal(journal.workspace,{...journal.data,phase:'publishing'});}:undefined;
+  try{return await publishDirectory(staged,dest,{ops:{rename:ops.rename,pause:ops.pause,...(ops.mkdir?{mkdir:ops.mkdir}:{})},platform:ops.platform??process.platform,onClaim});}
+  catch(e){if(e?.code==='destination_exists')throw bad();throw e;}
+}
+async function writeJournal(workspace,data){
+  const tmp=join(workspace,JOURNAL+'.tmp');
+  await writeFile(tmp,JSON.stringify(data)+'\n',{mode:0o600});await syncFile(tmp);
+  await rename(tmp,join(workspace,JOURNAL));
 }
 async function ensureParents(base,parents,ops,sync){
   let p=base;
@@ -76,7 +80,8 @@ export async function installHost(host,project,{source=packageRoot,execute=false
   const staged=join(workspace,STAGED);
   let published=false;
   try{
-    await writeFile(join(workspace,JOURNAL),JSON.stringify({schemaVersion:1,host,manifestSha256:expected.manifestSha256,files:expected.files,paths})+'\n',{flag:'wx',mode:0o600});
+    const journalData={schemaVersion:1,host,manifestSha256:expected.manifestSha256,files:expected.files,paths,phase:'staging'};
+    await writeFile(join(workspace,JOURNAL),JSON.stringify(journalData)+'\n',{flag:'wx',mode:0o600});
     await mkdir(staged);
     const dirs=new Set([staged]);
     for(const name of [...paths.filter(p=>p!=='SKILL.md'),'MANIFEST.sha256','SKILL.md']){
@@ -91,13 +96,13 @@ export async function installHost(host,project,{source=packageRoot,execute=false
     const sync=[];
     for(const d of [...dirs].sort((a,b)=>b.length-a.length))sync.push(await ops.syncDirectory(d));
     await ensureParents(base,parents,ops,sync);
-    await publish(staged,dest,ops);published=true;
+    const publication=await publish(staged,dest,ops,{workspace,data:journalData});published=true;
     sync.push(await ops.syncDirectory(dirname(dest)),await ops.syncDirectory(workspace));
     const r=await checkLayout(host,base);
     if(r.integrity.manifestSha256!==expected.manifestSha256||r.integrity.files!==expected.files)throw bad();
     await unlink(join(workspace,JOURNAL));await rmdir(workspace);
     sync.push(await ops.syncDirectory(base));
-    return {...r,status:'installed_layout_verified',hostExecution:'not_run',publication:'atomic_rename',durability:{contentSynced:true,...summarize(sync)}};
+    return {...r,status:'installed_layout_verified',hostExecution:'not_run',publication:'atomic_rename',publicationMechanism:publication.mechanism,atomic:true,exclusivity:publication.exclusivity,durability:{contentSynced:true,...summarize(sync)}};
   }catch(e){
     // Never leave an unverified skill visible: move it back into the private workspace first.
     if(published){try{await rename(dest,staged);}catch{}}
@@ -133,7 +138,7 @@ export async function recoverHostInstall(host,project,{source=packageRoot,execut
     let foreign=false;
     const walk=async(dir,rel)=>{for(const e of await readdir(dir,{withFileTypes:true})){const p=rel?rel+'/'+e.name:e.name;
       if(e.isSymbolicLink()){foreign=true;continue;}
-      if(!rel&&e.name===JOURNAL&&e.isFile())continue;
+      if(!rel&&(e.name===JOURNAL||e.name===JOURNAL+'.tmp')&&e.isFile())continue;
       if(!rel&&e.name===STAGED&&e.isDirectory()){await walk(join(dir,e.name),STAGED);continue;}
       if(rel&&e.isDirectory()){await walk(join(dir,e.name),p);continue;}
       if(rel&&e.isFile()&&allowed.has(p.slice(STAGED.length+1)))continue;
@@ -142,8 +147,12 @@ export async function recoverHostInstall(host,project,{source=packageRoot,execut
     if(foreign){actions.push({workspace:name,action:'left_foreign_content'});continue;}
     let complete=false;
     try{const v=await verifyPackage(join(workspace,STAGED));complete=v.manifestSha256===expected.manifestSha256&&v.files===expected.files&&journal?.manifestSha256===expected.manifestSha256;}catch{complete=false;}
-    const action=!slotTaken&&complete?'roll_forward':'discard';
+    // Our own claim from an interrupted publication: an empty slot directory while the journal says publishing.
+    const ownClaim=slotTaken&&journal?.phase==='publishing'&&await isEmptyDirectory(dest);
+    const action=(!slotTaken||ownClaim)&&complete?'roll_forward':'discard';
     if(execute){
+      // rmdir removes only an empty directory, so nothing else can be lost here.
+      if(ownClaim){await rmdir(dest);slotTaken=false;}
       if(action==='roll_forward'){
         await ensureParents(base,plan.relativeDirectory.split('/').slice(0,-1),ops,null);
         await publish(join(workspace,STAGED),dest,ops);slotTaken=true;
@@ -154,7 +163,7 @@ export async function recoverHostInstall(host,project,{source=packageRoot,execut
       await rm(workspace,{recursive:true,force:true});
       await ops.syncDirectory(base);
     }
-    actions.push({workspace:name,action:execute?(action==='roll_forward'?'rolled_forward':'discarded'):'planned_'+action});
+    actions.push({workspace:name,action:execute?(action==='roll_forward'?'rolled_forward':'discarded'):'planned_'+action,...(ownClaim?{claim:execute?'removed_empty_claim':'empty_claim_found'}:{})});
   }
   return {...plan,status:execute?'install_recovery_done':'install_recovery_planned',slot:slotTaken?'occupied':'vacant',manifestSha256:expected.manifestSha256,workspaces:actions,hostExecution:'not_run',network:'not_used'};
 }

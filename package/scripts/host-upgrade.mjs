@@ -1,5 +1,5 @@
 // Explicit project-scoped upgrade. Stable trusted directories, stopped hosts, no network.
-import {lstat,realpath,mkdtemp,rename,rm,mkdir} from 'node:fs/promises';
+import {lstat,realpath,mkdtemp,rename,rm,mkdir,rmdir} from 'node:fs/promises';
 import {join,isAbsolute,relative,sep,basename,dirname} from 'node:path';
 import {fileURLToPath,pathToFileURL} from 'node:url';
 import {hostPlan,checkInstalledRelease} from './host-layout.mjs';
@@ -8,31 +8,33 @@ import {verifyPackage} from './integrity.mjs';
 import {isMainModule} from './main-module.mjs';
 import {upgradeStatus} from './host-upgrade-status.mjs';
 import {syncDirectoryDurability} from './atomic-storage.mjs';
+import {publishDirectory,isEmptyDirectory} from './exclusive-publish.mjs';
 const sourceRoot=fileURLToPath(new URL('../',import.meta.url));
 const bad=()=>new Error('host_upgrade_failed');
 const within=(a,b)=>{const r=relative(a,b);return r===''||(!isAbsolute(r)&&r!=='..'&&!r.startsWith('..'+sep));};
 const overlaps=(a,b)=>within(a,b)||within(b,a);
 async function directory(p){const s=await lstat(p);if(!s.isDirectory()||s.isSymbolicLink())throw bad();return realpath(p);}
-// Never replace even an empty destination directory. This is an explicit
-// vacancy check, not an atomic no-replace rename; stopped writers are required.
-async function moveToVacant(from,to){
-  try{await lstat(to);}catch(e){if(e.code==='ENOENT'){await rename(from,to);return;}throw e;}
-  throw bad();
+// RC87: every move goes through publishDirectory, which never replaces an
+// existing destination (POSIX: mkdir claim then rename; Windows: the directory
+// rename refuses an existing target). See exclusive-publish.mjs.
+async function moveToVacant(from,to,options={}){
+  try{await publishDirectory(from,to,options);}
+  catch(e){if(e?.code==='destination_exists')throw bad();throw e;}
 }
 // Internal filesystem transaction; exported for fault-path regression tests.
 // No recursive deletion of either version in this step. A failed rollback retains the backup.
-export async function swapDirectories(dest,staged,backup,verifyNew){
+export async function swapDirectories(dest,staged,backup,verifyNew,options={}){
   let movedOld=false,movedNew=false;
   try{
-    await moveToVacant(dest,backup);movedOld=true;
-    await moveToVacant(staged,dest);movedNew=true;
+    await moveToVacant(dest,backup,options);movedOld=true;
+    await moveToVacant(staged,dest,options);movedNew=true;
     await verifyNew();
     return 'upgraded_layout_verified';
   }catch{
     if(!movedOld)return 'upgrade_not_swapped';
     try{
-      if(movedNew)await moveToVacant(dest,staged);
-      await moveToVacant(backup,dest);
+      if(movedNew)await moveToVacant(dest,staged,options);
+      await moveToVacant(backup,dest,options);
       return 'upgrade_rolled_back';
     }catch{return 'upgrade_recovery_required';}
   }
@@ -74,13 +76,18 @@ export async function recoverHostUpgrade(host,project,workspace,previous,{source
   const inspection=await upgradeStatus(host,project,workspace,previous,source);
   const base=await directory(project),stage=await directory(join(base,workspace));
   const parts=plan.relativeDirectory.split('/'),dest=join(base,...parts),staged=join(stage,...parts),backup=join(stage,'previous-release');
-  const {active,backup:saved,staged:pending}=inspection.slots;
+  const {backup:saved,staged:pending}=inspection.slots;
+  // An empty active directory is the claim left by a crash between claim and rename (POSIX).
+  const emptyClaim=inspection.slots.active==='invalid_or_unreadable'&&await isEmptyDirectory(dest);
+  const active=emptyClaim?'absent':inspection.slots.active;
   const action=active==='next'||active==='previous'?'none_active_slot_verified':
     active==='absent'&&pending==='next'?'complete_upgrade':
     active==='absent'&&saved==='previous'?'roll_back_to_previous':'manual_inspection_required';
-  const report={...plan,workspace,slots:inspection.slots,action,previousManifestSha256:inspection.previousManifestSha256,nextManifestSha256:inspection.nextManifestSha256,hostExecution:'not_run',network:'not_used'};
+  const report={...plan,workspace,slots:inspection.slots,...(emptyClaim?{activeSlot:'empty_claim_directory'}:{}),action,previousManifestSha256:inspection.previousManifestSha256,nextManifestSha256:inspection.nextManifestSha256,hostExecution:'not_run',network:'not_used'};
   if(!execute||!['complete_upgrade','roll_back_to_previous'].includes(action))return {...report,status:execute?'upgrade_recovery_not_needed_or_manual':'upgrade_recovery_planned'};
   let p=base;for(const c of parts.slice(0,-1)){p=join(p,c);try{await mkdir(p);}catch(e){if(e.code!=='EEXIST')throw e;}await directory(p);}
+  // rmdir refuses anything but an empty directory, so no data can be removed here.
+  if(emptyClaim)await rmdir(dest);
   await moveToVacant(action==='complete_upgrade'?staged:backup,dest);
   await syncDirectoryDurability(dirname(dest));await syncDirectoryDurability(stage);
   await checkInstalledRelease(host,base,action==='complete_upgrade'?await directory(source):await directory(previous));
