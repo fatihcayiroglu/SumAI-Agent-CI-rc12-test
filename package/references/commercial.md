@@ -28,6 +28,17 @@ Pro yalnızca özellikler: sınırsız görev, gelişmiş paralel yarış, sın�
 - Ay sınırı UTC'dir; saat geri alma kotayı sıfırlamaz. Çevrimdışı kullanımda görev kimliği ve rezervasyon defteri sonradan mutabakat için korunur.
 - **Güvenlik notu:** Yerel istemci kotası kurcalamaya karşı kriptografik olarak kanıtlanamaz. Free limitleri cihazdaki kullanıcı tarafından değiştirilebilir; yetkili ticari denetim ve Founder 500 sınırı sunucu tarafı ticari backend'e aittir. Bu sınır belgelenmiştir, "aşılamaz" iddia edilmez.
 
+### Tek mantıksal görev: yarış ve onaylı hakem (RC88)
+
+- `runCommercialTask({input:{race,review?}})` bir yarışı ve yalnızca `review.approved:true` ile açıkça onaylanmış tek bir hakem incelemesini **tek** `taskId`, tek rezervasyon ve tek commit altında yürütür. RC87 beta bulgusundaki "ticari yarış + ayrı ticari birleşik inceleme = iki birim" durumu bu girişle bir birime iner.
+- Rezervasyondan önce yarış tahmini ile hakemin en kötü durum tahmini (iki aday, motorun 24.000 karakterlik istem sınırına kadar 3 baytlık karakterle doldurulmuş) birlikte harcama politikasından geçer. Yarıştan sonra gerçek hakem tahmini ayrılan tutarı aşarsa hakem çağrılmaz (`judge_estimate_exceeds_reservation`).
+- Hakem, yarışın gizlilik politikasına bağlıdır; aynı sağlayıcıyı kullanamaz; yalnızca yarışın rastgele etiketlenmiş aday metinlerini görür (kimlikler `identityMap` içinde ayrı kalır).
+- `review.approved:false` ret sayılır: hakem çağrısı yapılmaz, yarış yine bir birim kullanır. İnceleme hiç istenmezse sonuç `not_requested` olur.
+- Görev, yarış en az bir yanıt döndürdüğünde başarılıdır ve bir birim commit edilir. Yetersiz aday, hakem sınırını aşan aday, hakem hatası veya `no_verdict` sonuçta açıkça raporlanır ve ikinci birim tüketmez. Yarış tamamen başarısız olursa rezervasyon serbest bırakılır.
+- Mükerrer `taskId`, eşzamanlı gönderim, kesinti sonrası `recover()` ve son kota hakkı için mevcut rezervasyon semantiği aynen geçerlidir; testler `tests/rc88-commercial-task.test.mjs` içindedir.
+- Commit edilmiş bir görevin adaylarını daha sonra ayrıca incelemek yeni bir kullanıcı isteğidir ve tasarım gereği ayrı görev olarak sayılır (`runCommercialCombined`).
+- Fiyatı bilinmeyen bulut hedefi veya oranı/bütçesi verilmemiş bulut hakemi rezervasyondan ve her çağrıdan önce reddedilir. Tahminler fatura değildir; başarısız sağlayıcı çağrıları yine ücretlendirilebilir.
+
 ## Lisanslama
 
 - `ENTITLEMENT_SCHEMA_VERSION = 1`; imza algoritması Ed25519'dir.

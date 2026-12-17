@@ -14,6 +14,9 @@ import {PROVIDER_KEY_ENVS} from './providers.mjs';
 import {snapshotRequest,snapshotEnv,explicitlyTrue} from './request-data.mjs';
 import {publishAtomicFile} from './atomic-storage.mjs';
 import {validateSnapshotPath} from './history.mjs';
+import {readInputBytes} from './input-body.mjs';
+import {parseStrictJson} from './strict-json.mjs';
+import {isMainModule} from './main-module.mjs';
 const fail=code=>Object.assign(new Error(code),{code});
 const object=x=>x!==null&&typeof x==='object'&&!Array.isArray(x);
 const sha=s=>createHash('sha256').update(s,'utf8').digest('hex');
@@ -62,4 +65,20 @@ export async function writeTrace(path,trace,{fs}={}){
   validateSnapshotPath(path);
   if(!object(trace)||trace.kind!=='sumai_execution_trace'||trace.schemaVersion!==1)throw fail('invalid_trace');
   return publishAtomicFile(path,JSON.stringify(trace,null,2)+'\n',{purpose:'atomic',requireExclusive:true,...(fs?{fs}:{})});
+}
+// CLI: stdin {"optIn":true,"report":{...},"includeText"?:bool,"hashModels"?:bool}. Prints the trace;
+// "--save-new <path>" additionally publishes it to a new file and never overwrites an existing one.
+export function traceFromCliInput(input,env=process.env){
+  if(!object(input)||Object.keys(input).some(k=>!['optIn','report','includeText','hashModels'].includes(k)))throw fail('invalid_trace_options');
+  return buildTrace(input.report,{optIn:input.optIn,includeText:input.includeText??false,hashModels:input.hashModels??false,env});
+}
+if(isMainModule(import.meta.url)){
+  try{
+    const args=process.argv.slice(2);if(args.length!==0&&(args.length!==2||args[0]!=='--save-new'))throw fail('invalid_cli_option');
+    const bytes=await readInputBytes(process.stdin,4_000_000,()=>fail('input_too_large'));
+    let input;try{input=parseStrictJson(new TextDecoder('utf-8',{fatal:true}).decode(bytes));}catch{throw fail('invalid_json_input');}
+    const trace=traceFromCliInput(input);
+    if(args.length===2)await writeTrace(args[1],trace);
+    console.log(JSON.stringify(trace,null,2));
+  }catch(e){console.log(JSON.stringify({status:'error',error:e?.code&&/^[a-z_]+$/.test(e.code)?e.code:'trace_export_failed'}));process.exitCode=1;}
 }

@@ -3,12 +3,12 @@
 ## Mevcut Sürüm ve Kaynak Durumu
 
 - Çalışma ağacı: `C:\Users\fatih\SumAI-Agent`
-- Sürüm kimliği: `1.0-rc87` (`scripts/release-info.mjs`, `testCount:1240`); önceki adaylar `1.0-rc86` (`testCount:1190`), `1.0-rc85` (`testCount:1159`) ve `1.0-rc84` (`testCount:1137`)
+- Sürüm kimliği: `1.0-rc88` (`scripts/release-info.mjs`, `testCount:1258`); önceki adaylar `1.0-rc87` (`testCount:1240`), `1.0-rc86` (`testCount:1190`), `1.0-rc85` (`testCount:1159`) ve `1.0-rc84` (`testCount:1137`)
 - Kaynak modülleri: 71 `scripts/*.mjs`
-- Test dosyaları: 109 `tests/*.test.mjs` (RC85: +4, RC86: +4, RC87: +7 yeni dosya)
-- Toplam regresyon testi: 1240 (Linux x64 Node.js v22.23.5: 1240 PASS, 0 FAIL, 0 SKIP; ayrıca sembolik bağlantılı TMPDIR ile). RC85 dokuz ortamlı matrisi 1159/1159, RC86 matrisi 1190/1190 ile geçti. RC87 matris sonucu depo kökündeki `TAKEOVER_PROGRESS.md` dosyasındadır (checkpoint manifest kapsamında olduğu için CI sonucundan önce yazılır).
+- Test dosyaları: 111 `tests/*.test.mjs` (RC85: +4, RC86: +4, RC87: +7, RC88: +2 yeni dosya)
+- Toplam regresyon testi: 1258 (Linux x64 Node.js v22.23.5: 1258 PASS, 0 FAIL, 0 SKIP; ayrıca sembolik bağlantılı TMPDIR ile). Agensi dağıtım testleri paket dışında, depo kökünde `agensi/tests/` altındadır. RC85 dokuz ortamlı matrisi 1159/1159, RC86 matrisi 1190/1190 ile geçti. RC87 matris sonucu depo kökündeki `TAKEOVER_PROGRESS.md` dosyasındadır (checkpoint manifest kapsamında olduğu için CI sonucundan önce yazılır).
 - Son bütünlük doğrulaması: `integrity_ok`, 200 dosya (manifest depo kökündeki `tools/regenerate-manifest.mjs` ile üretildi; araç RC84 manifestini bayt bayt yeniden üretir); güncel manifest SHA-256 değeri `MANIFEST.sha256` ve dış teslim raporunda kayıtlıdır (checkpoint kendisi manifest kapsamında olduğu için burada tekrarlanmaz)
-- Git: `sumai-agent-rc87` dalı (taban `sumai-agent-rc86`, onun tabanı `sumai-agent-rc85`). Ayrıntılı ilerleme kaydı depo kökünde `TAKEOVER_PROGRESS.md`.
+- Git: `sumai-agent-agensi-readiness` dalı (taban `sumai-agent-beta-validation`, onun tabanı `sumai-agent-rc87`; RC87 dalının tabanı `sumai-agent-rc86`, onun tabanı `sumai-agent-rc85`). Ayrıntılı ilerleme kaydı depo kökünde `TAKEOVER_PROGRESS.md`.
 
 ## Bu Oturumda Tamamlanan İşler
 
@@ -74,6 +74,12 @@ Sahip, `TAKEOVER_PROGRESS.md` içindeki dört P2 bulgusu için mimari değişikl
 - Etkileşim denetimi: `commercial-gate.mjs` başarısız mantıksal görevden sonra serbest bırakma hatası alırsa (artık dayanıklılık hatası dahil) sağlayıcının çağrıldığını gizliyordu; hata artık `executed:true`, `taskId`, `result` taşıyor (`runCommercialRace` başarısız yarışta bu yoldan geçer). Rezervasyon dayanıklılığı doğrulanamazsa sağlayıcı çağrılmaz; rezervasyon kira süresi boyunca diskte kalır ve aynı görev kimliğiyle tekrar deneme çift çalıştırma yapmaz.
 - Yeni testler: `rc86-circuit-generation` (6), `rc86-durability` (7), `rc86-install-recovery` (11, alt süreçte gerçek çökme ve 4 eşzamanlı kurulum dahil), `rc86-interactions` (6), `rc52-ci-pins` +1.
 
+### RC88 — Agensi pazar yeri hazırlığı (sahip onaylı, sıfır bütçe)
+- `task-orchestrator.mjs`: `runCommercialTask` ve `commercialTaskPlan`. Yarış ve açıkça onaylı tek hakem incelemesi tek mantıksal görev, tek rezervasyon ve tek kullanım birimidir; hakemin en kötü durum tahmini rezervasyondan önce harcama politikasına dahil edilir. Ayrıntı: `references/commercial.md`.
+- `trace-export.mjs`: komut satırı (stdin JSON, açık `optIn`, isteğe bağlı `--save-new` yalnızca yeni dosya).
+- Paket dışı: depo kökünde `agensi/` (deterministik paketleyici, Agensi `SKILL.md` şablonu, dağıtım testleri, rapor ve teslim ZIP'i). Kaynak ağacı tektir; Agensi betikleri bu modüllerden üretilir.
+- Yeni testler: `rc88-commercial-task` (15), `rc88-trace-cli` (3).
+
 ### RC87 — Yayın yarışı düzeltmesi ve ürün iyileştirmeleri (sahip onaylı)
 Önce kontrol-sonra-rename yarışları kapatıldı, ardından sekiz ürün maddesi denetlenip uygulandı. Canlı sağlayıcı çağrısı, ödeme, yayın veya kararlı sürüm yapılmadı.
 - `exclusive-publish.mjs` (yeni): klasör yayını Windows'ta değiştirmeyen rename ile (`guaranteed`), POSIX'te `mkdir` sahiplenmesi ve kendi boş klasörümüze rename ile (`claimed`). `host-install.mjs` ve `host-upgrade.mjs` bunu kullanır; günlük `staging`/`publishing` aşaması tutar, kurtarma yalnız kendi boş sahiplik klasörünü kaldırır.
@@ -89,6 +95,13 @@ Sahip, `TAKEOVER_PROGRESS.md` içindeki dört P2 bulgusu için mimari değişikl
 - `references/live-acceptance.md`: kontrollü beta için sahip onaylı çok sağlayıcılı, gizlilik/fiyat, fatura mutabakatı ve ajan barındırıcı kabul prosedürü (çalıştırılmadı).
 - `integrity.mjs`: paket envanter sınırı 200'den 300 dosyaya (girdi sınırı 400'den 600'e) yükseltildi; RC87 dosyalarıyla paket diskte manifest dahil 201 dosyaya çıktı. Sınır testi `rc24-package-size` içinde.
 - Yeni testler: `rc87-exclusive-publication` (13), `rc87-privacy-routing` (7), `rc87-pricing` (9), `rc87-judge-calibration` (4), `rc87-verification` (7), `rc87-trace-export` (6), `rc87-web-boundaries` (3), `rc24-package-size` +1.
+
+## RC88 Test Komutları ve Gerçek Sonuçlar (Linux x64, Node.js v22.23.5)
+
+- `node scripts/integrity.mjs` → `integrity_ok`, 202 dosya.
+- `node scripts/test-all.mjs` → 1258 test, 1258 PASS, 0 FAIL/SKIP/TODO/CANCELLED (normal ve sembolik bağlantılı TMPDIR).
+- `node scripts/preflight.mjs` → `offline_preflight_pass` (1.0-rc88).
+- Depo kökünden `node --test agensi/tests/agensi-distribution.test.mjs` ve `node --test verification/rc87-beta-journeys.test.mjs`: sonuçlar `TAKEOVER_PROGRESS.md` ve `agensi/reports/` içinde.
 
 ## RC87 Test Komutları ve Gerçek Sonuçlar (Linux x64, Node.js v22.23.5)
 

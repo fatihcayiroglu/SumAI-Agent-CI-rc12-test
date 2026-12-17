@@ -1,5 +1,7 @@
 # Nine-environment regression and evidence run for the sumai-agent-rc* release
-# branches (RC85 onward), derived from package/references/ci-final-template.yml.
+# branches (RC85 onward) and the Agensi readiness branch, derived from
+# package/references/ci-final-template.yml. The Agensi distribution tests and the
+# synthetic beta journeys run in every environment after the package suite.
 # Differences: also runs on push to these branches, and the private-repository gate is dropped because this
 # repository is public. Evidence from here is regression evidence; the final
 # private acceptance run stays the owner's step.
@@ -7,9 +9,11 @@ name: SumAI release matrix
 on:
   workflow_dispatch:
   push:
-    branches: ['sumai-agent-rc*']
+    branches: ['sumai-agent-rc*', 'sumai-agent-agensi-readiness']
     paths:
       - 'package/**'
+      - 'agensi/**'
+      - 'verification/**'
       - '.github/workflows/sumai-release-matrix.yml'
 permissions:
   contents: read
@@ -52,6 +56,10 @@ jobs:
       - name: Full regression suite
         working-directory: package
         run: node scripts/test-all.mjs
+      - name: Agensi distribution tests (build, isolation, equivalence, loopback)
+        run: node --test agensi/tests/agensi-distribution.test.mjs
+      - name: Synthetic beta journeys (loopback fixtures, no credentials)
+        run: node --test verification/rc87-beta-journeys.test.mjs
       - name: Produce verified report pair
         shell: bash
         run: |
