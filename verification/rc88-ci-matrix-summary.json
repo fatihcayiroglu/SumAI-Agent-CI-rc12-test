@@ -1,73 +1,73 @@
 {
   "status": "offline_matrix_consistency_pass",
   "version": "1.0-rc88",
-  "manifestSha256": "0393474ea07cdb40179b5e8da1bcf00c963479a701e3e8b2b5da0b7f193e09c5",
+  "manifestSha256": "b7a0760bbccf865f09dcacdfe4faf3a014430cb7cd7bcb3eaed8a01462e16cd1",
   "environments": [
     {
       "platform": "win32",
       "arch": "x64",
       "node": "22.24.0",
-      "tests": 1258,
+      "tests": 1264,
       "calls": 6000
     },
     {
       "platform": "win32",
       "arch": "x64",
       "node": "24.24.0",
-      "tests": 1258,
+      "tests": 1264,
       "calls": 6000
     },
     {
       "platform": "win32",
       "arch": "x64",
       "node": "26.15.0",
-      "tests": 1258,
+      "tests": 1264,
       "calls": 6000
     },
     {
       "platform": "linux",
       "arch": "x64",
       "node": "22.24.0",
-      "tests": 1258,
+      "tests": 1264,
       "calls": 6000
     },
     {
       "platform": "linux",
       "arch": "x64",
       "node": "24.24.0",
-      "tests": 1258,
+      "tests": 1264,
       "calls": 6000
     },
     {
       "platform": "linux",
       "arch": "x64",
       "node": "26.15.0",
-      "tests": 1258,
+      "tests": 1264,
       "calls": 6000
     },
     {
       "platform": "darwin",
       "arch": "arm64",
       "node": "22.24.0",
-      "tests": 1258,
+      "tests": 1264,
       "calls": 6000
     },
     {
       "platform": "darwin",
       "arch": "arm64",
       "node": "24.24.0",
-      "tests": 1258,
+      "tests": 1264,
       "calls": 6000
     },
     {
       "platform": "darwin",
       "arch": "arm64",
       "node": "26.15.0",
-      "tests": 1258,
+      "tests": 1264,
       "calls": 6000
     }
   ],
-  "tests": 11322,
+  "tests": 11376,
   "calls": 54000,
   "liveProviders": "not_run",
   "agentHosts": "not_run",

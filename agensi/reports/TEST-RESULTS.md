@@ -43,20 +43,25 @@ takes 90 to 120 s on the Windows runners, and `preflight.mjs` gave its own run o
 `ci-final-template.yml`); failures now report the stage, whether a child timed out and a fixed
 preflight code. 6 tests in `rc88-evidence-budget`. No test was changed or skipped.
 
-## Nine-environment CI (GitHub Actions run 50026378852 at 50446f3, repeated by run 50028206442 at 26bbc02)
+## Nine-environment CI (GitHub Actions run 50033882574 at 616e925)
 
-Each environment ran the package suite, the Agensi distribution tests and the beta journeys.
+Each environment ran the package suite, the Agensi distribution tests and the beta journeys,
+then produced its evidence pair.
 
 | Platform | Node 22.24.0 | Node 24.24.0 | Node 26.15.0 |
 |---|---|---|---|
-| Linux x64 | 1258 + 43 + 12 pass | 1258 + 43 + 12 pass | 1258 + 43 + 12 pass |
-| Windows x64 | 1258 + 43 + 12 pass | 1258 + 43 + 12 pass | 1258 + 43 + 12 pass |
-| macOS arm64 | 1258 + 43 + 12 pass | 1258 + 43 + 12 pass | 1258 + 43 + 12 pass |
+| Linux x64 | 1264 + 43 + 12 pass | 1264 + 43 + 12 pass | 1264 + 43 + 12 pass |
+| Windows x64 | 1264 + 43 + 12 pass | 1264 + 43 + 12 pass | 1264 + 43 + 12 pass |
+| macOS arm64 | 1264 + 43 + 12 pass | 1264 + 43 + 12 pass | 1264 + 43 + 12 pass |
 
-0 failed and 0 skipped everywhere. Acceptance job: `offline_matrix_consistency_pass`, version
-`1.0-rc88`, 11322 package tests in total, manifest SHA-256 identical to the local one. Summary saved
-in `verification/rc88-ci-matrix-summary.json`. The report itself states: `liveProviders: not_run`,
-`agentHosts: not_run`, `marketplace: not_verified`.
+0 failed and 0 skipped everywhere. The evidence step took 54 to 91 s on Linux and macOS and 135 to
+161 s on Windows, within the new budgets. Acceptance job: `offline_matrix_consistency_pass`,
+version `1.0-rc88`, 11376 package tests in total, manifest SHA-256 `b7a0760b…6cd1`, identical to the
+local one. Summary saved in `verification/rc88-ci-matrix-summary.json`. The report itself states
+`liveProviders: not_run`, `agentHosts: not_run`, `marketplace: not_verified`.
+
+Earlier runs: 50026378852 (50446f3) and 50028206442 (26bbc02) passed 9/9 with 1258 tests; 50031059418
+(7af91d0) failed on Windows Node 22 for the time budget described above.
 
 ## What the Agensi tests cover
 
