@@ -77,8 +77,10 @@ async function syncDirectory(directory,fs){
   }catch(e){return {synced:false,code:errorCode(e)};}
   finally{if(handle){try{await handle.close();}catch{/* Directory close is best effort. */}}}
 }
-async function writeOwner(ownerPath,metadata,fs){
+async function writeOwner(ownerPath,metadata,fs,created){
   const handle=await fs.open(ownerPath,'wx',0o600);
+  // Exclusively created here: a failed write must still be cleaned up as ours.
+  created();
   try{
     await handle.writeFile(JSON.stringify(metadata)+'\n','utf8');
     await handle.sync();
@@ -106,7 +108,7 @@ export async function publishAtomicFile(path,data,options={}){
   const metadata={schemaVersion:1,purpose,tempFile:temp,pid,host,createdAtMs:now(),processStart,token};
   let ownerCreated=false,tempCreated=false,published=false;
   try{
-    await writeOwner(ownerPath,metadata,fs);ownerCreated=true;
+    await writeOwner(ownerPath,metadata,fs,()=>{ownerCreated=true;});
     const handle=await fs.open(tempPath,'wx',options.mode??0o600);tempCreated=true;
     try{
       try{await handle.writeFile(data,typeof data==='string'?'utf8':undefined);await handle.sync();}
@@ -253,7 +255,8 @@ async function acquireCleanLock(tempPath,fs,current,minAgeMs){
     if(lock.status==='busy'){summary.skipped++;summary.actions.push({file:name,status:'skipped',reason:'cleanup_in_progress'});return;}
     if(lock.status==='failed'){summary.failed++;summary.actions.push({file:name,status:'failed',reason:'cleanup_lock_failed',code:lock.code});return;}
     try{
-      if(ownerOnly){
+      // A temp that exists (e.g. unseen after truncation) must never lose its owner record alone.
+      if(ownerOnly&&!tempStat){
         const ownerResult=await settleUnlink(ownerPath,fs);
         if(ownerResult.status==='failed'){summary.failed++;summary.actions.push({file:name,status:'failed',reason:'owner_unlink_failed',code:ownerResult.code});}
         else if(ownerResult.status==='removed'){summary.actions.push({file:name,status:'cleaned',reason:'stale_owner_metadata'});}

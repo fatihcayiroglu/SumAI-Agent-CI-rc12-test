@@ -175,3 +175,26 @@ test('cleanup rejects unsafe options and returns structured error for unreadable
   assert.equal(result.error,'EACCES');
 }));
 
+
+test('owner metadata write failure removes the exclusively created owner file',()=>inTemp(async dir=>{
+  const path=join(dir,'state.json');
+  const ownerWriteDenied=fsWith({open:async(p,flags,mode)=>{
+    const h=await realFs.open(p,flags,mode);
+    if(String(p).endsWith('.owner'))return {writeFile:async()=>{throw fail('ENOSPC');},sync:()=>h.sync(),close:()=>h.close()};
+    return h;
+  }});
+  const error=await publishAtomicFile(path,'new',{purpose:'history',fs:ownerWriteDenied,syncDirectory:false}).then(()=>assert.fail('published'),e=>e);
+  assert.equal(error.code,'ENOSPC');
+  assert.equal(error.cleanup.owner.status,'removed');
+  assert.deepEqual(await readdir(dir),[]);
+}));
+
+test('truncated scan never strands a temp by removing only its owner record',()=>inTemp(async dir=>{
+  await seed(dir);
+  // Directory order is unspecified; present the owner before its temp and stop after one entry.
+  const ownerFirst=fsWith({opendir:async p=>{const entries=(await realFs.readdir(p,{withFileTypes:true})).sort((a,b)=>Number(b.name.endsWith('.owner'))-Number(a.name.endsWith('.owner')));return {async *[Symbol.asyncIterator](){yield* entries;},close:async()=>{}};}});
+  const first=await cleanupOrphans(dir,{purpose:'history',maxEntries:1,fs:ownerFirst,isProcessAlive:()=>false});
+  assert.equal(first.truncated,true);
+  assert.equal(first.removed,1);
+  assert.deepEqual(await readdir(dir),[]);
+}));
