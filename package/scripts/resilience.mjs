@@ -90,36 +90,53 @@ export async function executeWithRetry({attempt,policy,deadlineAt=Infinity,now=D
   return {result:last,attempts,totalDelayMs};
 }
 // Run-scoped circuit helper: opens after repeated failures and permits one half-open probe after cooldown.
+// Every admitted call receives a single-use ticket bound to the provider's
+// circuit generation. Each state change (closed -> open, probe admitted,
+// probe result) starts a new generation, so a completion that was admitted
+// before the change is reported as stale and never moves the circuit: a late
+// success cannot close an open circuit and a late failure cannot cancel or
+// reopen around the half-open probe. Only the probe's own ticket settles a
+// half-open circuit. Tickets are opaque and cannot be forged or replayed.
 export function halfOpenGate({failureThreshold=3,cooldownMs=30000,now=Date.now}={}={}){
-  if(!int(failureThreshold,1,100)||!int(cooldownMs,0,86400000))throw fail('invalid_half_open_config');
-  const states=new Map();
-  const snapshot=()=>[...states].map(([provider,s])=>({provider,failures:s.failures,openUntil:s.openUntil,probeInFlight:s.probeInFlight}));
+  if(!int(failureThreshold,1,100)||!int(cooldownMs,0,86400000)||typeof now!=='function')throw fail('invalid_half_open_config');
+  const states=new Map(),issued=new WeakMap();
+  const state=provider=>{let s=states.get(provider);if(!s){s={failures:0,openUntil:null,generation:0,probe:null};states.set(provider,s);}return s;};
+  const clock=()=>{const t=now();if(!Number.isFinite(t))throw fail('invalid_half_open_clock');return t;};
+  const view=s=>s.openUntil===null?'closed':s.probe?'half_open':'open';
+  const ticket=(provider,s,probe)=>{const t=Object.freeze({});issued.set(t,{provider,generation:s.generation,probe});return t;};
+  const snapshot=()=>[...states].map(([provider,s])=>({provider,state:view(s),failures:s.failures,openUntil:s.openUntil,generation:s.generation,probeInFlight:s.probe!==null}));
   return {
     allow(provider){
       if(typeof provider!=='string'||!provider)throw fail('invalid_half_open_provider');
-      const s=states.get(provider);
-      if(!s)return {allowed:true,state:'closed'};
-      if(s.openUntil===null)return {allowed:true,state:'closed'};
-      if(now()<s.openUntil)return {allowed:false,state:'open',retryAfterMs:s.openUntil-now()};
-      if(s.probeInFlight)return {allowed:false,state:'half_open',retryAfterMs:0};
-      s.probeInFlight=true;
-      return {allowed:true,state:'half_open'};
+      const s=state(provider);
+      if(s.openUntil===null)return {allowed:true,state:'closed',ticket:ticket(provider,s,false)};
+      const t=clock();
+      if(s.probe)return {allowed:false,state:'half_open',retryAfterMs:0};
+      if(t<s.openUntil)return {allowed:false,state:'open',retryAfterMs:s.openUntil-t};
+      s.generation++;
+      const probe=ticket(provider,s,true);s.probe=probe;
+      return {allowed:true,state:'half_open',ticket:probe};
     },
-    record(provider,{success}={}){
+    record(provider,{success,ticket:t}={}){
+      if(typeof provider!=='string'||!provider)throw fail('invalid_half_open_provider');
       if(typeof success!=='boolean')throw fail('invalid_half_open_result');
-      if(success){states.delete(provider);return {state:'closed'};}
-      let s=states.get(provider);
-      if(!s){s={failures:0,openUntil:null,probeInFlight:false};states.set(provider,s);}
-      s.failures++;
-      if(s.probeInFlight||s.openUntil!==null){
-        s.probeInFlight=false;
-        s.openUntil=now()+cooldownMs;
-        return {state:'open'};
+      const meta=t!==null&&typeof t==='object'?issued.get(t):undefined;
+      if(!meta||meta.provider!==provider)throw fail('invalid_half_open_ticket');
+      issued.delete(t); // single use
+      const s=state(provider);
+      if(meta.generation!==s.generation)return {state:view(s),stale:true};
+      if(meta.probe){
+        if(s.probe!==t)return {state:view(s),stale:true};
+        s.probe=null;s.generation++;
+        if(success){s.failures=0;s.openUntil=null;return {state:'closed'};}
+        s.failures++;s.openUntil=clock()+cooldownMs;return {state:'open'};
       }
-      if(s.failures>=failureThreshold){s.openUntil=now()+cooldownMs;return {state:'open'};}
+      if(s.openUntil!==null)return {state:view(s),stale:true};
+      if(success){s.failures=0;return {state:'closed'};}
+      s.failures++;
+      if(s.failures>=failureThreshold){s.generation++;s.openUntil=clock()+cooldownMs;return {state:'open'};}
       return {state:'closed'};
     },
     snapshot
   };
 }
-

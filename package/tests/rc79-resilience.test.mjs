@@ -106,21 +106,25 @@ test('executeWithRetry respects deadline, cancellation and abort-aware sleep',as
 });
 
 test('halfOpenGate blocks on cooldown and allows a single half-open probe',()=>{
+  // RC86 design correction: results are recorded with the ticket of the admitted call.
   let now=1000;
   const gate=halfOpenGate({failureThreshold:2,cooldownMs:100,now:()=>now});
-  assert.deepEqual(gate.allow('openai'),{allowed:true,state:'closed'});
-  assert.equal(gate.record('openai',{success:false}).state,'closed');
-  assert.equal(gate.record('openai',{success:false}).state,'open');
+  const first=gate.allow('openai');
+  assert.equal(first.allowed,true);assert.equal(first.state,'closed');
+  const second=gate.allow('openai');
+  assert.equal(gate.record('openai',{success:false,ticket:first.ticket}).state,'closed');
+  assert.equal(gate.record('openai',{success:false,ticket:second.ticket}).state,'open');
   assert.equal(gate.allow('openai').allowed,false);
   now=1100;
   const probe=gate.allow('openai');
   assert.equal(probe.allowed,true);assert.equal(probe.state,'half_open');
   assert.equal(gate.allow('openai').allowed,false);
-  assert.equal(gate.record('openai',{success:false}).state,'open');
+  assert.equal(gate.record('openai',{success:false,ticket:probe.ticket}).state,'open');
   assert.equal(gate.allow('openai').allowed,false);
   now=1200;
-  assert.equal(gate.allow('openai').allowed,true);
-  assert.equal(gate.record('openai',{success:true}).state,'closed');
+  const probe2=gate.allow('openai');
+  assert.equal(probe2.allowed,true);
+  assert.equal(gate.record('openai',{success:true,ticket:probe2.ticket}).state,'closed');
   assert.equal(gate.allow('openai').allowed,true);
 });
 
