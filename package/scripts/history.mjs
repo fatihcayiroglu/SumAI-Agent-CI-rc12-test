@@ -83,7 +83,7 @@ export async function saveNew(path,state,env=process.env){
   const clean=snapshot(state,env);
   // Hard-link publication is atomic and refuses an existing destination.
   // Post-publication cleanup failures are reported on the result, never as publish failure.
-  return publishAtomicFile(path,JSON.stringify(clean,null,2)+'\n',{purpose:'history',syncDirectory:false});
+  return publishAtomicFile(path,JSON.stringify(clean,null,2)+'\n',{purpose:'history'});
 }
 export function cleanupHistoryOrphans(directory,options={}){
   return cleanupOrphans(directory,{...options,purpose:'history'});

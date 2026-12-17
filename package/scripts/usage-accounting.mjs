@@ -7,7 +7,7 @@ import {open,readFile,rename,unlink,mkdir,link,lstat} from 'node:fs/promises';
 import {dirname,resolve} from 'node:path';
 import {randomBytes} from 'node:crypto';
 import {getPlan,monthWindow} from './plans.mjs';
-import {isProcessAlive} from './atomic-storage.mjs';
+import {isProcessAlive,syncDirectoryDurability} from './atomic-storage.mjs';
 import {parseStrictJson} from './strict-json.mjs';
 
 export const USAGE_SCHEMA_VERSION=1;
@@ -76,7 +76,12 @@ async function readState(path){
   try{raw=parseStrictJson(text);}catch{throw fail('usage_state_corrupt');}
   return validateStored(raw);
 }
-async function writeState(path,state){
+// The rename is the commit point; the directory must be flushed for the new
+// state to survive a crash on POSIX. A genuine flush failure fails closed (the
+// caller treats the operation as not done; on-disk state stays conservative:
+// a reservation expires with its lease, a commit is still counted). A platform
+// that cannot flush directories is reported as such in the result.
+async function writeState(path,state,directorySync=syncDirectoryDurability){
   await mkdir(dirname(path),{recursive:true});
   const temp=path+'.tmp-'+process.pid+'-'+randomBytes(8).toString('hex');
   let handle;
@@ -91,6 +96,11 @@ async function writeState(path,state){
     try{await unlink(temp);}catch{}
     throw e;
   }
+  let directory;
+  try{directory=await directorySync(dirname(path));}catch{directory={status:'failed',code:'unknown_error'};}
+  if(!directory||!['synced','unsupported','failed'].includes(directory.status))directory={status:'failed',code:'unknown_error'};
+  if(directory.status==='failed')throw Object.assign(new Error('usage_durability_failed'),{code:'usage_durability_failed',directorySyncError:directory.code});
+  return {contentSynced:true,directory:directory.status,guarantee:directory.status==='synced'?'crash_durable':'content_only'};
 }
 const inProcessLocks=new Map();
 function runInProcess(key,fn){
@@ -194,6 +204,8 @@ export function createUsageAccount(options={}){
   const leaseMs=options.leaseMs??15*60*1000;
   const lockTimeoutMs=options.lockTimeoutMs??5000;
   const lockStaleMs=options.lockStaleMs??30000;
+  const directorySync=options.directorySync??syncDirectoryDurability;
+  if(typeof directorySync!=='function')throw fail('invalid_usage_options');
   if(!Number.isSafeInteger(leaseMs)||leaseMs<1000||leaseMs>24*60*60*1000)throw fail('invalid_usage_lease');
   if(!Number.isSafeInteger(lockTimeoutMs)||lockTimeoutMs<10||lockTimeoutMs>60000)throw fail('invalid_lock_timeout');
   if(!Number.isSafeInteger(lockStaleMs)||lockStaleMs<1000||lockStaleMs>600000)throw fail('invalid_lock_stale');
@@ -236,8 +248,8 @@ export function createUsageAccount(options={}){
         }
         const leaseUntilMs=nowMs+leaseMs;
         state.reservations.push({taskId,advanced,monthKey,leaseUntilMs});
-        await writeState(path,state);
-        return {status:'reserved',taskId,advanced,monthKey,leaseUntilMs,remaining:remaining(state,monthKey)};
+        const durability=await writeState(path,state,directorySync);
+        return {status:'reserved',taskId,advanced,monthKey,leaseUntilMs,remaining:remaining(state,monthKey),durability};
       });
     },
     async commit(taskId){
@@ -254,8 +266,8 @@ export function createUsageAccount(options={}){
         month.totalUsed+=1;
         if(reservation.advanced)month.advancedUsed+=1;
         state.commits.push({taskId,advanced:reservation.advanced,monthKey:reservation.monthKey,committedAtMs:nowMs});
-        await writeState(path,state);
-        return {status:'committed',taskId,advanced:reservation.advanced,monthKey:reservation.monthKey,remaining:remaining(state,reservation.monthKey)};
+        const durability=await writeState(path,state,directorySync);
+        return {status:'committed',taskId,advanced:reservation.advanced,monthKey:reservation.monthKey,remaining:remaining(state,reservation.monthKey),durability};
       });
     },
     async release(taskId){
@@ -265,8 +277,8 @@ export function createUsageAccount(options={}){
         const index=state.reservations.findIndex(r=>r.taskId===taskId);
         if(index<0)return {status:'not_reserved',taskId};
         state.reservations.splice(index,1);
-        await writeState(path,state);
-        return {status:'released',taskId};
+        const durability=await writeState(path,state,directorySync);
+        return {status:'released',taskId,durability};
       });
     },
     async recover(){
@@ -276,8 +288,8 @@ export function createUsageAccount(options={}){
         const [year,month]=monthKey.split('-').map(Number);
         const prev=(month===1?`${year-1}-12`:`${year}-${String(month-1).padStart(2,'0')}`);
         const before=state.commits.length;
-        state.commits=state.commits.filter(c=>c.monthKey===monthKey||c.monthKey===prev).slice(-5000);        await writeState(path,state);
-        return {status:'recovered',releasedReservations:released,prunedCommits:before-state.commits.length,activeReservations:state.reservations.length};
+        state.commits=state.commits.filter(c=>c.monthKey===monthKey||c.monthKey===prev).slice(-5000);        const durability=await writeState(path,state,directorySync);
+        return {status:'recovered',releasedReservations:released,prunedCommits:before-state.commits.length,activeReservations:state.reservations.length,durability};
       },{prune:false});
     },
     async snapshot(){

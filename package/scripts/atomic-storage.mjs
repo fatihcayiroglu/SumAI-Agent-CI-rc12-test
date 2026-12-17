@@ -68,14 +68,33 @@ async function cleanupPair(tempPath,ownerPath,fs,{keepOwnerOnTempFailure=true}={
   const owner=await settleUnlink(ownerPath,fs);
   return {temp,owner};
 }
-async function syncDirectory(directory,fs){
-  let handle;
-  try{
-    handle=await fs.open(directory,'r');
-    await handle.sync();
-    return {synced:true};
-  }catch(e){return {synced:false,code:errorCode(e)};}
-  finally{if(handle){try{await handle.close();}catch{/* Directory close is best effort. */}}}
+// Directory durability is platform dependent. POSIX file systems need an fsync
+// of the containing directory before a create/link/rename survives a crash.
+// Windows (and some POSIX file systems) do not allow a directory handle to be
+// flushed from Node.js; that is reported as unsupported, never as synced.
+const DIRECTORY_SYNC_UNSUPPORTED={win32:new Set(['EPERM','EISDIR','EINVAL','EACCES','ENOTSUP','EOPNOTSUPP']),posix:new Set(['EINVAL','ENOTSUP','EOPNOTSUPP'])};
+const DIRECTORY_SYNC_TRANSIENT=new Set(['EINTR','EAGAIN']);
+export async function syncDirectoryDurability(directory,{fs=defaultFs,platform=process.platform}={}){
+  if(typeof directory!=='string'||!directory)throw fail('invalid_directory');
+  const unsupported=platform==='win32'?DIRECTORY_SYNC_UNSUPPORTED.win32:DIRECTORY_SYNC_UNSUPPORTED.posix;
+  let code=null;
+  for(let attempt=0;attempt<2;attempt++){
+    let handle=null;
+    try{
+      handle=await fs.open(directory,'r');
+      await handle.sync();
+      return {status:'synced'};
+    }catch(e){code=errorCode(e);if(!DIRECTORY_SYNC_TRANSIENT.has(code))break;}
+    finally{if(handle){try{await handle.close();}catch{/* Directory close is best effort. */}}}
+  }
+  return {status:unsupported.has(code)?'unsupported':'failed',code};
+}
+function durabilityReport(directory){
+  // Backward-compatible fields plus an explicit guarantee level.
+  if(directory===null)return {contentSynced:true,directorySynced:null,directory:'not_requested',guarantee:'content_only'};
+  const report={contentSynced:true,directorySynced:directory.status==='synced',directory:directory.status,guarantee:directory.status==='synced'?'crash_durable':'content_only'};
+  if(directory.code)report.directorySyncError=directory.code;
+  return report;
 }
 async function writeOwner(ownerPath,metadata,fs,created){
   const handle=await fs.open(ownerPath,'wx',0o600);
@@ -124,12 +143,7 @@ export async function publishAtomicFile(path,data,options={}){
   }
   // The destination is published. Durability and cleanup are reported separately
   // and must never turn a successful publication into a retryable failure.
-  let durability={contentSynced:true,directorySynced:null};
-  if(options.syncDirectory!==false){
-    const result=await syncDirectory(directory,fs);
-    durability.directorySynced=result.synced;
-    if(result.code)durability.directorySyncError=result.code;
-  }
+  const durability=durabilityReport(options.syncDirectory===false?null:await syncDirectoryDurability(directory,{fs,platform:options.platform??process.platform}));
   const cleanup=await cleanupPair(tempPath,ownerPath,fs,{keepOwnerOnTempFailure:true});
   const result={status:'published',path,published:true,bytes:typeof data==='string'?Buffer.byteLength(data,'utf8'):data?.byteLength??null,durability,cleanup};
   if(cleanup.temp.status==='failed')result.warnings=[{stage:'temp_cleanup',code:cleanup.temp.code}];
