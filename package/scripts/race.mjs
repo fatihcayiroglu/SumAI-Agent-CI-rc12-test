@@ -269,7 +269,8 @@ export async function race(input,{env=process.env,fetcher=fetch,random=Math.rand
     const hold=config.recovery.some(e=>e.provider===p.id);
     if(config.retry&&!hold){
       const started=performance.now(),deadlineAt=now()+config.timeoutMs;
-      const execution=await executeWithRetry({policy:config.retry,deadlineAt,now,random,sleepFn,signal,attempt:(n,{remainingMs})=>call(p,config,fetcher,{timeoutMs:Number.isFinite(remainingMs)?Math.max(1,Math.min(config.timeoutMs,remainingMs)):config.timeoutMs,signal})});
+      // A circuit opened by another target during backoff stops further dispatch to that provider.
+      const execution=await executeWithRetry({policy:config.retry,deadlineAt,now,random,sleepFn:async(ms,o)=>{await sleepFn(ms,o);if(circuit.blocked(p.id))throw fail('circuit_open');},signal,attempt:(n,{remainingMs})=>call(p,config,fetcher,{timeoutMs:Number.isFinite(remainingMs)?Math.max(1,Math.min(config.timeoutMs,remainingMs)):config.timeoutMs,signal})});
       if(!execution.result)return {provider:p.id,targetId:p.targetId,model:p.model,status:'not_called',reason:execution.reason??'cancelled',attempts:execution.attempts};
       r={...execution.result,attempts:execution.attempts,latencyMs:Math.round(performance.now()-started)};
       if(execution.totalDelayMs)r.retryDelaysMs=execution.totalDelayMs;
@@ -298,7 +299,8 @@ export async function race(input,{env=process.env,fetcher=fetch,random=Math.rand
   const attemptedCloudCalls=cloudAttempted.reduce((total,r)=>total+(Number.isSafeInteger(r.attempts)&&r.attempts>0?r.attempts:1),0);
   const observed=cloudAttempted.map(r=>{
     const rate=Object.hasOwn(config.rates,r.targetId)?config.rates[r.targetId]:null;
-    return r.status==='ok'&&rate&&r.usage.inputTokens!==null&&r.usage.outputTokens!==null&&r.usage.accountingComplete!==false?usageCosts(r.usage.inputTokens,r.usage.outputTokens,rate):null;
+    // Earlier failed retry attempts have unknown billing, never an implicit zero.
+    return r.status==='ok'&&(r.attempts??1)===1&&rate&&r.usage.inputTokens!==null&&r.usage.outputTokens!==null&&r.usage.accountingComplete!==false?usageCosts(r.usage.inputTokens,r.usage.outputTokens,rate):null;
   });
   return {limits:config.limits,recovery:recovery.snapshot(),circuit:{scope:'single_run',states:circuit.snapshot()},routing:{policy:config.routingPolicy,task:config.task,orderedTargetIds:config.configs.map(p=>p.targetId),maxConcurrency:config.mode==='fallback'?1:config.maxConcurrency},selectionStatus:provisional?'provisional_complete':'no_complete_candidate',status:successful.length===0?'failed':successful.length<attempted.length?'partial':'ok',mode:config.mode,comparison:successful.filter(isComplete).length>=2?'available':'insufficient_candidates',selectionPolicy:config.check?'fastest complete response passing the requested limited check; not a truth score':'fastest complete response (provisional; not a quality or truth score)',verificationStatus:config.check?(complete.length?'passed':'no_complete_verified_candidate'):'not_requested',provisionalTargetId:provisional?.targetId??null,provisionalModel:provisional?.model??null,provisionalProvider:provisional?.provider??null,diagnostics:compare(results),review:reviewPacket(results,config.check),...(config.retry?{retry:config.retry}:{}),budget:{plannedCloudCalls:config.cloudCount,attemptedCloudCalls,assumedInputTokens:config.assumedInputTokens,plannedEstimatedUsd:config.plannedUsd,perProviderEstimates:config.estimates,observedEstimatedUsd:observed.some(x=>x===null)?null:sumCosts(observed.flat()).value,disclaimer:'User-supplied rates and approximate token assumptions; not a hard monetary cap or verified invoice. Failed requests may be billed.'},results};
 }

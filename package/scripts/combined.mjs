@@ -25,7 +25,7 @@ export function combinedPlan(input,env=process.env){
     if(!t||matched.has(t.targetId))throw fail('combined_candidate_mismatch');
     matched.add(t.targetId);
   }
-  const calls=a.targets.length+b.targets.length, cloud=a.plannedCloudCalls+b.plannedCloudCalls, tokens=a.limits.reservedOutputTokens+b.limits.reservedOutputTokens;
+  const calls=(a.plannedAttempts??a.targets.length)+b.targets.length, cloud=a.plannedCloudCalls+b.plannedCloudCalls, tokens=a.limits.reservedOutputTokens+b.limits.reservedOutputTokens;
   if(calls>l.maxCalls||cloud>l.maxCloudCalls||tokens>l.maxOutputTokens)throw fail('combined_limit_exceeded');
   if(race.amounts===null||review.amounts===null)throw fail('combined_missing_estimate');
   const total=sumCosts([...race.amounts,...review.amounts],l.estimatedBudgetUsd);
