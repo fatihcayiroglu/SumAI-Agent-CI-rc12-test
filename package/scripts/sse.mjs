@@ -26,7 +26,8 @@ function options(opts={}){
 function isBytes(x){return x instanceof Uint8Array;}
 function toBytes(chunk){
   if(typeof chunk==='string')return Buffer.from(chunk,'utf8');
-  if(isBytes(chunk))return Buffer.from(chunk.buffer,chunk.byteOffset,chunk.byteLength);
+  // Copy: retained chunks must not alias producer buffers that may be reused.
+  if(isBytes(chunk))return Buffer.from(chunk);
   throw fail('invalid_stream_chunk');
 }
 function looksIncompleteUtf8(bytes){
@@ -52,16 +53,21 @@ async function collect(body,{maxBytes,signal}){
   };
   if(typeof body==='string'||isBytes(body))add(body);
   else if(body&&typeof body[Symbol.asyncIterator]==='function'){
-    let aborted=null;
-    const onAbort=()=>{aborted=fail('cancelled');};
+    // Abort must settle even while a read is pending; then release the source.
+    const iterator=body[Symbol.asyncIterator]();
+    let onAbort;const aborted=new Promise((_,reject)=>{onAbort=()=>reject(fail('cancelled'));});aborted.catch(()=>{});
     signal?.addEventListener('abort',onAbort,{once:true});
     try{
-      for await(const chunk of body){
-        if(aborted||signal?.aborted)throw fail('cancelled');
-        add(chunk);
+      while(true){
+        if(signal?.aborted)throw fail('cancelled');
+        const step=await Promise.race([iterator.next(),aborted]);
+        if(signal?.aborted)throw fail('cancelled');
+        if(!step||typeof step!=='object')throw fail('invalid_stream');
+        if(step.done)break;
+        add(step.value);
       }
-    }finally{signal?.removeEventListener('abort',onAbort);}
-    if(aborted||signal?.aborted)throw fail('cancelled');
+    }catch(e){try{void Promise.resolve(iterator.return?.()).catch(()=>{});}catch{/* Best effort source release. */}throw e;}
+    finally{signal?.removeEventListener('abort',onAbort);}
   }else throw fail('invalid_stream');
   if(total===0)throw fail('empty_stream');
   return Buffer.concat(chunks,total);

@@ -60,11 +60,16 @@ export function selectCapableTargets(targets,requirements){
   if(!Array.isArray(targets))throw fail('invalid_providers');
   const needed=validateRequirements(requirements);
   const eligible=[],ineligible=[];
-  for(const target of targets){
-    if(!target||typeof target!=='object'||typeof target.provider!=='string'||!Object.hasOwn(PROVIDERS,target.provider))throw fail('invalid_providers');
-    const missing=Object.keys(needed).filter(c=>PROVIDERS[target.provider].capabilities[c]!==true);
+  // Read each target's own data fields once; never invoke index or field accessors.
+  const data=(o,k)=>{const d=Object.getOwnPropertyDescriptor(o,k);if(d&&!Object.hasOwn(d,'value'))throw fail('invalid_providers');return d?.value;};
+  for(let i=0;i<targets.length;i++){
+    const target=data(targets,i);
+    if(!target||typeof target!=='object')throw fail('invalid_providers');
+    const provider=data(target,'provider'),id=data(target,'id');
+    if(typeof provider!=='string'||!Object.hasOwn(PROVIDERS,provider))throw fail('invalid_providers');
+    const missing=Object.keys(needed).filter(c=>PROVIDERS[provider].capabilities[c]!==true);
     if(missing.length===0)eligible.push(target);
-    else ineligible.push({id:target.id,provider:target.provider,missing});
+    else ineligible.push({id,provider,missing});
   }
   return {eligible,ineligible,requirements:needed};
 }

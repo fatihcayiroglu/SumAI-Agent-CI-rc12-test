@@ -10,8 +10,9 @@ export function containsCredential(text,keys){
   for(let i=0;i<text.length;i++){
     const c=text[i];
     if(c==='\\'){
-      if(start>=0)escaped=true;
-      if(i+1<text.length)i++;
+      // Outside any candidate token (text start or after a control character) a
+      // backslash cannot escape anything, so the next quote may open a token.
+      if(start>=0){escaped=true;if(i+1<text.length)i++;}
       continue;
     }
     if(c==='"'){
