@@ -66,6 +66,20 @@ takes 90 to 120 s on the Windows runners, and `preflight.mjs` gave its own run o
 `ci-final-template.yml`); failures now report the stage, whether a child timed out and a fixed
 preflight code. 6 tests in `rc88-evidence-budget`. No test was changed or skipped.
 
+## Nine-environment CI after the submission round (GitHub Actions run 50051943458 at 748dae5)
+
+| Platform | Node 22.24.0 | Node 24.24.0 | Node 26.15.0 |
+|---|---|---|---|
+| Linux x64 | 1264 + 55 + 12 pass | 1264 + 55 + 12 pass | 1264 + 55 + 12 pass |
+| Windows x64 | 1264 + 55 + 12 pass | 1264 + 55 + 12 pass | 1264 + 55 + 12 pass |
+| macOS arm64 | 1264 + 55 + 12 pass | 1264 + 55 + 12 pass | 1264 + 55 + 12 pass |
+
+Package suite + Agensi tests (distribution, submission checker, commercial profile) + beta journeys;
+0 failed and 0 skipped everywhere. Every environment also ran `check-submission.mjs` on the
+committed release ZIP: `submission_checks_pass`. Acceptance job: `offline_matrix_consistency_pass`,
+version `1.0-rc88`, 11376 package tests, manifest SHA-256 `b7a0760b…6cd1`; `liveProviders: not_run`,
+`agentHosts: not_run`, `marketplace: not_verified`. Summary in `verification/rc88-ci-matrix-summary.json`.
+
 ## Nine-environment CI (GitHub Actions run 50033882574 at 616e925)
 
 Each environment ran the package suite, the Agensi distribution tests and the beta journeys,

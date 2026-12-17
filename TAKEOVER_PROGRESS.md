@@ -165,6 +165,9 @@ Submission round (2026-12-17, after Agensi replied without further technical det
 7. `agensi/check-submission.mjs`: independent pre-submission checker with its own strict ZIP reader (central directory and local headers must agree; ZIP64, encryption, trailing data, overlaps, duplicates and CRC errors refused). 18 checks, each tagged `agensi_docs` or `sumai_policy`. 7 tests in `agensi-submission`.
 8. `agensi/commercial-profile.json`: Pro Monthly $9.99 and Pro Annual $79.99 as one subscription listing (33.27 % yearly discount; $80.32 or $79.12 if Agensi accepts whole percentages only); Free and Founder Lifetime kept for future activation; entitlement checks, quota enforcement, sales cap, licence keys, several pricing models per listing and usage pricing listed as not supported on Agensi. `plans.mjs` unchanged. 5 tests in `agensi-commercial`.
 9. `BUILD-INFO.json` also records the SKILL.md hash; the buyer-facing SKILL.md no longer talks about internal acceptance status.
+10. CI run 50051943458 at 748dae5: 9/9 environments 1264 + 55 + 12, `check-submission` pass everywhere, acceptance `offline_matrix_consistency_pass`.
+
+Readiness: verified functionality and simulated acceptance done; ZIP meets the published packaging rules. Not done: acceptance on the Agensi runtime, marketplace approval, commercial launch. Nothing submitted or published.
 
 ## Open backlog
 
