@@ -1,16 +1,16 @@
-# Example only: copy into an authorized checkout after reviewing the pinned actions and their provenance.
+# Example only: copy to .github/workflows/sumai-regression.yml in an authorized checkout that holds the
+# extracted release under package/ (the same layout as ci-final-template.yml), after reviewing the pinned
+# actions and their provenance.
 name: SumAI offline regression
 on:
   workflow_dispatch:
   push:
     paths:
-      - 'scripts/**'
-      - 'tests/**'
+      - 'package/**'
       - '.github/workflows/sumai-regression.yml'
   pull_request:
     paths:
-      - 'scripts/**'
-      - 'tests/**'
+      - 'package/**'
       - '.github/workflows/sumai-regression.yml'
 permissions:
   contents: read
@@ -31,4 +31,4 @@ jobs:
         with:
           node-version: ${{ matrix.node }}
           package-manager-cache: false
-      - run: node scripts/test-all.mjs
+      - run: node package/scripts/test-all.mjs

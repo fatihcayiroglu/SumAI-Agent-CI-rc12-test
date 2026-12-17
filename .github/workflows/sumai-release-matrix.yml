@@ -1,20 +1,20 @@
-# RC85 nine-environment regression and evidence run, derived from
-# package/references/ci-final-template.yml. Differences: also runs on push to
-# this branch, and the private-repository gate is dropped because this
+# Nine-environment regression and evidence run for the sumai-agent-rc* release
+# branches (RC85 onward), derived from package/references/ci-final-template.yml.
+# Differences: also runs on push to these branches, and the private-repository gate is dropped because this
 # repository is public. Evidence from here is regression evidence; the final
 # private acceptance run stays the owner's step.
-name: SumAI RC85 matrix
+name: SumAI release matrix
 on:
   workflow_dispatch:
   push:
-    branches: [sumai-agent-rc85]
+    branches: ['sumai-agent-rc*']
     paths:
       - 'package/**'
-      - '.github/workflows/sumai-rc85-matrix.yml'
+      - '.github/workflows/sumai-release-matrix.yml'
 permissions:
   contents: read
 concurrency:
-  group: sumai-rc85-matrix-${{ github.ref }}
+  group: sumai-release-matrix-${{ github.ref }}
   cancel-in-progress: false
 jobs:
   environment:

@@ -13,3 +13,13 @@ test('both final jobs reject reruns before checkout',()=>{const jobs=final.split
 test('final remains manual, private and read-only',()=>{assert.match(final,/\non:\n  workflow_dispatch:\npermissions:\n  contents: read\njobs:/);assert.equal([...final.matchAll(/if: github\.event\.repository\.private == true/g)].length,2);assert.match(final,/needs: environment/);});
 test('checkout credential persistence and dependency caching remain disabled',()=>{for(const body of [final,regression]){for(const name of ['checkout','setup-node']){const actions=body.split(new RegExp('uses: actions/'+name+'@')).slice(1);for(const step of actions){const config=step.split(/\n      - /)[0];assert.ok(config.includes(name==='checkout'?'persist-credentials: false':'package-manager-cache: false'));}}}});
 test('final exact runtime matrix and separate reports preserved',()=>{assert.match(final,/platform: \[linux, win32, darwin\]/);assert.match(final,/node: \['22\.24\.0', '24\.24\.0', '26\.15\.0'\]/);assert.match(final,/merge-multiple: false/);assert.match(final,/evidence-collect\.mjs reports > matrix-summary\.json/);});
+// RC86: both templates assume the same checkout layout, with the release under package/.
+test('templates agree on the package/ checkout layout',()=>{
+ for(const body of [final,regression]){
+  const commands=[...body.matchAll(/node (\S+\.mjs)/g)].map(m=>m[1]);assert.ok(commands.length>0);
+  for(const c of commands)assert.match(c,/^package\/scripts\/[a-z0-9-]+\.mjs$/);
+  for(const [,p] of body.matchAll(/^\s+- '([^']+)'$/gm))assert.ok(p==='package/**'||p.startsWith('.github/workflows/'),p);
+ }
+ assert.match(regression,/      - 'package\/\*\*'\n      - '\.github\/workflows\/sumai-regression\.yml'/);
+ assert.doesNotMatch(regression,/'scripts\/\*\*'|'tests\/\*\*'/);
+});
