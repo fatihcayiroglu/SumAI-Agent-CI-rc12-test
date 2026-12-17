@@ -1,0 +1,99 @@
+# RC85 nine-environment regression and evidence run, derived from
+# package/references/ci-final-template.yml. Differences: also runs on push to
+# this branch, and the private-repository gate is dropped because this
+# repository is public. Evidence from here is regression evidence; the final
+# private acceptance run stays the owner's step.
+name: SumAI RC85 matrix
+on:
+  workflow_dispatch:
+  push:
+    branches: [sumai-agent-rc85]
+    paths:
+      - 'package/**'
+      - '.github/workflows/sumai-rc85-matrix.yml'
+permissions:
+  contents: read
+concurrency:
+  group: sumai-rc85-matrix-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  environment:
+    strategy:
+      fail-fast: false
+      matrix:
+        platform: [linux, win32, darwin]
+        node: ['22.24.0', '24.24.0', '26.15.0']
+        include:
+          - platform: linux
+            os: ubuntu-latest
+          - platform: win32
+            os: windows-latest
+          - platform: darwin
+            os: macos-latest
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - name: Require a fresh workflow run
+        if: github.run_attempt != '1'
+        shell: bash
+        run: |
+          echo 'Start a new run; reruns can mix artifact attempts.' >&2
+          exit 1
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: ${{ matrix.node }}
+          package-manager-cache: false
+      - name: Integrity
+        working-directory: package
+        run: node scripts/integrity.mjs
+      - name: Full regression suite
+        working-directory: package
+        run: node scripts/test-all.mjs
+      - name: Produce verified report pair
+        shell: bash
+        run: |
+          mkdir -p reports
+          node package/scripts/evidence-run.mjs "reports/${{ matrix.platform }}-${{ matrix.node }}"
+      - uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
+        if: always()
+        with:
+          name: ${{ matrix.platform }}-${{ matrix.node }}
+          path: reports/${{ matrix.platform }}-${{ matrix.node }}/
+          if-no-files-found: warn
+          retention-days: 14
+  acceptance:
+    needs: environment
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require a fresh workflow run
+        if: github.run_attempt != '1'
+        shell: bash
+        run: |
+          echo 'Start a new run; reruns can mix artifact attempts.' >&2
+          exit 1
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: '22.24.0'
+          package-manager-cache: false
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          path: reports
+          merge-multiple: false
+      - name: Validate all nine pairs against the same package
+        shell: bash
+        run: |
+          node package/scripts/evidence-collect.mjs reports > matrix-summary.json
+          cat matrix-summary.json
+      - uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
+        with:
+          name: matrix-summary
+          path: matrix-summary.json
+          if-no-files-found: error
+          retention-days: 14
