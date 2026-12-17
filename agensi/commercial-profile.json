@@ -1,0 +1,51 @@
+{
+  "schemaVersion": 1,
+  "purpose": "How the unchanged SumAI plan catalog maps onto Agensi listings. Documentation and test input only; no shipped script reads it and it grants or enforces nothing.",
+  "sources": {
+    "plans": "package/scripts/plans.mjs (unchanged)",
+    "agensiPricing": "https://www.agensi.io/docs/pricing-your-skill",
+    "checked": "2026-12-17"
+  },
+  "ownerDecision": "2026-12-17: the subscription listing is the primary launch option. Free, Pro and Founder stay defined in the product. Nothing is published, submitted or priced on Agensi without the owner's approval.",
+  "agensiPricingRules": {
+    "models": ["free", "one_time", "subscription"],
+    "subscriptionMinimumMonthlyUsd": 5,
+    "oneTimeMinimumUsd": 1,
+    "yearlyDiscountPercent": { "min": 0, "max": 50, "default": 17, "fractionsDocumented": false },
+    "subscriptionPayment": "card_only",
+    "switchingModelWithActiveSubscribers": "not_allowed"
+  },
+  "primaryListing": {
+    "model": "subscription",
+    "monthly": { "plan": "pro_monthly", "priceUsd": 9.99 },
+    "yearly": {
+      "plan": "pro_annual",
+      "priceUsd": 79.99,
+      "note": "Agensi sets the yearly price as a discount on 12 monthly payments. $79.99 is a 33.27% discount on $119.88. Agensi does not document whether a fractional percentage is accepted; if only whole percentages are accepted, the nearest yearly prices are $80.32 (33%) and $79.12 (34%). The owner sets the yearly option at submission; the product plan stays $79.99."
+    },
+    "deliveredFeatures": "all features shipped in the Agensi ZIP; no feature is gated by plan inside the skill"
+  },
+  "deferredPlans": [
+    {
+      "plan": "free",
+      "status": "kept_for_future_activation",
+      "reason": "The free plan's 100 tasks and 20 advanced tasks per month need quota enforcement. Agensi documents no quota or entitlement mechanism, and a free listing of the same skill would give unlimited use and compete with the paid listing.",
+      "activationRequires": "a documented Agensi entitlement or usage mechanism, or a SumAI channel outside Agensi"
+    },
+    {
+      "plan": "founder_lifetime",
+      "status": "kept_for_future_activation",
+      "reason": "Founder Lifetime is a one-time price limited to 500 buyers. Agensi documents one-time pricing but no sales cap, and does not document offering one skill under two pricing models or two listings.",
+      "activationRequires": "Agensi confirmation of a second listing or tier and a way to cap sales at 500, or a SumAI channel outside Agensi"
+    }
+  ],
+  "unsupportedOnAgensi": [
+    { "feature": "entitlement_check", "detail": "No documented API or MCP call lets a skill verify a buyer's purchase or plan." },
+    { "feature": "usage_quota_enforcement", "detail": "No documented quota or metering; SumAI's usage ledger is not shipped in the Agensi ZIP." },
+    { "feature": "sales_cap", "detail": "No documented limit on the number of buyers." },
+    { "feature": "license_keys", "detail": "No documented licence keys; SumAI's signed licences are not shipped in the Agensi ZIP." },
+    { "feature": "multiple_pricing_models_per_listing", "detail": "Not documented; treated as unavailable." },
+    { "feature": "usage_based_pricing", "detail": "Not documented." }
+  ],
+  "enforcement": "agensi_purchase_flow_only"
+}

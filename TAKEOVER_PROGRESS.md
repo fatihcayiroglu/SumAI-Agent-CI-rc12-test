@@ -145,7 +145,7 @@ Owner instructions of 2026-12-17: prepare SumAI Agent for Agensi.io as the prima
 5. `agensi/tests/agensi-distribution.test.mjs`, 43 tests: reproducibility (incl. a separate process and the committed ZIP), structure and Agensi limits, self-containment, traceability, credential/local-path scan, 27 source-vs-bundle equivalence cases run from isolated temp directories (as .mjs, .js and extensionless), and real loopback HTTP servers on the Ollama and LM Studio ports (race equality, blinded judge, echoed key never printed, local_only makes zero connections).
 6. CI workflow runs on the new branch and adds the Agensi tests and the 12 synthetic beta journeys.
 
-Release: `agensi/release/SumAI-Agent-Agensi.zip`, 1,287,756 bytes, 21 files, SHA-256 `aac62993b681ac67dbb83bd5b6322de3395577aecd73dbe9a48c13b9ee510de7`.
+Release: `agensi/release/SumAI-Agent-Agensi.zip`, 1,287,858 bytes, 21 files, SHA-256 `d0899324f49add204d441d637464843392ffebc9aff549dc8bef88f4b981072c` (first build `aac62993…`, 1,287,756 bytes, before the submission round).
 
 ### RC88 verification (Linux x64, Node.js v22.23.5)
 | Command | Exit | Result |
@@ -154,10 +154,17 @@ Release: `agensi/release/SumAI-Agent-Agensi.zip`, 1,287,756 bytes, 21 files, SHA
 | `node scripts/test-all.mjs` (normal and symlinked TMPDIR) | 0 | 1264/1264, 0 skipped |
 | `node scripts/preflight.mjs` | 0 | `offline_preflight_pass`, `1.0-rc88` |
 | `node --expose-gc scripts/memory-gate.mjs` | 0 | `retention_gate_pass` |
-| `node --test agensi/tests/agensi-distribution.test.mjs` | 0 | 43/43 |
+| `node --test agensi/tests/*.test.mjs` | 0 | 55/55 (43 distribution, 7 submission, 5 commercial) |
+| `node agensi/check-submission.mjs agensi/release/SumAI-Agent-Agensi.zip` | 0 | `submission_checks_pass`, one size-guideline warning |
 | `node --test verification/rc87-beta-journeys.test.mjs` | 0 | 12/12 |
 
 Owner decision (2026-12-17): prices and plans stay unchanged; technical work continues; only the commercial publication decision waits for Agensi's answers, which the owner requests himself. Independent ZIP readers (Info-ZIP, Python) and 5x repeats of the new suites were added to the evidence. CI finding #29: on Windows the suite inside `preflight.mjs` ran past its 120 s budget with every test passing (run 50031059418); budgets raised to 240/270 s within the CI job limit, failures now name their stage; 6 tests in `rc88-evidence-budget`. CI run 50033882574 at 616e925: 9/9 environments 1264/1264 plus 43 Agensi and 12 beta tests, acceptance `offline_matrix_consistency_pass`. Full numbers: `agensi/reports/TEST-RESULTS.md`. Owner decisions (annual price vs whole-percent discount, Founder Lifetime and its 500 cap, Free quotas, no entitlement API, Türkiye payouts via Zoneless USDC): `agensi/reports/COMMERCIAL-COMPATIBILITY.md` and `OWNER-CHECKLIST.md`.
+
+
+Submission round (2026-12-17, after Agensi replied without further technical details). Owner decision: subscription listing is the primary launch option; Free, Pro and Founder stay in the engine; unsupported commercial features documented; nothing published without his approval.
+7. `agensi/check-submission.mjs`: independent pre-submission checker with its own strict ZIP reader (central directory and local headers must agree; ZIP64, encryption, trailing data, overlaps, duplicates and CRC errors refused). 18 checks, each tagged `agensi_docs` or `sumai_policy`. 7 tests in `agensi-submission`.
+8. `agensi/commercial-profile.json`: Pro Monthly $9.99 and Pro Annual $79.99 as one subscription listing (33.27 % yearly discount; $80.32 or $79.12 if Agensi accepts whole percentages only); Free and Founder Lifetime kept for future activation; entitlement checks, quota enforcement, sales cap, licence keys, several pricing models per listing and usage pricing listed as not supported on Agensi. `plans.mjs` unchanged. 5 tests in `agensi-commercial`.
+9. `BUILD-INFO.json` also records the SKILL.md hash; the buyer-facing SKILL.md no longer talks about internal acceptance status.
 
 ## Open backlog
 

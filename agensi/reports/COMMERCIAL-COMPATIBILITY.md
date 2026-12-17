@@ -31,7 +31,7 @@ tax advice.
 | Plan | Fit on Agensi | Conflict to decide |
 |---|---|---|
 | Pro Monthly $9.99 | Subscription, $9.99/month (above the $5 minimum) | None found |
-| Pro Annual $79.99 | Yearly option of the same subscription | $79.99 equals 33.28% off 12 x $9.99 = $119.88. If Agensi only accepts whole percentages, 33% gives $80.32 and 34% gives $79.12, so $79.99 may not be reachable exactly. Decide whether to accept the nearest price or ask Agensi. |
+| Pro Annual $79.99 | Yearly option of the same subscription | $79.99 equals 33.27% off 12 x $9.99 = $119.88. If Agensi only accepts whole percentages, 33% gives $80.32 and 34% gives $79.12, so $79.99 may not be reachable exactly. Decide whether to accept the nearest price or ask Agensi. |
 | Founder Lifetime $129.99 | One-time price exists, but one listing appears to have one pricing model, and no sales cap is documented | Needs either a second listing of the same skill with one-time pricing (Agensi's rules on duplicate listings are not documented) or dropping Founder on Agensi. The 500-buyer cap cannot be enforced by Agensi as documented. |
 | Free (100 / 20 per month) | A free listing is possible | Agensi has no quota mechanism; a free listing would give unlimited use. Also a free listing and a paid listing of the same skill would compete. Converting a free listing to paid later is allowed (past users must buy to keep using it). |
 
@@ -41,10 +41,25 @@ accounting therefore cannot be tied to Agensi purchases, and they are not shippe
 ZIP. On Agensi, access is controlled by Agensi's purchase flow only. Claiming that Agensi enforces
 SumAI quotas or licences would be unsupported, and this report does not.
 
-**Suggested default (for the owner to accept or change):** one paid subscription listing at
-$9.99/month with yearly billing near $79.99; no Free or Founder listing on Agensi until Agensi
-confirms how multiple listings, lifetime pricing and caps work. Plans stay unchanged in the code
-for SumAI's own channels.
+**Owner decision (2026-12-17).** Agensi answered without further technical details. The
+subscription listing is the primary launch option (Pro Monthly $9.99 with the Pro Annual yearly
+option). Free, Pro and Founder stay defined and working in the product code (`plans.mjs`,
+licence and usage modules are unchanged) for future activation; Free and Founder are not offered on
+Agensi until a documented mechanism exists. The machine-readable mapping is
+`agensi/commercial-profile.json`, checked by `agensi/tests/agensi-commercial.test.mjs` against
+`plans.mjs` and the published Agensi pricing rules. Nothing is published without the owner's
+approval.
+
+### Commercial features Agensi does not support (as documented)
+
+| Feature | Status on Agensi | Effect |
+|---|---|---|
+| Entitlement check by the skill | Not documented | The skill cannot see a buyer's purchase or plan; access is Agensi's purchase flow only |
+| Usage quotas (Free 100 / 20 per month) | Not documented | Free is not offered on Agensi |
+| Sales cap (Founder 500) | Not documented | Founder Lifetime is not offered on Agensi |
+| Licence keys | Not documented | SumAI's signed licences are not shipped in the Agensi ZIP |
+| Several pricing models on one listing | Not documented | One subscription listing |
+| Usage-based pricing | Not documented | Not used |
 
 ## 4. Single logical task accounting (beta finding)
 

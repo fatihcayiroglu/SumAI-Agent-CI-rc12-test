@@ -58,7 +58,7 @@ Add `"privacy":{"mode":"local_only"}` to refuse every cloud target before dispat
 
 ## Limits of this distribution
 
-- This skill runs the buyer's own models and keys. It has not been accepted on the Agensi runtime yet, and Agensi does not provide model inference for it.
+- This skill runs the buyer's own models and keys. Agensi does not provide model inference for it, and no model credits are included.
 - Not included: local agent-host installation and upgrade tools, release and CI tooling, package integrity verification of an extracted tree, and the isolated candidate-code test runner. SumAI subscription plans, task quotas and signed licenses are not enforced inside this skill; marketplace purchase terms are handled by Agensi.
 - Scripts are larger than Agensi's 20 KB guideline for script logic because each one embeds the full multi-provider engine instead of loading shared files it cannot read.
 

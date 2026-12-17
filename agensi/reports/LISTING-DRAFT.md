@@ -1,4 +1,4 @@
-# Agensi listing draft (NOT published, NOT submitted)
+# Agensi listing draft: subscription (NOT published, NOT submitted)
 
 Draft text for the owner to review. Nothing here has been entered into Agensi. Prices are left
 blank on purpose until the owner decides the questions in `COMMERCIAL-COMPATIBILITY.md`.
@@ -37,7 +37,20 @@ code or commands, and does not guarantee provider privacy or prices.
 **Requires line (as in SKILL.md):** Node.js 22+, network access to the providers the user selects,
 and the buyer's own local models and/or API keys. No Agensi tools are required.
 
-**Pricing:** to be decided by the owner (see the commercial compatibility report).
+**Pricing (primary launch option, owner decision of 2026-12-17):** Subscription.
+
+- Monthly: $9.99 per month (SumAI Pro Monthly).
+- Yearly billing: SumAI Pro Annual is $79.99, a 33.27% discount on 12 monthly payments. Agensi sets
+  yearly billing as a percentage discount and does not say whether fractions are accepted. If only
+  whole percentages are accepted, the nearest yearly prices are $80.32 (33%) and $79.12 (34%); the
+  owner picks one at submission. The product plan itself stays $79.99.
+- Payment: card only (Agensi's rule for subscriptions).
+- Every subscriber gets the whole skill. The skill does not check plans, quotas or licences; access
+  is through the Agensi purchase.
+
+Not offered on Agensi at launch, kept for later: SumAI Free (needs quota enforcement Agensi does not
+document) and SumAI Founder Lifetime (needs a second pricing model and a 500-buyer cap Agensi does
+not document). See `agensi/commercial-profile.json`.
 
 **Support and privacy notes:** link the SumAI support contact and privacy notice once the owner
 provides them; none is invented here.

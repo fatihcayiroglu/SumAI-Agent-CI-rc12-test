@@ -1,19 +1,19 @@
 # Remaining external acceptance and owner approvals
 
-Owner decision of 2026-12-17: the existing prices and plans stay as they are. Technical work,
-packaging and tests continue; only the commercial publication decision waits until Agensi
-confirms the commercial model. The owner is sending Agensi the questions in item 6 himself.
+Owner decisions of 2026-12-17: the existing prices and plans stay as they are. Agensi answered
+without further technical details, so engineering, packaging and acceptance testing follow the
+official Agensi documentation. The subscription listing is the primary launch option. Nothing is
+published or submitted without the owner's approval.
 
 Every item below needs the owner, an external account or real credentials. None was done in this
 work. Order is a suggestion.
 
 ## Decisions (owner)
 
-1. Choose the Agensi pricing model and listings (see `COMMERCIAL-COMPATIBILITY.md` section 3):
-   subscription only, or also a one-time listing; whether Free and Founder Lifetime are offered on
-   Agensi; the annual price if exactly $79.99 is not possible.
-2. Accept that SumAI's local licences and quotas are not enforced on Agensi (Agensi documents no
-   entitlement API), or ask Agensi whether one exists.
+1. Decided 2026-12-17: the subscription listing is the primary launch option; Free and Founder
+   Lifetime stay in the product and are not offered on Agensi for now.
+2. At submission: the yearly option. $79.99 needs a 33.27% discount; if Agensi accepts only whole
+   percentages, choose $80.32 (33%) or $79.12 (34%). The product plan stays $79.99.
 3. Decide whether to keep the repository public (GitHub reports it public; the handoff calls it
    private).
 
@@ -22,13 +22,14 @@ work. Order is a suggestion.
 4. Creator account on Agensi and acceptance of its terms.
 5. Payout method. For Türkiye this is presumably Zoneless (USDC on Solana); confirm eligibility on
    Zoneless's own page. Get tax and legal advice for income received in USDC.
-6. Optional questions to Agensi: whole-percent yearly discounts, several pricing models or listings
-   for one skill, sales caps, lifetime pricing, whether skill scripts may read environment variables
-   and make network calls, and the exact runtime (Node version, network, environment).
+6. Agensi answered on 2026-12-17 without further technical details. Open points stay open:
+   fractional yearly discounts, several listings for one skill, sales caps, whether reading
+   environment variables and making network calls passes review, and the exact buyer runtime.
 
 ## Acceptance that cannot be simulated here
 
-7. Install the ZIP (`agensi/release/SumAI-Agent-Agensi.zip`, SHA-256 in the `.sha256` file) in a
+7. Before uploading, run `node agensi/check-submission.mjs agensi/release/SumAI-Agent-Agensi.zip`.
+   Then install the ZIP (SHA-256 in the `.sha256` file) in a
    real Agensi buyer session, privately or via Agensi's preview if offered, and run the commands in
    SKILL.md with a local model: `doctor`, `race --plan`, a local race, a local judge.
 8. Live BYOK acceptance with the owner's own keys and a small approved budget, using the controlled

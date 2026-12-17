@@ -13,7 +13,8 @@ Agensi tool or payment was used. Fixture results are not live inference evidence
 | `cd package && node scripts/preflight.mjs` | 0 | `offline_preflight_pass`, version `1.0-rc88`, testCount 1264 |
 | `cd package && node --expose-gc scripts/memory-gate.mjs` | 0 | `retention_gate_pass` (synthetic loopback, not a production leak proof) |
 | `node --test package/tests/rc88-commercial-task.test.mjs` ×3 | 0 | 15/15 each run |
-| `node --test agensi/tests/agensi-distribution.test.mjs` | 0 | 43/43, 0 skipped |
+| `node --test agensi/tests/*.test.mjs` | 0 | 55/55, 0 skipped (43 distribution, 7 submission checker, 5 commercial profile) |
+| `node agensi/check-submission.mjs agensi/release/SumAI-Agent-Agensi.zip` | 0 | `submission_checks_pass`, 18 checks, one warning (`script_size_guideline`) |
 | `node --test verification/rc87-beta-journeys.test.mjs` | 0 | 12/12 synthetic beta scenarios |
 | `node agensi/build.mjs --out <new dir>` twice, compared | 0 | byte-identical ZIP |
 
@@ -31,6 +32,28 @@ The RC87 regression (1240 tests) is contained unchanged in the 1264; 24 tests we
 | `agensi-distribution` ×5 | 43/43 each run |
 | `rc88-commercial-task` + `rc88-trace-cli` ×5 | 18/18 each run |
 | Plan, payment, licence, commercial-gate and usage-accounting sources vs `sumai-agent-rc87` (1fa4eac) | Identical; plan prices and limits stay pinned by `rc82-plans` |
+
+## Submission readiness round (2026-12-17, after Agensi's reply)
+
+The owner chose the subscription listing as the primary launch option and asked for a
+submission-ready ZIP and the remaining zero-cost checks. Changes: an independent pre-submission
+checker (`agensi/check-submission.mjs`), the commercial profile (`agensi/commercial-profile.json`),
+a SKILL.md hash in `BUILD-INFO.json`, and a buyer-facing SKILL.md limits line that no longer speaks
+about internal acceptance status (the reports keep it). `package/` is unchanged.
+
+| Check | Result |
+|---|---|
+| Release ZIP | 1,287,858 bytes, 21 files, SHA-256 `d0899324f49add204d441d637464843392ffebc9aff549dc8bef88f4b981072c` |
+| Fresh build compared with the committed ZIP | byte-identical |
+| `check-submission.mjs` on the release ZIP | `submission_checks_pass`; 17 checks pass, `script_size_guideline` warns (each script embeds its modules and is above the 20 KB guideline) |
+| `agensi-submission` tests | 7/7: release ZIP passes; independent reader agrees with the build; flipped byte, truncation, trailing data and plain text are refused; 13 rule-breaking archives each fail their named check; agent, buyer and 6M-character limits; CLI exit codes |
+| `agensi-commercial` tests | 5/5: all plans covered, prices equal `plans.mjs`, the yearly discount (33.27 %) and whole-percent prices ($80.32, $79.12) are computed, unsupported features listed, no enforcement claimed |
+| `agensi-submission` + `agensi-commercial` ×3 | 12/12 each run |
+| `unzip -tq` and Python `zipfile` on the new ZIP | no errors; 21 entries, stored, fixed 1980-01-01 time |
+| Package suite, preflight inputs, integrity | 1264/1264, `integrity_ok`, manifest unchanged `b7a0760b…6cd1` |
+
+Passing the checker means the ZIP meets the packaging rules Agensi publishes. It is not Agensi
+approval, and it is not acceptance on the Agensi runtime.
 
 ## CI finding fixed: Windows preflight time budget
 

@@ -75,8 +75,9 @@ tests, and are listed with a reason in `BUILD-INFO.json` (`excludedScripts`).
 
 | Level | Status |
 |---|---|
-| Verified functionality (automated tests on this source) | Done: 1258/1258 package tests, 43/43 Agensi distribution tests, 12/12 synthetic beta journeys locally; nine-environment CI in `TEST-RESULTS.md` |
+| Verified functionality (automated tests on this source) | Done: package suite, Agensi distribution, submission-checker and commercial-profile tests, 12 synthetic beta journeys; numbers and nine-environment CI in `TEST-RESULTS.md` |
 | Simulated acceptance (temp-file isolation, loopback HTTP, deterministic fixtures) | Done (fixtures only; no real model inference) |
 | Actual Agensi runtime acceptance (`get_skill` delivery and execution in a buyer agent) | **Not done.** Needs an Agensi account, an agent connection and owner approval |
 | Marketplace approval (security scan, human review) | **Not done.** Not submitted |
-| Commercial launch readiness | **Not ready.** Pricing model, payout setup and the decisions in `OWNER-CHECKLIST.md` are open |
+| Submission readiness of the ZIP | Done against the published packaging rules (`check-submission.mjs`: no failed check, one size-guideline warning). Not submitted |
+| Commercial launch readiness | **Not ready.** Subscription chosen as the primary option; the yearly setting, Agensi account, payout setup and live acceptance in `OWNER-CHECKLIST.md` are open |

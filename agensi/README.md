@@ -9,6 +9,10 @@ and `package/references/` at build time.
 | `build.mjs` | Deterministic builder (no dependencies, no minification) |
 | `SKILL.md` | Agensi skill instructions template (`{{VERSION}}` is filled from `package/scripts/release-info.mjs`) |
 | `tests/agensi-distribution.test.mjs` | Reproducibility, structure, isolation, equivalence, loopback and credential tests |
+| `check-submission.mjs` | Pre-submission checker: reads any ZIP with its own strict parser and applies the published Agensi packaging rules plus SumAI policy |
+| `tests/agensi-submission.test.mjs` | Checker tests on the release ZIP and on broken or rule-breaking archives |
+| `commercial-profile.json` | How the unchanged plans map onto Agensi listings; unsupported commercial features |
+| `tests/agensi-commercial.test.mjs` | Checks the profile against `plans.mjs` and the Agensi pricing rules |
 | `release/SumAI-Agent-Agensi.zip` and `.sha256` | The delivered ZIP and its checksum, rebuilt from this commit |
 | `reports/` | Compatibility, security, commercial and test reports, listing draft and owner checklist |
 
@@ -21,8 +25,14 @@ git checkout sumai-agent-agensi-readiness
 node agensi/build.mjs                 # writes agensi/dist/ (ignored by git)
 sha256sum agensi/dist/SumAI-Agent-Agensi.zip
 cat agensi/release/SumAI-Agent-Agensi.zip.sha256   # must be identical
-node --test agensi/tests/agensi-distribution.test.mjs
+node --test agensi/tests/agensi-distribution.test.mjs agensi/tests/agensi-submission.test.mjs agensi/tests/agensi-commercial.test.mjs
+node agensi/check-submission.mjs agensi/release/SumAI-Agent-Agensi.zip   # exit 0 = no failed check
 ```
+
+The checker prints one JSON report. Each check names its source (`agensi_docs` or `sumai_policy`)
+and gives `pass`, `warn` or `fail`. The release ZIP has one warning: every script is larger than
+Agensi's 20 KB guideline for script logic, because each embeds the engine it cannot load from
+other files. Passing the checker is not Agensi approval.
 
 On Windows PowerShell use `Get-FileHash agensi\dist\SumAI-Agent-Agensi.zip -Algorithm SHA256`.
 The ZIP is byte-for-byte identical on every platform and Node version tested: entries are sorted,

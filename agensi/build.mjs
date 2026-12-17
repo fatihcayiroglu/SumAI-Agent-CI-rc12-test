@@ -222,7 +222,7 @@ export function buildDistribution(){
   files['SKILL.md']=template.replaceAll('{{VERSION}}',version);
   for(const ref of REFERENCES)files[`references/${ref}`]=lf(readFileSync(join(PACKAGE,'references',ref),'utf8'));
   const sourceFiles=[...cache.values()].map(m=>({file:m.file,sha256:m.sha256})).sort((a,b)=>a.file.localeCompare(b.file));
-  const info={schemaVersion:1,product:'SumAI Agent',version,distribution:'agensi',builder:'agensi/build.mjs',reproducible:'sorted stored ZIP entries, fixed 1980-01-01 timestamps, no build time, host or git state',runtime:'Node.js 22 or newer; built-in modules only',scripts,sourceModules:sourceFiles,skillTemplateSha256:sha256(template),references:REFERENCES.map(r=>({path:`references/${r}`,sha256:sha256(files[`references/${r}`])})),excludedScripts:EXCLUDED_SCRIPTS};
+  const info={schemaVersion:1,product:'SumAI Agent',version,distribution:'agensi',builder:'agensi/build.mjs',reproducible:'sorted stored ZIP entries, fixed 1980-01-01 timestamps, no build time, host or git state',runtime:'Node.js 22 or newer; built-in modules only',scripts,sourceModules:sourceFiles,skillTemplateSha256:sha256(template),skill:{path:'SKILL.md',sha256:sha256(files['SKILL.md'])},references:REFERENCES.map(r=>({path:`references/${r}`,sha256:sha256(files[`references/${r}`])})),excludedScripts:EXCLUDED_SCRIPTS};
   files['BUILD-INFO.json']=JSON.stringify(info,null,2)+'\n';
   for(const [name,content] of Object.entries(files))if(content.includes('\r'))fail(`${name} contains carriage returns`);
   const archive=zip(files);
