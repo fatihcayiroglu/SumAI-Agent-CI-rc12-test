@@ -98,12 +98,49 @@ Verification (Linux x64, Node.js v22.23.5, cwd `package/`):
 
 CI: run 50008729107 at a539d86 (`SumAI release matrix`, one run): **9/9 environments 1190/1190** (macOS arm64, Linux/Windows x64); acceptance `offline_matrix_consistency_pass`, version `1.0-rc86`, manifest `813e61e9…6789`, matching the local manifest (saved: `verification/rc86-ci-matrix-summary.json`).
 
+## RC87 — exclusive publication and product improvements (branch `sumai-agent-rc87`, base `sumai-agent-rc86` @ 704f113)
+
+Owner instructions of 2026-12-17: close the check-then-rename races first, then the eight RC87 product items, as one mission. No live provider calls, payments, publication or stable release.
+
+### Phase 1: publication races
+| # | Finding | Fix | Guarantee reported |
+|---|---|---|---|
+| 26 | `atomic-storage.mjs` FAT/exFAT fallback checked vacancy then renamed; a concurrent writer could be overwritten | `requireExclusive:true` fails closed (`exclusive_publication_unsupported`) without hard links; history `saveNew` uses it | file: `hard_link` → `guaranteed`; otherwise `none` |
+| 27 | `host-install.mjs` and `host-upgrade.mjs` checked an empty slot then renamed | new `exclusive-publish.mjs`: Windows no-replace rename; POSIX `mkdir` claim then rename onto our own empty claim; journal phases; recovery removes only our empty claim | directory: win32 `guaranteed`, POSIX `claimed` |
+| 28 | usage lock could be lost between acquire and state write | lock token re-read right before rename (`usage_lock_lost`) | residual window between check and rename documented |
+
+Reproduction: 13 tests in `rc87-exclusive-publication`, 7 of which fail on RC86 code. One RC86 assertion changed (`rc86-install-recovery`, crash after verified staging: the empty claim is visible on POSIX, absent on Windows), commented as an owner-authorized design correction. Node.js has no `RENAME_NOREPLACE`, so on POSIX a same-user process that deletes our claim and creates an empty directory in the last window cannot be excluded; no data can be replaced.
+
+### Phase 2: product items (audited against the repository first)
+1. Privacy: `privacy-policy.mjs` (`local_only`, `allowlist`, dated operator attestations, requirements). Admission runs before routing, so fallback, retry and judge calls are covered; combined flows require the same policy. Attestations are operator-supplied and not verified by SumAI.
+2. Routing: optional session stickiness (`routing.session.previousTargetId`) with cache-continuity reporting.
+3. Pricing: `pricing.mjs` versioned catalog with source, retrieval date, freshness (`refuse`/`unpriced`) and cached/cache-write/output categories. Unknown categories make the cost unknown, never zero. Estimates are not invoices.
+4. Verification: `schema-check.mjs` bounded JSON Schema subset; `isolated-test.mjs` runs operator test cases against candidate code only with explicit authorization, in a Node permission-model child (no writes, no child processes, reads limited to its directory, cleared environment, time/memory/output limits). Network is denied only where Node has `--allow-net`; otherwise reported `not_restricted` and refused unless acknowledged. On Windows libuv always passes a fixed set of system variables; reported as `cleared_except_windows_system_variables`. Not an OS sandbox. Model-generated commands are never run.
+5. Judge: structured rubric (≤ 8 criteria) with consistency reporting; `judge-calibration.mjs` aggregates verdicts (unanimous/majority/plurality/split) and measures judge accuracy on labelled cases.
+6. Trace export: `trace-export.mjs`, opt-in only, allowlist-built; prompt never exported; response text as SHA-256 + length unless separately opted in; configured keys withheld; exclusive file write.
+7. Web boundaries: `references/web-integration-boundaries.md` and `rc87-web-boundaries` test pin a 17-module portable core. No code moved.
+8. Acceptance: `references/live-acceptance.md` gains the owner-approved controlled beta procedure (privacy/pricing inputs, multi-provider race and judge, invoice reconciliation, agent hosts, stop conditions). Not executed.
+
+Also: `integrity.mjs` inventory bound raised from 200 to 300 files (400 to 600 entries) because RC87 brought the package to 201 files on disk; boundary test added.
+
+### RC87 verification (Linux x64, Node.js v22.23.5)
+| Command | Exit | Result |
+|---|---|---|
+| `node scripts/integrity.mjs` | 0 | `integrity_ok`, 200 files, manifest `29101b1a…49e4` |
+| `node scripts/test-all.mjs` (normal and symlinked TMPDIR) | 0 | 1240/1240, 0 skipped |
+| `node scripts/preflight.mjs` | 0 | `offline_preflight_pass`, version `1.0-rc87` |
+| `node --expose-gc scripts/memory-gate.mjs` | 0 | `retention_gate_pass` |
+| `node --test tests/rc87-*.test.mjs tests/rc86-*.test.mjs` ×5 | 0 | 79/79 each run |
+
+CI: the first three runs exposed three platform issues, all fixed: macOS adds `__CF_USER_TEXT_ENCODING` to every process (test now checks no parent variable leaks); Windows held the temp directory after a timeout kill (now waits for exit, retries, reports cleanup); Windows libuv copies system variables (now reported) and two POSIX-only tests were skipped, which the evidence gate rejects (they now run on every platform). Run 50017983134 at 69aeef7: **9/9 environments 1240/1240**, acceptance `offline_matrix_consistency_pass`, version `1.0-rc87`, manifest matching the local one (saved: `verification/rc87-ci-matrix-summary.json`).
+
 ## Open backlog
 
 - Owner: the handoff calls this repository private, but GitHub reports it public. The final acceptance template is gated to private repositories.
 - Resolved in RC86: the four RC85 P2 items (CI template layout, half-open stale completions, install crash atomicity, history directory sync and hard-link-only publication); see #22–#25.
-- Known limits (documented, not defects): Node.js cannot flush a directory on Windows, so durability there is reported `content_only`; the residual vacancy race and EXDEV behaviour of install publication noted above.
+- Resolved in RC87: #26–#28 (publication races).
+- Known limits (documented, not defects): Node.js cannot flush a directory on Windows, so durability there is reported `content_only`; POSIX directory publication is `claimed`, not `guaranteed`; usage-lock residual window; isolated tests are not an OS sandbox and cannot block network on runtimes without `--allow-net`.
 - External gates (owner approval required): live providers, real host discovery (Claude Code/Codex/Cursor), Agensi, live payments, Türkiye payment/tax, license/legal, marketplace publication, v1.0.0.
 
 ## Next action
-RC86 is verified locally and on the nine-environment matrix. No open engineering findings remain within the takeover limits. What is left needs the owner: the private final acceptance run, live providers, host discovery, Agensi, payments, legal, publication and a stable v1.0.0.
+RC87 is verified locally and on the nine-environment matrix. The next objective is controlled real-user beta acceptance, using the RC87 procedure in `references/live-acceptance.md`, which needs owner approval and budgets. No open engineering findings remain within the takeover limits. What is left needs the owner: the private final acceptance run, live providers, host discovery, Agensi, payments, legal, publication and a stable v1.0.0.
