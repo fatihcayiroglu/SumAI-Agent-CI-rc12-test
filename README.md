@@ -1,10 +1,21 @@
-# SumAI RC14 — existing private CI repository
+# SumAI Agent 1.0-rc84 — private engineering checkpoint
 
-Use only the existing private test repository. RC12's branch and results remain intact. The launcher creates a new local root commit and pushes a new branch without force. It verifies the authenticated owner and private visibility. It does not create a repository. Existing branch conflicts are not overwritten.
+Latest source imported from the owner's `SumAI-Agent-v1.0-rc84.zip`, preserving the exact extracted byte contents of all 177 files in `package/`. The package is a release candidate, not a published or commercially approved product.
 
-From this folder, with Git, authenticated GitHub CLI and Node.js:
+- ZIP SHA-256: `f1884b85471361bbfe1dd5b9603eed1141eaa837fbf7fa36cab3f06e2d41c3c2` (353,927 bytes).
+- Manifest SHA-256: `d2cd8c3fefa42ac7d5afc7202b211efc342fb7b0158284b411b5c9bed1547f0f`.
+- All 177 Git blob hashes were independently compared with the extracted source; no mismatch.
+- Local Linux x64 / Node.js 24.24.0: **1137/1137 passed, 0 failed/skipped/cancelled/todo**, and offline preflight passed.
+- The original Windows Node.js 26.13.0 report in `package/CHECKPOINT.md`: 1136/1137; one symlink fixture creation EPERM. It still needs Windows verification.
 
-    node start-private-ci.mjs fatihcayiroglu/SumAI-Agent-CI-rc12-test
-    node start-private-ci.mjs fatihcayiroglu/SumAI-Agent-CI-rc12-test --execute
+Start in `package/`:
 
-The second command consumes GitHub Actions quota; check available minutes first. It triggers nine exact runtime/platform jobs, each running the 383 regression tests and the 6,000-call synthetic memory gate. The final acceptance job requires all nine job results and exact offline preflight reports. Memory gate success is enforced by each job exit status and all nine memory reports are independently recomputed by the matrix gate. No live model/API calls. No marketplace approval implied. Do not upload to a public repository. A successful push is not evidence of completed tests.
+```sh
+node scripts/integrity.mjs
+node scripts/test-all.mjs
+node scripts/preflight.mjs
+```
+
+Read [CLAUDE_HANDOFF.md](CLAUDE_HANDOFF.md) for the full autonomous takeover mission and [package/CHECKPOINT.md](package/CHECKPOINT.md) for the previous engineering record. The independently executed offline preflight result is in `verification/rc84-linux-node24-preflight.json`.
+
+The nine-environment matrix, live providers, real host invocation, live payments, marketplace/Agensi integration and owner commercial decisions are still open. No automatic workflow activation, billable model tests, credential transfers or marketplace publication are part of this snapshot. Package files use byte-preserving Git attributes; regenerate their manifest only after deliberate package changes. Keep logs and test artifacts outside `package/`.

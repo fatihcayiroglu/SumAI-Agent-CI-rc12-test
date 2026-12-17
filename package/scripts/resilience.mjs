@@ -1,0 +1,125 @@
+﻿// Explicit, run-scoped retry and circuit helpers. Retries are opt-in only.
+import {snapshotRequest} from './request-data.mjs';
+import {hasDenseEntries} from './dense-array.mjs';
+const fail=code=>Object.assign(new Error(code),{code});
+const object=x=>x!==null&&typeof x==='object'&&!Array.isArray(x);
+const int=(n,min,max)=>Number.isSafeInteger(n)&&n>=min&&n<=max;
+export const RETRYABLE_CATEGORIES=Object.freeze([
+  'provider_server_error','rate_limit_or_quota','timeout','transport_or_response_error'
+]);
+const retryFields=['maxAttempts','baseDelayMs','maxDelayMs','jitterRatio','categories'];
+const own=(o,k)=>Object.hasOwn(o,k);
+export function validateRetry(input,targetCount){
+  if(input===undefined)return null;
+  input=snapshotRequest(input,'invalid_retry');
+  if(!object(input)||Object.keys(input).some(k=>!retryFields.includes(k)))throw fail('invalid_retry');
+  if(!int(targetCount,1,6))throw fail('invalid_retry');
+  const maxAttempts=own(input,'maxAttempts')?input.maxAttempts:2;
+  const baseDelayMs=own(input,'baseDelayMs')?input.baseDelayMs:100;
+  const maxDelayMs=own(input,'maxDelayMs')?input.maxDelayMs:2000;
+  const jitterRatio=own(input,'jitterRatio')?input.jitterRatio:0.2;
+  if(!int(maxAttempts,2,3)||!int(baseDelayMs,0,10000)||!int(maxDelayMs,0,60000)||maxDelayMs<baseDelayMs)throw fail('invalid_retry');
+  if(typeof jitterRatio!=='number'||!Number.isFinite(jitterRatio)||jitterRatio<0||jitterRatio>1)throw fail('invalid_retry');
+  let categories;
+  if(own(input,'categories')){
+    if(!Array.isArray(input.categories)||!hasDenseEntries(input.categories)||input.categories.length<1||input.categories.length>RETRYABLE_CATEGORIES.length)throw fail('invalid_retry');
+    categories=input.categories.slice();
+  }else categories=['provider_server_error','rate_limit_or_quota'];
+  if(categories.some(c=>typeof c!=='string'||!RETRYABLE_CATEGORIES.includes(c))||new Set(categories).size!==categories.length)throw fail('invalid_retry');
+  if(targetCount*maxAttempts>6)throw fail('retry_budget_exceeded');
+  return Object.freeze({maxAttempts,baseDelayMs,maxDelayMs,jitterRatio,categories:Object.freeze(categories)});
+}
+export function plannedAttempts(targetCount,retry){return targetCount*(retry?.maxAttempts??1);}
+export function retryDelayMs(policy,completedAttempt,{random=Math.random}={}){
+  if(!policy||!int(completedAttempt,1,10))throw fail('invalid_retry');
+  const base=policy.baseDelayMs*2**(completedAttempt-1);
+  const cap=Math.min(policy.maxDelayMs,base);
+  if(cap<=0)return 0;
+  let sample=0;
+  try{const value=random();if(typeof value==='number'&&Number.isFinite(value))sample=Math.max(0,Math.min(1,value));}catch{
+    // Injected randomness is untrusted; a neutral sample keeps delay deterministic and bounded.
+    sample=0.5;
+  }
+  const spread=cap*policy.jitterRatio;
+  const value=Math.round(cap+(sample*2-1)*spread);
+  return Math.max(0,Math.min(policy.maxDelayMs,value));
+}
+export function retryableResult(result,policy){
+  if(!policy||!result||result.status!=='error'||result.error==='cancelled')return false;
+  return typeof result.errorCategory==='string'&&policy.categories.includes(result.errorCategory);
+}
+export function sleep(ms,{signal}={}){
+  if(!int(ms,0,60000))return Promise.reject(fail('invalid_retry_delay'));
+  if(signal?.aborted)return Promise.reject(signal.reason??Object.assign(new Error('cancelled'),{code:'cancelled'}));
+  if(ms===0)return Promise.resolve();
+  return new Promise((resolve,reject)=>{
+    const timer=setTimeout(()=>{cleanup();resolve();},ms);
+    const abort=()=>{cleanup();reject(signal.reason??Object.assign(new Error('cancelled'),{code:'cancelled'}));};
+    const cleanup=()=>{clearTimeout(timer);signal?.removeEventListener('abort',abort);};
+    signal?.addEventListener('abort',abort,{once:true});
+  });
+}
+export async function executeWithRetry({attempt,policy,deadlineAt=Infinity,now=Date.now,random=Math.random,sleepFn=sleep,signal}={}){
+  if(typeof attempt!=='function'||!policy)throw fail('invalid_retry');
+  let last=null,attempts=0,totalDelayMs=0;
+  for(let n=1;n<=policy.maxAttempts;n++){
+    if(signal?.aborted)return {result:last,attempts,totalDelayMs,reason:'cancelled'};
+    const remaining=deadlineAt-now();
+    if(n>1&&remaining<=0)break;
+    attempts=n;
+    const result=await attempt(n,{attempt:n,remainingMs:remaining});
+    last=result;
+    if(signal?.aborted)break;
+    if(!result||result.status==='ok')break;
+    if(!retryableResult(result,policy))break;
+    if(n>=policy.maxAttempts)break;
+    let delay=retryDelayMs(policy,n,{random});
+    const hint=result.retryAfterSeconds;
+    if(hint!==null&&hint!==undefined){
+      if(!Number.isSafeInteger(hint)||hint<0)break;
+      const hinted=hint*1000;
+      if(hinted>policy.maxDelayMs)break;
+      if(hinted>delay)delay=hinted;
+    }
+    const left=deadlineAt-now();
+    if(Number.isFinite(deadlineAt)&&(!Number.isFinite(left)||left<=delay))break;
+    totalDelayMs+=delay;
+    try{await sleepFn(delay,{signal});}catch{break;}
+    if(signal?.aborted)break;
+  }
+  return {result:last,attempts,totalDelayMs};
+}
+// Run-scoped circuit helper: opens after repeated failures and permits one half-open probe after cooldown.
+export function halfOpenGate({failureThreshold=3,cooldownMs=30000,now=Date.now}={}={}){
+  if(!int(failureThreshold,1,100)||!int(cooldownMs,0,86400000))throw fail('invalid_half_open_config');
+  const states=new Map();
+  const snapshot=()=>[...states].map(([provider,s])=>({provider,failures:s.failures,openUntil:s.openUntil,probeInFlight:s.probeInFlight}));
+  return {
+    allow(provider){
+      if(typeof provider!=='string'||!provider)throw fail('invalid_half_open_provider');
+      const s=states.get(provider);
+      if(!s)return {allowed:true,state:'closed'};
+      if(s.openUntil===null)return {allowed:true,state:'closed'};
+      if(now()<s.openUntil)return {allowed:false,state:'open',retryAfterMs:s.openUntil-now()};
+      if(s.probeInFlight)return {allowed:false,state:'half_open',retryAfterMs:0};
+      s.probeInFlight=true;
+      return {allowed:true,state:'half_open'};
+    },
+    record(provider,{success}={}){
+      if(typeof success!=='boolean')throw fail('invalid_half_open_result');
+      if(success){states.delete(provider);return {state:'closed'};}
+      let s=states.get(provider);
+      if(!s){s={failures:0,openUntil:null,probeInFlight:false};states.set(provider,s);}
+      s.failures++;
+      if(s.probeInFlight||s.openUntil!==null){
+        s.probeInFlight=false;
+        s.openUntil=now()+cooldownMs;
+        return {state:'open'};
+      }
+      if(s.failures>=failureThreshold){s.openUntil=now()+cooldownMs;return {state:'open'};}
+      return {state:'closed'};
+    },
+    snapshot
+  };
+}
+
