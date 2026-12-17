@@ -1,0 +1,116 @@
+{
+  "preflight": {
+    "status": "offline_preflight_pass",
+    "version": "1.0-rc87",
+    "recordedAt": "2026-12-17T09:24:29.425Z",
+    "environment": {
+      "platform": "linux",
+      "arch": "x64",
+      "node": "24.24.0"
+    },
+    "integrity": {
+      "status": "integrity_ok",
+      "files": 200,
+      "manifestSha256": "29101b1aee357c5d1e88d456e7a6aac51a20bedea7c921d3eeba2ebdc98e49e4",
+      "disclaimer": "Unsigned checksum manifest; no authenticity guarantee. Verify against a separately trusted release digest. Run in a stable trusted directory."
+    },
+    "regression": {
+      "tests": 1240,
+      "pass": 1240,
+      "fail": 0,
+      "cancelled": 0,
+      "skipped": 0,
+      "todo": 0
+    },
+    "localPlan": "planned_not_run",
+    "liveProviders": "not_run",
+    "agentHosts": "not_run",
+    "marketplace": "not_verified",
+    "disclaimer": "Packaged fixtures and loopback only; not live inference, an independent audit, publisher authentication or commercial approval. Report is unsigned."
+  },
+  "codex-smoke": {
+    "status": "installed_cli_smoke_pass",
+    "version": "1.0-rc87",
+    "host": "codex",
+    "manifestSha256": "29101b1aee357c5d1e88d456e7a6aac51a20bedea7c921d3eeba2ebdc98e49e4",
+    "environment": {
+      "platform": "linux",
+      "arch": "x64",
+      "node": "24.24.0"
+    },
+    "checks": {
+      "layout": "pass",
+      "quickstart": "pass",
+      "racePlan": "pass",
+      "acceptancePlan": "pass"
+    },
+    "hostExecution": "not_run",
+    "liveProviders": "not_run",
+    "network": "not_used_by_planned_commands",
+    "disclaimer": "Trusted extracted code only; installed CLI plans, not actual agent discovery, invocation, live inference or publisher authentication."
+  },
+  "claude-code-smoke": {
+    "status": "installed_cli_smoke_pass",
+    "version": "1.0-rc87",
+    "host": "claude-code",
+    "manifestSha256": "29101b1aee357c5d1e88d456e7a6aac51a20bedea7c921d3eeba2ebdc98e49e4",
+    "environment": {
+      "platform": "linux",
+      "arch": "x64",
+      "node": "24.24.0"
+    },
+    "checks": {
+      "layout": "pass",
+      "quickstart": "pass",
+      "racePlan": "pass",
+      "acceptancePlan": "pass"
+    },
+    "hostExecution": "not_run",
+    "liveProviders": "not_run",
+    "network": "not_used_by_planned_commands",
+    "disclaimer": "Trusted extracted code only; installed CLI plans, not actual agent discovery, invocation, live inference or publisher authentication."
+  },
+  "cursor-smoke": {
+    "status": "installed_cli_smoke_pass",
+    "version": "1.0-rc87",
+    "host": "cursor",
+    "manifestSha256": "29101b1aee357c5d1e88d456e7a6aac51a20bedea7c921d3eeba2ebdc98e49e4",
+    "environment": {
+      "platform": "linux",
+      "arch": "x64",
+      "node": "24.24.0"
+    },
+    "checks": {
+      "layout": "pass",
+      "quickstart": "pass",
+      "racePlan": "pass",
+      "acceptancePlan": "pass"
+    },
+    "hostExecution": "not_run",
+    "liveProviders": "not_run",
+    "network": "not_used_by_planned_commands",
+    "disclaimer": "Trusted extracted code only; installed CLI plans, not actual agent discovery, invocation, live inference or publisher authentication."
+  },
+  "codex-discovery": {
+    "status": "actual_codex_discovery_pass",
+    "hostVersion": "codex-cli 0.172.0-alpha.2",
+    "skill": "sumai-agent",
+    "discoveryCount": 1,
+    "invocation": "not_run",
+    "modelCalls": "not_run",
+    "mode": "local app-server skills/list in disposable credential-free home; no turn started",
+    "scope": "repo"
+  },
+  "syntheticBeta": {
+    "status": "pass",
+    "tests": 12,
+    "pass": 12,
+    "fail": 0,
+    "skipped": 0,
+    "liveProviders": "not_run",
+    "realUsers": "deferred",
+    "realPayments": "not_run",
+    "billableProviderCalls": 0,
+    "packageCommit": "1fa4eac5a22c5fcd7becd6e9959bff4b7264fc67"
+  }
+}

@@ -1,0 +1,20 @@
+✔ 01 newcomer: real loopback HTTP adapter, one planned and one fixed smoke request (45.199494ms)
+✔ 02 free learner: 20 advanced + 80 standard tasks, then both gates refuse before dispatch (507.414357ms)
+✔ 03 busy user: concurrent tasks at final free slot and idempotent replay (448.796169ms)
+✔ 04 month-end user: simultaneous independent accounts, rollover and clock rollback (16.060698ms)
+✔ 05 power user: Pro remains entitled above both free limits; Free cannot unlock Pro-only feature (454.506141ms)
+✔ 06 subscriber: mock checkout → signed entitlement → renewal → refund → access revoked (12.228404ms)
+✔ 07 Founder users: authoritative backend fixture sells last slot only once, license mismatch rejected (6.353252ms)
+✔ 08 outage user: failed task releases quota, explicit retry uses one task, replay never dispatches (12.519604ms)
+✔ 09 privacy-conscious team: denied cloud transfer, allowed local fallback and redacted support (15.085968ms)
+✔ 10 comparison analyst: real fixture race then independently approved combined review without race replay (14.172428ms)
+✔ 11 safety-conscious evaluator: unauthorized code execution denied, corrupted quota state fails closed (3.83481ms)
+✔ 12 BYOK budget user: missing pricing, zero-spend refusal, synthetic cached/reasoning accounting and unknown cost (14.164844ms)
+ℹ tests 12
+ℹ suites 0
+ℹ pass 12
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1738.112436
