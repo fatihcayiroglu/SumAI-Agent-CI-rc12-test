@@ -41,6 +41,8 @@ All 63 scripts were read. Areas: (1) network/transport/parsing/credentials/resil
 | 19 | P1 | tests/rc84-commercial-gate.test.mjs | Test-integrity: tamper fixture was a no-op for ~6% of keys (229/4000), so the suite failed randomly. Now flips a bit of R; 0/2000 verify | existing test |
 | 20 | P1 | tests/release.test.mjs | Symlink test could pass against a link-following checker (content mismatch alone rejected it) and fails on unprivileged Windows (EPERM). Now byte-identical link targets; Windows EPERM falls back to a real NTFS junction exercised separately; mechanism reported | existing test (rewritten, still 1 test) |
 
+| 21 | P1 | main-module.mjs (new) + 29 CLI scripts | Entry check compared `import.meta.url` with the URL of `process.argv[1]`; Node loads the main module by real path, so any CLI started through a symlinked directory skipped `main()` and exited 0 with no output. Found by the macOS CI runners (9 host tests failed on all 3; `/var` → `/private/var`); reproduced on Linux with a symlinked `TMPDIR` | rc85-main-module (2 tests) |
+
 Not changed on purpose: an existing assertion requires `commit` after lease expiry to fail with `reservation_missing`; that design was kept.
 
 ## RC85 verification (Linux x64, Node.js v22.23.5, 2026-12-17)
@@ -54,14 +56,25 @@ Not changed on purpose: an existing assertion requires `commit` after lease expi
 | `node scripts/preflight.mjs` | 0 | `offline_preflight_pass` 1.0-rc85 (saved: `verification/rc85-linux-node22-preflight.json`) |
 | `node --expose-gc scripts/memory-gate.mjs` | 0 | `retention_gate_pass`, 1000 rounds, 6000 calls, peak RSS 137788 KiB (synthetic loopback; not a production leak proof) |
 
+## Nine-environment CI (GitHub Actions, workflow `.github/workflows/sumai-rc85-matrix.yml`)
+
+Derived from `package/references/ci-final-template.yml` (same pins, same evidence-run/evidence-collect), plus a push trigger; the private-repo gate is dropped because this repository is public. Action pins verified with `git ls-remote` against their tags (checkout v6.0.3, setup-node v7.0.0, upload-artifact v7.0.0, download-artifact v8.0.1).
+
+| Run | Commit | Result |
+|---|---|---|
+| 50002917782 | e374f0f (1157 tests) | Linux 3/3 and Windows 3/3 full pass (Windows symlink test: file-symlink + junction); macOS 3/3 failed 9 tests each → fix #21 |
+| 50003596785 | 9215e65 (1159 tests) | **9/9 environments 1159/1159**, evidence pairs produced; acceptance job `offline_matrix_consistency_pass`, manifest `a1395a06…00c9d` (saved: `verification/rc85-ci-matrix-summary.json`). macOS runners were arm64, Linux/Windows x64 |
+
+Local after fix #21: `test-all` 1159/1159 with normal and with symlinked `TMPDIR`; integrity_ok 181 files; preflight pass.
+
 ## Open backlog
 
-- P1: Windows run (Node 22/24/26) of the full suite, especially the junction fallback in `release.test.mjs`. Not runnable here.
-- P1: nine-environment CI matrix. Templates reviewed: action pins are full SHAs (tag correspondence not yet verified online); matrix template assumes the package at repo root and archives no evidence. No workflow is active.
+- Owner: the handoff calls this repository private, but GitHub reports it public. The final acceptance template is gated to private repositories.
+- P2: `ci-matrix-template.yml` still assumes the package at repo root (example only; the active workflow above replaces it).
 - P2: `resilience.mjs` `halfOpenGate` lets a late pre-open result clear the probe/close the circuit (helper only used in tests; needs an API change).
 - P2: install copy into final slot is not crash-atomic (manual recovery needed); undocumented.
 - P2: `history.saveNew` publishes without directory fsync; hard-link publication fails on filesystems without hard links.
 - External gates (owner approval required): live providers, real host discovery (Claude Code/Codex/Cursor), Agensi, live payments, Türkiye payment/tax, license/legal, marketplace publication, v1.0.0.
 
 ## Next action
-CI workflow for the nine-environment matrix and remaining P2 items.
+Remaining P2 items (resilience half-open gate, install crash-atomicity, history directory fsync).
