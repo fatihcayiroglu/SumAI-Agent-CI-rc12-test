@@ -54,14 +54,20 @@ test('candidate code cannot write files, start processes, read outside its direc
 export const write=()=>{writeFileSync(${JSON.stringify(tmpdir()+'/sumai-escape.txt')},'x');return 'written';};
 export const run=()=>{spawnSync(process.execPath,['-v']);return 'ran';};
 export const read=()=>{readFileSync(${JSON.stringify(fileURLToPath(import.meta.url))});return 'read';};
-export const env=()=>Object.keys(process.env).filter(k=>k!=='SystemRoot').length;`;
+export const env=()=>[process.env.SUMAI_ISOLATION_SENTINEL,process.env.PATH,process.env.Path,process.env.HOME].every(v=>v===undefined)?0:1;`;
+  // The OS may add its own variables at process start (macOS adds __CF_USER_TEXT_ENCODING), so the check is
+  // that nothing from the parent environment, including a planted sentinel, reaches the candidate.
+  process.env.SUMAI_ISOLATION_SENTINEL='parent-only';
   const r=await runIsolatedTests({source,cases:[{name:'write',export:'write',args:[],expected:'written'},{name:'run',export:'run',args:[],expected:'ran'},{name:'read',export:'read',args:[],expected:'read'},{name:'env',export:'env',args:[],expected:0}],authorization:authorization(needsNetworkAck)});
   assert.deepEqual(r.cases.map(c=>c.status+(c.error?':'+c.error:'')),['error:permission_denied','error:permission_denied','error:permission_denied','passed']);
   assert.ok((await readdir(tmpdir())).every(n=>n!=='sumai-escape.txt'));
+  delete process.env.SUMAI_ISOLATION_SENTINEL;
+  assert.equal(r.tempCleanup.status,'removed');
 });
 test('time limits kill runaway code and network isolation is reported as it really is',async()=>{
   const t=await runIsolatedTests({source:'export const spin=()=>{for(;;){}}',cases:[{name:'spin',export:'spin',args:[],expected:1}],authorization:authorization(needsNetworkAck),timeoutMs:300});
   assert.equal(t.status,'timeout');
+  assert.equal(t.tempCleanup.status,'removed');
   const server=createServer(s=>s.end());await new Promise(r=>server.listen(0,'127.0.0.1',r));
   try{
     const port=server.address().port;

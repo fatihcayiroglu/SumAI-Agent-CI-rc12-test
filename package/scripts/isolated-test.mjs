@@ -11,7 +11,8 @@
 // What the isolation provides, and only this:
 // - file writes, child processes, worker threads, native addons and WASI are refused by the
 //   Node.js permission model; file reads are limited to the run's own temporary directory;
-// - the environment is empty (Windows keeps only SystemRoot, which Node.js needs to start);
+// - the child receives no parent environment variables (Windows keeps only SystemRoot, which Node.js needs to start;
+//   the operating system may add its own, such as macOS's __CF_USER_TEXT_ENCODING);
 // - a wall-clock limit, a heap limit and an output limit, after which the child is killed.
 // Network access is denied only on runtimes whose permission model controls it (--allow-net);
 // elsewhere it is NOT restricted, and the caller must accept that explicitly or the run is
@@ -77,7 +78,8 @@ export async function runIsolatedTests(raw,{flags=process.allowedNodeEnvironment
   if(isolation.network!=='denied'&&!x.acceptUnrestrictedNetwork)throw fail('isolation_insufficient_network_unrestricted');
   const dir=await realpath(await mkdtemp(join(tmpdir(),'sumai-isolated-')));
   const nonce='SUMAI-RESULT-'+randomBytes(16).toString('hex')+':';
-  try{
+  let cleanupFailure=null;
+  const result=await (async()=>{try{
     await writeFile(join(dir,'candidate.mjs'),x.source,{mode:0o600});
     await writeFile(join(dir,'cases.json'),JSON.stringify(x.cases),{mode:0o600});
     await writeFile(join(dir,'harness.mjs'),HARNESS,{mode:0o600});
@@ -88,9 +90,12 @@ export async function runIsolatedTests(raw,{flags=process.allowedNodeEnvironment
       let out='',size=0,overflow=false;
       const take=chunk=>{size+=chunk.length;if(size>1000000){overflow=true;child.kill('SIGKILL');return;}out+=chunk;};
       child.stdout.setEncoding('utf8');child.stdout.on('data',take);child.stderr.on('data',c=>{size+=c.length;if(size>1000000){overflow=true;child.kill('SIGKILL');}});
-      const timer=setTimeout(()=>{child.kill('SIGKILL');resolve({timedOut:true});},x.timeoutMs);
-      child.on('error',()=>{clearTimeout(timer);resolve({spawnError:true});});
-      child.on('close',(code,signal)=>{clearTimeout(timer);resolve({code,signal,out,overflow});});
+      // On timeout, kill and wait for the child to exit so its handles are released before cleanup
+      // (Windows refuses to remove a directory still in use). A bounded grace period avoids hanging.
+      let timedOut=false,grace=null;
+      const timer=setTimeout(()=>{timedOut=true;child.kill('SIGKILL');grace=setTimeout(()=>resolve({timedOut:true}),5000);grace.unref?.();},x.timeoutMs);
+      child.on('error',()=>{clearTimeout(timer);clearTimeout(grace);resolve(timedOut?{timedOut:true}:{spawnError:true});});
+      child.on('close',(code,signal)=>{clearTimeout(timer);clearTimeout(grace);resolve(timedOut?{timedOut:true}:{code,signal,out,overflow});});
     });
     const base={isolation:{...isolation,timeLimitMs:x.timeoutMs,memoryLimitMb:x.memoryMb},command:'fixed_node_harness_no_shell',disclaimer:'Operator test cases against candidate code in a Node.js permission-model child; protects the host from file writes, child processes and workers, not an OS sandbox. Network is restricted only where reported. A deliberately hostile candidate can tamper with its own verdict.'};
     if(outcome.timedOut)return {status:'timeout',...base};
@@ -102,5 +107,9 @@ export async function runIsolatedTests(raw,{flags=process.allowedNodeEnvironment
     if(!valid)return {status:'error',error:outcome.code===0?'harness_output_invalid':'child_failed',...base};
     const passed=results.filter(r=>r.status==='passed').length;
     return {status:passed===results.length?'passed':'failed',passed,total:results.length,cases:results,...base};
-  }finally{await rm(dir,{recursive:true,force:true});}
+  }finally{
+    // Retry transient Windows locks; a directory that still cannot be removed is reported, never ignored silently.
+    try{await rm(dir,{recursive:true,force:true,maxRetries:10,retryDelay:100});}catch(e){cleanupFailure=e.code??'cleanup_failed';}
+  }})();
+  return {...result,tempCleanup:cleanupFailure?{status:'failed',error:cleanupFailure}:{status:'removed'}};
 }
