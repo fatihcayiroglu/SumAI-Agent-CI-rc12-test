@@ -43,7 +43,13 @@ export async function executeGatedTask({taskId,advanced=false,envelope,licenseOp
   // still have incurred external charges; that is reported separately, never hidden here.
   let ok=true;
   if(success){try{ok=success(result)===true;}catch(error){try{await account.release(taskId);}catch{}throw error;}}
-  if(!ok){const release=await account.release(taskId);return {status:'released',taskId,plan:entitlement.plan.id,executed:true,result,reservation,spend,release};}
+  if(!ok){
+    // The task already ran: a release failure (including usage_durability_failed) must still say so.
+    let release;
+    try{release=await account.release(taskId);}
+    catch(error){if(error&&typeof error==='object'){error.executed=true;error.taskId=taskId;error.result=result;}throw error;}
+    return {status:'released',taskId,plan:entitlement.plan.id,executed:true,result,reservation,spend,release};
+  }
   // The task already executed: a commit failure must not discard its result or hide that it ran.
   let commit;
   try{commit=await account.commit(taskId);}
