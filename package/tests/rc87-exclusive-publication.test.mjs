@@ -92,12 +92,12 @@ test('a directory created in the publication window is never replaced',()=>dir(a
   else{assert.equal(writer,'EEXIST');assert.equal(r.ok.atomic,true);assert.deepEqual(await readdir(to),['ours']);}
   assert.equal(posix?writer:'created',writer);
 }));
-test('POSIX: a deleted claim replaced by foreign content is refused and the content kept',{skip:!posix},()=>dir(async root=>{
+test('a slot filled by foreign content during publication is refused and the content kept (POSIX: the claim is deleted first)',()=>dir(async root=>{
   const from=join(root,'staged'),to=join(root,'slot');await mkdir(from);await writeFile(join(from,'ours'),'ours');
-  await assert.rejects(publishDirectory(from,to,{ops:{rename:async(a,b)=>{await rmdir(b);await mkdir(b);await writeFile(join(b,'theirs'),'t');return rename(a,b);}}}));
+  await assert.rejects(publishDirectory(from,to,{ops:{rename:async(a,b)=>{if(posix)await rmdir(b);await mkdir(b);await writeFile(join(b,'theirs'),'t');return rename(a,b);}}}));
   assert.deepEqual(await readdir(to),['theirs']);assert.deepEqual(await readdir(from),['ours']);
 }));
-test('POSIX: the claim is released when publication fails',{skip:!posix},()=>dir(async root=>{
+test('a failed publication leaves the slot vacant (POSIX: the claim is released)',()=>dir(async root=>{
   const from=join(root,'staged'),to=join(root,'slot');await mkdir(from);
   await assert.rejects(publishDirectory(from,to,{ops:{rename:async()=>{throw code('EIO');}}}),{code:'EIO'});
   assert.equal(await absent(to),true);
