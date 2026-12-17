@@ -35,6 +35,15 @@ test('the primary listing fits the documented Agensi pricing rules',()=>{
   const at=p=>Math.round(12*PLANS.pro_monthly.priceUsd*(1-p/100)*100)/100;
   assert.match(profile.primaryListing.yearly.note,new RegExp(`\\$${at(33).toFixed(2)} \\(33%\\)`));
   assert.match(profile.primaryListing.yearly.note,new RegExp(`\\$${at(34).toFixed(2)} \\(34%\\)`));
+
+  // The owner's submission setting: exact discount if accepted, else 34%; never above the plan price.
+  const set=profile.primaryListing.yearly.submissionSetting;
+  assert.equal(set.ifFractionsAccepted.discountPercent,Math.round(discount*100)/100);
+  assert.equal(set.ifFractionsAccepted.priceUsd,PLANS.pro_annual.priceUsd);
+  assert.equal(set.ifOnlyWholePercentages.discountPercent,34);
+  assert.ok(Number.isInteger(set.ifOnlyWholePercentages.discountPercent));
+  assert.equal(set.ifOnlyWholePercentages.priceUsd,at(34));
+  assert.ok(set.ifOnlyWholePercentages.priceUsd<=PLANS.pro_annual.priceUsd);
 });
 
 test('unsupported commercial features are listed and no enforcement is claimed',()=>{

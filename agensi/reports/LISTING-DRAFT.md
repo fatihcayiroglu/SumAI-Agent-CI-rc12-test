@@ -41,9 +41,9 @@ and the buyer's own local models and/or API keys. No Agensi tools are required.
 
 - Monthly: $9.99 per month (SumAI Pro Monthly).
 - Yearly billing: SumAI Pro Annual is $79.99, a 33.27% discount on 12 monthly payments. Agensi sets
-  yearly billing as a percentage discount and does not say whether fractions are accepted. If only
-  whole percentages are accepted, the nearest yearly prices are $80.32 (33%) and $79.12 (34%); the
-  owner picks one at submission. The product plan itself stays $79.99.
+  yearly billing as a percentage discount and does not say whether fractions are accepted.
+  Owner choice (2026-12-17): enter 33.27% if the form accepts it ($79.99 per year); if it accepts
+  only whole percentages, enter 34% ($79.12 per year). The product plan itself stays $79.99.
 - Payment: card only (Agensi's rule for subscriptions).
 - Every subscriber gets the whole skill. The skill does not check plans, quotas or licences; access
   is through the Agensi purchase.

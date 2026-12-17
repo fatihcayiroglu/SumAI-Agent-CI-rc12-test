@@ -31,7 +31,7 @@ tax advice.
 | Plan | Fit on Agensi | Conflict to decide |
 |---|---|---|
 | Pro Monthly $9.99 | Subscription, $9.99/month (above the $5 minimum) | None found |
-| Pro Annual $79.99 | Yearly option of the same subscription | $79.99 equals 33.27% off 12 x $9.99 = $119.88. If Agensi only accepts whole percentages, 33% gives $80.32 and 34% gives $79.12, so $79.99 may not be reachable exactly. Decide whether to accept the nearest price or ask Agensi. |
+| Pro Annual $79.99 | Yearly option of the same subscription | $79.99 equals 33.27% off 12 x $9.99 = $119.88. If Agensi only accepts whole percentages, 33% gives $80.32 and 34% gives $79.12, so $79.99 may not be reachable exactly. Owner choice (2026-12-17): 33.27% if accepted, otherwise 34% ($79.12). |
 | Founder Lifetime $129.99 | One-time price exists, but one listing appears to have one pricing model, and no sales cap is documented | Needs either a second listing of the same skill with one-time pricing (Agensi's rules on duplicate listings are not documented) or dropping Founder on Agensi. The 500-buyer cap cannot be enforced by Agensi as documented. |
 | Free (100 / 20 per month) | A free listing is possible | Agensi has no quota mechanism; a free listing would give unlimited use. Also a free listing and a paid listing of the same skill would compete. Converting a free listing to paid later is allowed (past users must buy to keep using it). |
 

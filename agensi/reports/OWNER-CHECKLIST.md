@@ -12,8 +12,8 @@ work. Order is a suggestion.
 
 1. Decided 2026-12-17: the subscription listing is the primary launch option; Free and Founder
    Lifetime stay in the product and are not offered on Agensi for now.
-2. At submission: the yearly option. $79.99 needs a 33.27% discount; if Agensi accepts only whole
-   percentages, choose $80.32 (33%) or $79.12 (34%). The product plan stays $79.99.
+2. Decided (2026-12-17): yearly option. Enter a 33.27% discount if the form accepts it ($79.99);
+   if it accepts only whole percentages, enter 34% ($79.12). The product plan stays $79.99.
 3. Decide whether to keep the repository public (GitHub reports it public; the handoff calls it
    private).
 

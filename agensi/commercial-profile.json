@@ -8,20 +8,44 @@
   },
   "ownerDecision": "2026-12-17: the subscription listing is the primary launch option. Free, Pro and Founder stay defined in the product. Nothing is published, submitted or priced on Agensi without the owner's approval.",
   "agensiPricingRules": {
-    "models": ["free", "one_time", "subscription"],
+    "models": [
+      "free",
+      "one_time",
+      "subscription"
+    ],
     "subscriptionMinimumMonthlyUsd": 5,
     "oneTimeMinimumUsd": 1,
-    "yearlyDiscountPercent": { "min": 0, "max": 50, "default": 17, "fractionsDocumented": false },
+    "yearlyDiscountPercent": {
+      "min": 0,
+      "max": 50,
+      "default": 17,
+      "fractionsDocumented": false
+    },
     "subscriptionPayment": "card_only",
     "switchingModelWithActiveSubscribers": "not_allowed"
   },
   "primaryListing": {
     "model": "subscription",
-    "monthly": { "plan": "pro_monthly", "priceUsd": 9.99 },
+    "monthly": {
+      "plan": "pro_monthly",
+      "priceUsd": 9.99
+    },
     "yearly": {
       "plan": "pro_annual",
       "priceUsd": 79.99,
-      "note": "Agensi sets the yearly price as a discount on 12 monthly payments. $79.99 is a 33.27% discount on $119.88. Agensi does not document whether a fractional percentage is accepted; if only whole percentages are accepted, the nearest yearly prices are $80.32 (33%) and $79.12 (34%). The owner sets the yearly option at submission; the product plan stays $79.99."
+      "note": "Agensi sets the yearly price as a discount on 12 monthly payments. $79.99 is a 33.27% discount on $119.88. Agensi does not document whether a fractional percentage is accepted; if only whole percentages are accepted, the nearest yearly prices are $80.32 (33%) and $79.12 (34%). The product plan stays $79.99.",
+      "submissionSetting": {
+        "ownerChoice": "2026-12-17",
+        "ifFractionsAccepted": {
+          "discountPercent": 33.27,
+          "priceUsd": 79.99
+        },
+        "ifOnlyWholePercentages": {
+          "discountPercent": 34,
+          "priceUsd": 79.12
+        },
+        "note": "Set on the Agensi listing form at submission. The fallback is $0.87 below the product plan; plans.mjs is not changed."
+      }
     },
     "deliveredFeatures": "all features shipped in the Agensi ZIP; no feature is gated by plan inside the skill"
   },
@@ -40,12 +64,30 @@
     }
   ],
   "unsupportedOnAgensi": [
-    { "feature": "entitlement_check", "detail": "No documented API or MCP call lets a skill verify a buyer's purchase or plan." },
-    { "feature": "usage_quota_enforcement", "detail": "No documented quota or metering; SumAI's usage ledger is not shipped in the Agensi ZIP." },
-    { "feature": "sales_cap", "detail": "No documented limit on the number of buyers." },
-    { "feature": "license_keys", "detail": "No documented licence keys; SumAI's signed licences are not shipped in the Agensi ZIP." },
-    { "feature": "multiple_pricing_models_per_listing", "detail": "Not documented; treated as unavailable." },
-    { "feature": "usage_based_pricing", "detail": "Not documented." }
+    {
+      "feature": "entitlement_check",
+      "detail": "No documented API or MCP call lets a skill verify a buyer's purchase or plan."
+    },
+    {
+      "feature": "usage_quota_enforcement",
+      "detail": "No documented quota or metering; SumAI's usage ledger is not shipped in the Agensi ZIP."
+    },
+    {
+      "feature": "sales_cap",
+      "detail": "No documented limit on the number of buyers."
+    },
+    {
+      "feature": "license_keys",
+      "detail": "No documented licence keys; SumAI's signed licences are not shipped in the Agensi ZIP."
+    },
+    {
+      "feature": "multiple_pricing_models_per_listing",
+      "detail": "Not documented; treated as unavailable."
+    },
+    {
+      "feature": "usage_based_pricing",
+      "detail": "Not documented."
+    }
   ],
   "enforcement": "agensi_purchase_flow_only"
 }
