@@ -1,0 +1,87 @@
+{
+  "schemaVersion": 1,
+  "purpose": "Decision record for a native Agensi execution mode (model calls paid from the buyer's Agensi balance). Documentation and test input only; no shipped script reads it.",
+  "checked": "2026-12-18",
+  "decision": {
+    "nativeAgensiMode": "not_implemented",
+    "reason": "Agensi documents no general-purpose language-model tool. Its own comparison page says it does not route chat models and that the buyer's agent keeps using its own model.",
+    "engineBoundary": "package/scripts/providers.mjs keeps provider 'agensi' as a non-executable boundary (integration 'unverified_boundary', no endpoint, no key, excluded from racing and privacy allowlists). It fails closed and is unchanged.",
+    "apiKeyFreeThroughAgensi": false,
+    "keyFreeOptionsThatExistToday": ["local models (Ollama, LM Studio, llama.cpp, vLLM) already supported by the engine"],
+    "agensiToolsForTheListing": []
+  },
+  "classes": ["supported_and_verified", "documented_not_runtime_verified", "unsupported", "unknown"],
+  "capabilities": [
+    {
+      "id": "general_text_generation",
+      "question": "General-purpose text generation and LLM inference",
+      "class": "unsupported",
+      "evidence": "Agensi's OpenRouter comparison: Agensi does not route chat models; the agent keeps using its own model and Agensi adds tools. The tool catalogue categories cover video, image, voice, music and data.",
+      "sources": ["https://www.agensi.io/tools/vs/openrouter", "https://www.agensi.io/tools/all", "https://www.agensi.io/tools"]
+    },
+    {
+      "id": "vendor_text_models",
+      "question": "OpenAI, Anthropic, Gemini, DeepSeek and other text model calls",
+      "class": "unsupported",
+      "evidence": "No chat or completion tool for any of these vendors is listed. The OpenAI provider page lists image tools and ChatGPT answer-retrieval tools for AI-search monitoring (for example cloro.ai-search.chatgpt.scrape, cloro.ai-search.chatgpt.shopping), which run a prompt through the public ChatGPT interface and return the answer with sources; they expose no system prompt, sampling or token controls and are not inference APIs. The catalogue counts two Anthropic-provider tools without showing their ids or purpose (see 'anthropic_provider_tools').",
+      "sources": ["https://www.agensi.io/tools/openai", "https://www.agensi.io/tools/catalog"]
+    },
+    {
+      "id": "anthropic_provider_tools",
+      "question": "What the two tools counted under the Anthropic provider do",
+      "class": "unknown",
+      "evidence": "The catalogue shows the count only. Reading them requires the signed-in catalogue or MCP discovery, which was not performed.",
+      "sources": ["https://www.agensi.io/tools/catalog"]
+    },
+    {
+      "id": "per_request_model_selection",
+      "question": "Selecting specific models for individual requests",
+      "class": "documented_not_runtime_verified",
+      "evidence": "Documented for media tools (for example naming Veo 3.1); options such as quality change the price. Not available for text models because there are no text-model tools.",
+      "sources": ["https://www.agensi.io/docs/tools-faq", "https://www.agensi.io/docs/skills-that-use-tools"]
+    },
+    {
+      "id": "parallel_and_judge_calls",
+      "question": "Multiple model calls, parallel execution and independent judge calls",
+      "class": "unsupported",
+      "evidence": "Batches of up to 100 uses of one tool can be priced and approved together, but no tool performs model inference, so a race or an independent judge cannot run on Agensi tools.",
+      "sources": ["https://www.agensi.io/docs/skills-that-use-tools"]
+    },
+    {
+      "id": "programmatic_results_usage_cost",
+      "question": "Programmatic access to responses, usage and execution costs",
+      "class": "documented_not_runtime_verified",
+      "evidence": "The MCP server lists quote_tool, run_tool, check_job, quote_status and read_result; buyers see usage in Dashboard > Tools and the agent can report the exact amount. Only for media and data tools; token usage of a language model is not offered. Creators see only public averages after 5 uses.",
+      "sources": ["https://www.agensi.io/mcp", "https://www.agensi.io/docs/tools-faq", "https://www.agensi.io/docs/tools-in-skills"]
+    },
+    {
+      "id": "buyer_funded_execution",
+      "question": "Buyer-funded execution through Agensi credits",
+      "class": "documented_not_runtime_verified",
+      "evidence": "Buyers pay each tool use from their own Agensi balance; tool charges go to Agensi and are not creator earnings; the creator's own tests are charged to the creator. Applies to tools only, so it cannot fund SumAI's model calls.",
+      "sources": ["https://www.agensi.io/docs/tools-in-skills", "https://www.agensi.io/docs/tools-faq"]
+    },
+    {
+      "id": "skill_host_script_integration",
+      "question": "Integration between skill instructions, the host agent's MCP tools and bundled Node.js scripts",
+      "class": "documented_not_runtime_verified",
+      "evidence": "A bundled script cannot call Agensi tools; tool steps are instructions to the buyer's agent, which calls the tool through its Agensi MCP connection. A skill may list up to 10 tools; only listed tools run. Agensi scans uploaded files and adds tools for services they call for; removed tools are not re-added.",
+      "sources": ["https://www.agensi.io/docs/skills-that-use-tools", "https://www.agensi.io/docs/tools-in-skills"]
+    },
+    {
+      "id": "tool_schema_discovery",
+      "question": "Tool identifiers and schemas through read-only discovery",
+      "class": "unknown",
+      "evidence": "The MCP tools (find_tools, quote_tool) are available once an agent signs in to Agensi. No sign-in or MCP call was made, so schemas were not read; ids above come from public pages only.",
+      "sources": ["https://www.agensi.io/mcp"]
+    }
+  ],
+  "optionalDataTools": {
+    "recommendation": "none_for_this_release",
+    "considered": [
+      { "tool": "agensi:web.search", "verdict": "Would add web grounding, a new feature outside SumAI's model comparison, billed to the buyer per use. Not added." },
+      { "tool": "cloro.ai-search.chatgpt.scrape", "verdict": "Could add the public ChatGPT answer as one extra race candidate, but sends the prompt to a scraping service, gives no model or token control and conflicts with SumAI's privacy routing. Not added." }
+    ]
+  },
+  "submissionRisk": "SumAI's files name OpenAI, Google Gemini and OpenRouter. Agensi's upload scan adds tools for services the files call for, and Agensi lists OpenAI image and ChatGPT-answer tools and OpenRouter video tools. Any tool added this way must be removed in the 'Agensi tools' section before submitting, because a listed tool makes the buyer's agent prefer it over the buyer's own key."
+}

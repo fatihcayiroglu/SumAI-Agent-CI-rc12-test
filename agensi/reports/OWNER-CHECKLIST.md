@@ -19,9 +19,9 @@ work. Order is a suggestion.
 
 ## Agensi account and payouts (owner only)
 
-4. Creator account on Agensi and acceptance of its terms.
-5. Payout method. For Türkiye this is presumably Zoneless (USDC on Solana); confirm eligibility on
-   Zoneless's own page. Get tax and legal advice for income received in USDC.
+4. Creator account on Agensi and acceptance of its terms. Owner reports this done (2026-12-17).
+5. Payout method. Owner reports Zoneless payout setup done (2026-12-17). Get tax and legal advice
+   for income received in USDC.
 6. Agensi answered on 2026-12-17 without further technical details. Open points stay open:
    fractional yearly discounts, several listings for one skill, sales caps, whether reading
    environment variables and making network calls passes review, and the exact buyer runtime.
@@ -29,6 +29,8 @@ work. Order is a suggestion.
 ## Acceptance that cannot be simulated here
 
 7. Before uploading, run `node agensi/check-submission.mjs agensi/release/SumAI-Agent-Agensi.zip`.
+   At upload, leave the "Agensi tools" section empty and remove any tool Agensi's scan adds (the
+   files name OpenAI, Gemini and OpenRouter; see `NATIVE-INTEGRATION-AUDIT.md`).
    Then install the ZIP (SHA-256 in the `.sha256` file) in a
    real Agensi buyer session, privately or via Agensi's preview if offered, and run the commands in
    SKILL.md with a local model: `doctor`, `race --plan`, a local race, a local judge.
@@ -48,6 +50,7 @@ work. Order is a suggestion.
 |---|---|
 | Verified functionality (source and bundle, local, loopback, 9-env CI) | Done |
 | Simulated acceptance (isolated temp-file runs, loopback model servers, 12 beta journeys) | Done |
+| Native Agensi model execution | Not available: Agensi offers no language-model tools (`NATIVE-INTEGRATION-AUDIT.md`) |
 | Actual Agensi runtime acceptance | Not done (needs Agensi access) |
 | Marketplace approval | Not done (needs owner submission) |
 | Commercial launch readiness | Not ready (pricing decisions, payout setup and live acceptance open) |

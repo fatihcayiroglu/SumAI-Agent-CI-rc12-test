@@ -56,8 +56,8 @@ jobs:
       - name: Full regression suite
         working-directory: package
         run: node scripts/test-all.mjs
-      - name: Agensi distribution tests (build, isolation, equivalence, loopback, submission checker, commercial profile)
-        run: node --test agensi/tests/agensi-distribution.test.mjs agensi/tests/agensi-submission.test.mjs agensi/tests/agensi-commercial.test.mjs
+      - name: Agensi distribution tests (build, isolation, equivalence, loopback, submission checker, commercial profile, native decision)
+        run: node --test agensi/tests/agensi-distribution.test.mjs agensi/tests/agensi-submission.test.mjs agensi/tests/agensi-commercial.test.mjs agensi/tests/agensi-native.test.mjs
       - name: Agensi pre-submission check of the release ZIP
         run: node agensi/check-submission.mjs agensi/release/SumAI-Agent-Agensi.zip
       - name: Synthetic beta journeys (loopback fixtures, no credentials)

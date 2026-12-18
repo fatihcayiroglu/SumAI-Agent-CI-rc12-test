@@ -13,6 +13,8 @@ and `package/references/` at build time.
 | `tests/agensi-submission.test.mjs` | Checker tests on the release ZIP and on broken or rule-breaking archives |
 | `commercial-profile.json` | How the unchanged plans map onto Agensi listings; unsupported commercial features |
 | `tests/agensi-commercial.test.mjs` | Checks the profile against `plans.mjs` and the Agensi pricing rules |
+| `native-integration.json` | Decision record: Agensi offers no language-model tools, so there is no native execution mode |
+| `tests/agensi-native.test.mjs` | Checks the decision record, that no shipped file names an Agensi tool id, and that the engine's Agensi boundary stays closed |
 | `release/SumAI-Agent-Agensi.zip` and `.sha256` | The delivered ZIP and its checksum, rebuilt from this commit |
 | `reports/` | Compatibility, security, commercial and test reports, listing draft and owner checklist |
 
@@ -25,7 +27,7 @@ git checkout sumai-agent-agensi-readiness
 node agensi/build.mjs                 # writes agensi/dist/ (ignored by git)
 sha256sum agensi/dist/SumAI-Agent-Agensi.zip
 cat agensi/release/SumAI-Agent-Agensi.zip.sha256   # must be identical
-node --test agensi/tests/agensi-distribution.test.mjs agensi/tests/agensi-submission.test.mjs agensi/tests/agensi-commercial.test.mjs
+node --test agensi/tests/agensi-distribution.test.mjs agensi/tests/agensi-submission.test.mjs agensi/tests/agensi-commercial.test.mjs agensi/tests/agensi-native.test.mjs
 node agensi/check-submission.mjs agensi/release/SumAI-Agent-Agensi.zip   # exit 0 = no failed check
 ```
 

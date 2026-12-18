@@ -29,6 +29,11 @@ DeepSeek, Mistral, xAI, Groq, OpenRouter or a custom OpenAI-compatible HTTPS end
 API keys set as environment variables. The skill never asks for keys in chat. Cloud calls are
 billed by your provider to your account.
 
+**Costs beyond the subscription:** none from Agensi. Calls to cloud models use your own provider
+accounts and are charged there at your provider's prices, separately from this subscription and
+from your Agensi balance. Local models cost nothing per call. SumAI shows an estimate before every
+cloud call; your provider's invoice is the final amount.
+
 **What it does not do:** it does not include model access or credits, does not run model-generated
 code or commands, and does not guarantee provider privacy or prices.
 
@@ -36,6 +41,10 @@ code or commands, and does not guarantee provider privacy or prices.
 
 **Requires line (as in SKILL.md):** Node.js 22+, network access to the providers the user selects,
 and the buyer's own local models and/or API keys. No Agensi tools are required.
+
+**Agensi tools: none.** Leave the listing's "Agensi tools" section empty. Agensi offers no
+language-model tools (see `NATIVE-INTEGRATION-AUDIT.md`). Its upload scan may add tools because the
+files name OpenAI, Gemini and OpenRouter; remove any it adds before submitting.
 
 **Pricing (primary launch option, owner decision of 2026-12-17):** Subscription.
 

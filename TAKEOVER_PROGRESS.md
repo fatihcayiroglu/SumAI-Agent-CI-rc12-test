@@ -169,6 +169,9 @@ Submission round (2026-12-17, after Agensi replied without further technical det
 
 Readiness: verified functionality and simulated acceptance done; ZIP meets the published packaging rules. Not done: acceptance on the Agensi runtime, marketplace approval, commercial launch. Nothing submitted or published.
 
+
+Native Agensi integration audit (2026-12-18, branch `sumai-agent-agensi-native-audit` from 4cef460, not merged). Official Agensi pages show no language-model tool; Agensi states it does not route chat models. No native mode was built or advertised; the engine's `agensi` provider stays a closed boundary. Added `agensi/native-integration.json`, `NATIVE-INTEGRATION-AUDIT.md`, 4 tests (`agensi-native`), listing sections on costs and "Agensi tools: none", and a checklist item: remove any tool Agensi's upload scan adds. `package/` and the ZIP unchanged. Local: 1264/1264, 59/59 Agensi, 12/12 beta.
+
 ## Open backlog
 
 - Owner: the handoff calls this repository private, but GitHub reports it public. The final acceptance template is gated to private repositories.

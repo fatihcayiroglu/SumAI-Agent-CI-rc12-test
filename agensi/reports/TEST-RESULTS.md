@@ -66,6 +66,22 @@ takes 90 to 120 s on the Windows runners, and `preflight.mjs` gave its own run o
 `ci-final-template.yml`); failures now report the stage, whether a child timed out and a fixed
 preflight code. 6 tests in `rc88-evidence-budget`. No test was changed or skipped.
 
+## Native Agensi integration audit (2026-12-18, branch `sumai-agent-agensi-native-audit`)
+
+Decision: no native Agensi execution mode, because Agensi offers no language-model tools (see
+`NATIVE-INTEGRATION-AUDIT.md`). Documentation, the decision record and 4 tests were added;
+`package/` and the release ZIP are unchanged.
+
+| Check | Result |
+|---|---|
+| `cd package && node scripts/test-all.mjs` | 1264/1264, 0 skipped |
+| `cd package && node scripts/integrity.mjs` | `integrity_ok` |
+| `node --test agensi/tests/*.test.mjs` | 59/59 (43 distribution, 7 submission, 5 commercial, 4 native) |
+| `node --test verification/rc87-beta-journeys.test.mjs` | 12/12 |
+| `check-submission.mjs` on the release ZIP | `submission_checks_pass`, one size-guideline warning |
+| Fresh build vs committed ZIP | byte-identical, SHA-256 `d0899324…072c` |
+| `agensi-native` ×3 | 4/4 each run |
+
 ## Nine-environment CI after the submission round (GitHub Actions run 50051943458 at 748dae5)
 
 | Platform | Node 22.24.0 | Node 24.24.0 | Node 26.15.0 |
