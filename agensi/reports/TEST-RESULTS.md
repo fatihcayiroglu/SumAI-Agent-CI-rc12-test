@@ -81,6 +81,7 @@ Decision: no native Agensi execution mode, because Agensi offers no language-mod
 | `check-submission.mjs` on the release ZIP | `submission_checks_pass`, one size-guideline warning |
 | Fresh build vs committed ZIP | byte-identical, SHA-256 `d0899324…072c` |
 | `agensi-native` ×3 | 4/4 each run |
+| Nine-environment CI, run 50246370350 at 5122a40 (manual dispatch) | 9/9 pass: 1264 + 59 + 12 in every environment, `check-submission` pass everywhere, acceptance job passed |
 
 ## Nine-environment CI after the submission round (GitHub Actions run 50051943458 at 748dae5)
 
