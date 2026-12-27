@@ -319,6 +319,17 @@ Example routing object (illustrative synthetic counts, not benchmark evidence):
 
 Never use this example as measured model performance. The profile has no signature or verified provenance; a manually constructed profile can fabricate counts. A ten-case floor is a scheduling guard, not statistical proof. No persistence, live inference, automatic profiling or custom endpoint history was added. Select trustworthy, representative evidence yourself and obtain approval before cloud calls. Existing limits and recovery policies still apply.
 
+## RC89 accuracy-cost routing (opt-in)
+
+Use the same independently labeled accuracy profile described above, with `routing.policy: "accuracy-cost"`, a matching `task`, and an integer `minAccuracyPercent` from 1 to 100 that the user explicitly chooses. Optional `minSamples` is 10–200 (default 10). Example: take the illustrative RC8 routing object, change the policy to `accuracy-cost`, and add `"minAccuracyPercent": 80`. The example counts are synthetic, never model-performance evidence.
+
+- Among models whose all-case correct proportion meets the threshold with enough attempts, prefer the lowest **known estimated cloud cost**, then greater observed accuracy, then the original order. Local models have zero estimated cloud cost, not zero hardware or energy cost.
+- Below-threshold measured models follow, ranked by accuracy then estimate; insufficiently measured models remain in their original relative order at the end. Unpriced cloud estimates remain unknown, not free.
+- `routing.decision` in both the plan and result reports case count, sample floor, selected threshold, whether it was met, and ordered target admission evidence (correct/attempted counts, status, known price). It does not contain prompts, responses or credentials. This threshold is a preference, **not a hard admission filter**; fallback can still try other approved models when the first fails. Never infer future accuracy from an unverified historical profile.
+- Capability requirements can exclude a model without invalidating its otherwise valid profile entry. Privacy, cloud consent, total/token/cost reservation, retries, recovery, and circuit-breaker checks remain binding for all approved calls. The policy cannot be combined with session stickiness, operational history or task-fit capability declarations. Parallel dispatch still uses all eligible targets; answer selection remains unchanged.
+
+Run `race.mjs --plan` with the exact request and get approval before dispatch, including the threshold, ranked fallback order and worst-case budget. No automatic model calls, automatic profiling or paid retry are introduced.
+
 ## RC15 project installation
 
 Use `node scripts/host-install.mjs codex ABSOLUTE_PROJECT_PATH` for a no-write plan, or replace `codex` with `claude-code` or `cursor`. Append `--execute` only after the user approves copying this verified package to the chosen existing project. Use a trusted, stable source and project (including ancestors); stop agents and other writers during installation. Existing skill directories are never replaced. A failed copy removes only the newly created skill directory; parent directories may remain. The installer checks the copied inventory and layout but never runs an agent, uses credentials, or connects to a network. It is not a defense against concurrent malicious filesystem mutation, an authenticity check, or proof of agent discovery. Do not install the package inside itself. Unexpected empty directories are rejected by package integrity verification.

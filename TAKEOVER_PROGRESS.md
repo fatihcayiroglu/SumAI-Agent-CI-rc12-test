@@ -183,3 +183,13 @@ Native Agensi integration audit (2026-12-18, branch `sumai-agent-agensi-native-a
 
 ## Next action
 RC88 is verified locally and on the CI matrix (see TEST-RESULTS.md). The Agensi ZIP is built and reproducible but not installed on Agensi, not submitted and not published. What is left needs the owner: pricing decisions for Agensi, the Agensi account and payout method, real Agensi runtime acceptance, live BYOK acceptance with a budget, submission, and v1.0.0. See `agensi/reports/OWNER-CHECKLIST.md`.
+
+## RC89 — accuracy/cost scheduling (continuation from Agensi readiness @ bd313de)
+
+Owner request 2026-12-27: strengthen SumAI Agent following its first public listing. The existing Node.js engine, BYOK/local contract, Agensi limitations, privacy and billing gates are preserved. No marketplace change or external provider call was authorized.
+
+- Added explicit opt-in `accuracy-cost` routing: prefer the lowest known estimated cloud cost among sufficiently sampled models meeting a caller-selected observed correctness threshold, then accuracy; below-threshold models follow in measured accuracy order and insufficient evidence comes last. Missing/failed cases remain in the shared denominator. Unknown costs are not free. No automatic profiling or new calls. Threshold is a preference, not an admission rule. Capability filtering, consent, privacy, reservation, retry/recovery and provisional winner semantics remain unchanged. Session stickiness is refused with this policy so it cannot silently override the chosen priority.
+- Plan and race output include a bounded decision record (no prompt or key); shared profile validation reused, including eligible profiles for capability-filtered targets.
+- Added 12 package regression tests and one standalone bundle equivalence test. Documented the new policy in both distributions. Regenerated the unsigned manifest and deterministic Agensi ZIP; this is a candidate, not a marketplace upload.
+
+Verification, Linux x64 / Node.js 24.24.0: targeted 58/58; full suite 1276/1276 with 0 fail/skip/cancelled/todo; Agensi and synthetic beta tests 72/72; ZIP submission check passed (local rules only). Manifest `2813d16d92b21785b9f17d6af1daf58316fa7c8a331a6e3e5b1f317ce642a12a`; ZIP SHA-256 `ae8cda66ab59d359e4e23c081ddb00dc2b3bcb07c64b4487c77883812e62f039`, 1,312,052 bytes, 21 files. Live models, real buyer execution and marketplace update not run. CI cross-platform status pending.
