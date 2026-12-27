@@ -288,3 +288,16 @@ If the user separately requests synthesis, select the actual reviewer texts, pre
 When the user has independently established references, use numeric or `check:{"kind":"exact-text","accepted":["one","another accepted answer"]}` in the approved race request. Exact-text is case sensitive after trimming, not substring matching. This check is local: accepted values are not sent to providers. The plan exposes the type and count only. A wrong majority cannot make an otherwise ineligible response win. The `referenceAgreement` record reports exact shared mismatches, coverage and whether the same wrong answer was a majority or unanimity among complete responses. Incomplete/not-called responses are not votes. Reference matches do not establish general truth; syntax checks are not correctness references.
 
 Use `node scripts/quality-audit.mjs` on stdin `{"task":"math","evaluation":{…},"minSamples":10}` (see `references/evaluation.md`) to audit supplied race reports against independently labeled exact-text or numeric references. It reports incorrect shared answers, majority/unanimity among complete responses separately from full target coverage, all-case model accuracy, completion and sampling eligibility, descriptive Wilson intervals, and the RC89-compatible `accuracyProfile`. It makes no calls, changes no routing automatically, and does not emit prompt, reference or response texts. Do not treat model votes, generated labels, small samples, or simulated test counts as reliable factual evidence.
+
+## RC92 — difficulty-adaptive scheduling
+
+When genuine difficulty-stratified labeled reports are available, build separate profiles with
+`node scripts/accuracy-profile.mjs --difficulty` (stdin `task` plus `evaluations` keyed by
+`simple|standard|complex`). Ask the caller to choose the difficulty and minimum accuracy
+threshold. Select `routing.policy: "difficulty-adaptive"`, matching `task`, explicit
+`difficulty`, `difficultyProfiles`, integer `minAccuracyPercent` (1–100) and optional
+`minSamples` (10–200). The planner uses only the selected bucket and the descriptive Wilson
+95% lower bound; it does not infer task difficulty, claim guaranteed accuracy or automatically
+make extra calls. Show `routing.decision` including any unmet threshold before approval.
+Every previously approved privacy and worst-case spend constraint remains binding. See setup
+and evaluation references for exact input and limitations.

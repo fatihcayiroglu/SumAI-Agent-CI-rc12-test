@@ -43,3 +43,16 @@ Use the same saved, explicitly labeled evaluation dataset, wrapped in an object 
 Only protocol-complete, nonblank results participate. For each supplied reference the audit compares whole trimmed responses, groups exact matches by target IDs (never response text or digest), and labels each group correct or incorrect against the supplied reference. A wrong shared group has at least two mismatches; a wrong majority is strictly more than half of complete responses; wrong unanimity requires all complete responses to share one wrong text. Report partial coverage separately from full-coverage wrong unanimity. All-complete-wrong is tracked even when responses differ. Numeric equivalents with different literal spellings are not considered exact agreement. No semantic equivalence or truth claim.
 
 Aggregate rates use cases with at least two complete responses as their denominator, and are null when there are none. Model accuracy still uses all declared cases (missing, incomplete, errored and uncalled results count against it). Completion, observed accuracy and sample eligibility are separate fields. The 95% Wilson interval is a descriptive calculation over observed all-case correctness; statistical inference would require representative independent sampling, which this tool cannot establish. It is not a calibrated confidence score or universal reliability claim. `accuracyProfile` is the existing RC89 schema; it does not contain raw answers or authenticated provenance. Independently verify labels and consider the intended workload, dates, model versions, costs and collection bias before using it.
+
+## RC92 — difficulty-specific evidence
+
+Run `node scripts/accuracy-profile.mjs --difficulty` with a JSON object containing exactly
+`task` and `evaluations`. The latter is a mapping from one or more of `simple`, `standard`,
+and `complex` to complete ordinary labeled evaluation inputs. Use the same target identities
+and comparable independently labeled tasks wherever possible. The command reuses the existing
+strict evaluator, checks normalized prompt duplication within and across buckets, and returns
+`{task, difficultyProfiles, scope, disclaimer}` with only aggregate counts, not sample texts.
+A supplied label is not a verified measure of difficulty. Keep the selected bucket separate when
+using the new routing policy described in setup.md; never fill missing samples with model votes or
+synthetic test results. Wilson intervals describe uncertainty in the supplied scores, not
+guaranteed real-world accuracy.
