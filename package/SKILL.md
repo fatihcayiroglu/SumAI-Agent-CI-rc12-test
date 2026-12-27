@@ -301,3 +301,19 @@ threshold. Select `routing.policy: "difficulty-adaptive"`, matching `task`, expl
 make extra calls. Show `routing.decision` including any unmet threshold before approval.
 Every previously approved privacy and worst-case spend constraint remains binding. See setup
 and evaluation references for exact input and limitations.
+
+## RC93 — bounded adaptive cascade
+
+For cost-aware sequential execution, explicitly choose `mode:"fallback"`,
+`routing.policy:"adaptive-cascade"`, the RC92 profiles and accuracy/sample threshold,
+and `difficulty:"auto"` or a caller-selected tier. Auto uses a limited local input-shape
+heuristic and emits fixed signal names; it is not a calibrated difficulty predictor.
+Do not invent profiles, labels or confidence. Explain the offline plan, including selected
+tier and permitted target IDs. Require explicit approval of `cascade.acceptance` and
+`cascade.maxTargets` (1–6). With `reference`, require a numeric or exact-text reference
+from the caller, start with a lower known cost measured target and try stronger remaining
+measured evidence only when completion/reference verification fails. Stop at a complete
+match or the hard target limit. With `qualified`, only evidence-qualified models may be
+called; successful outputs without references remain provisional. Retry is not supported
+for this policy. The full approved pool stays reserved; existing privacy and budget gates
+remain. No automatic new provider or hidden judge call. See setup for exact semantics.

@@ -96,3 +96,16 @@ It ranks known lower cloud costs first among qualifying models, then weaker meas
 and insufficient evidence. Show the decision and any unmet threshold. Do not invent labels,
 classify difficulty automatically, or promise future accuracy. Fallback can use other
 approved targets; all privacy and worst-case limits remain binding. See setup and evaluation.
+
+## RC93 — bounded adaptive cascade
+
+Use `mode:"fallback"`, `routing.policy:"adaptive-cascade"`, RC92 profiles and thresholds,
+and `difficulty:"auto"` or an explicit tier. Auto is a limited local input-shape heuristic
+with fixed signal names, not a calibrated or factual difficulty score. Review the offline
+plan and obtain approval for `cascade:{"acceptance":"reference","maxTargets":2}` or
+`acceptance:"qualified"` (maxTargets 1–6). Reference mode requires a caller-supplied numeric
+or exact-text check, starts with lower known cost measured evidence, and moves to the strongest
+remaining measured targets only if no complete reference match. Qualified mode calls only
+models passing the descriptive evidence threshold and treats results as provisional.
+Retry is refused for this policy; full pool reservation, privacy and cloud consent still apply.
+No other provider or hidden model invocation. See setup for limitations.

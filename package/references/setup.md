@@ -497,3 +497,42 @@ extra dispatch/benchmark, new model, self-escalation, or quality guarantee. Show
 before execution. All pre-existing privacy, consent, output, retry, and worst-case spend limits apply.
 Do not combine this policy with a general accuracy profile, history, task-fit or session stickiness.
 No prompt, reference or profile is transferred to a provider by the router.
+
+## RC93 — bounded adaptive cascade (opt-in)
+
+Use `routing.policy: "adaptive-cascade"` with `mode: "fallback"`, a task, the RC92
+`difficultyProfiles`, `minAccuracyPercent` (1–100), and optional `minSamples` (10–200).
+Set `difficulty` to an explicit tier or `"auto"`. Automatic classification is a local,
+deterministic input-shape heuristic v1, not a trained classifier: code/analysis task types,
+long or multi-line inputs and code fences are treated as complex; only a narrowly shaped
+short arithmetic expression with a math task is simple; everything else is standard.
+The plan reports the tier and fixed signal names, not prompt text. It can misclassify
+any task; explicit caller override is available. A missing tier is refused rather than
+substituting another tier. All buckets are validated.
+
+Explicitly supply `routing.cascade: {"acceptance":"reference","maxTargets":2}` (limit 1–6)
+or request `"acceptance":"qualified"`:
+
+- **Reference** requires a caller-supplied numeric or exact-text check. Among sufficiently
+  sampled targets, start with the lowest known cloud cost (unknown costs last); if none
+  is sampled, make a bounded probe of a configured target without claiming quality.
+  On a failed/incomplete/mismatching response, try the remaining approved targets in
+  strongest measured lower-bound order, then cost, unsampled last. A complete reference
+  match stops dispatch. The reference remains local; matching it does not prove wider truth.
+- **Qualified** restricts visits to sufficiently sampled targets meeting the RC92
+  descriptive lower-bound threshold, ordered by lower known cloud cost first. Stop on
+  normal completion and a pass of any requested check. Without a reference this result
+  remains provisional. If there is no qualifying target, refuse before dispatch.
+
+Both policies authorize only the planned `permittedTargetIds`. A cap of 2 never
+adds a third provider call. Retry is refused for this opt-in policy (existing modes
+retain their original retry behavior); cancellation and existing circuit/recovery gates
+can further reduce dispatch. The original entire approved pool is still reserved for
+cloud calls, output tokens and estimated spend, even if the visit list is shorter.
+Cloud consent, privacy, capability and credential checks apply before planning.
+Budget savings are possible from early stopping; estimates are not actual invoices.
+A failed cascade does not silently switch to another tier/provider or accept an
+unverified answer. Review the offline plan including difficulty, evidence, selected
+targets and maxProviderCalls before explicitly approving execution. No hidden model
+inference, self-assessed confidence, candidate-code execution or response-driven
+approval is introduced.

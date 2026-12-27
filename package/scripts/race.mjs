@@ -124,12 +124,12 @@ export function validate(input, env=process.env, {now=Date.now}={}) {
   const total=amounts===null?null:sumCosts(amounts,budget);
   const plannedUsd=total?.value??null;
   if(budget!==undefined&&(total===null||total.exceeds)) throw fail(plannedUsd===null?'missing_price_estimate':'estimated_budget_exceeded');
-  const routing=route(configs,costs,input.routing);
+  const routing=route(configs,costs,input.routing,{prompt:input.prompt,mode,check,retry});
   const recovery=validateRecovery(input.recovery,configs);
   const maxConcurrency=(input.maxConcurrency===undefined?configs.length:input.maxConcurrency);
   if(!int(maxConcurrency,1,6))throw fail('invalid_concurrency');
   const pricingSummary=pricing?{catalogVersion:pricing.catalog.catalogVersion,maxAgeDays:pricing.maxAgeDays,onStale:pricing.onStale,targets:pricingTargets,disclaimer:PRICING_DISCLAIMER}:null;
-  return {prompt:input.prompt,configs:routing.ordered,maxTokens,timeoutMs,mode,assumedInputTokens,estimates,plannedUsd,amounts,rates,cloudCount,check,routingPolicy:routing.policy,task:routing.task,routingSession:routing.session??null,routingDecision:routing.decision??null,maxConcurrency,limits,knownKeys,recovery,retry,privacy,pricing:pricingSummary,priceEntries};
+  return {prompt:input.prompt,configs:routing.ordered,maxTokens,timeoutMs,mode,assumedInputTokens,estimates,plannedUsd,amounts,rates,cloudCount,check,routingPolicy:routing.policy,task:routing.task,routingSession:routing.session??null,routingDecision:routing.decision??null,cascadeAllowed:routing.cascadeAllowed??null,maxConcurrency,limits,knownKeys,recovery,retry,privacy,pricing:pricingSummary,priceEntries};
 }
 function request(p,prompt,maxTokens){
   const headers={'Content-Type':'application/json'};
@@ -338,6 +338,7 @@ export async function race(input,{env=process.env,fetcher=fetch,random=Math.rand
   else {
     let completed=false;
     for(const p of config.configs){
+      if(config.cascadeAllowed&&!config.cascadeAllowed.includes(p.targetId)){results.push({provider:p.id,targetId:p.targetId,model:p.model,status:'not_called',reason:'cascade_not_permitted'});continue;}
       if(completed){results.push({provider:p.id,targetId:p.targetId,model:p.model,status:'not_called',reason:'fallback_complete'});continue;}
       const r=await run(p);results.push(r);completed=eligible(r);
     }

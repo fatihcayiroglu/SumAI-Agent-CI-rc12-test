@@ -304,3 +304,29 @@ test('standalone refuses missing difficulty evidence just like source',async()=>
   const [a,b]=await Promise.all([runSource('race',['--plan'],options),runIsolated('race',['--plan'],options)]);
   assert.equal(a.code,1);assert.equal(b.code,1);assert.deepEqual(JSON.parse(a.stdout),JSON.parse(b.stdout));assert.equal(JSON.parse(b.stdout).error,'invalid_routing');
 });
+
+function adaptiveBundleRequest(){
+  const targets=[{id:'a',provider:'ollama',model:'alpha'},{id:'b',provider:'lmstudio',model:'beta'}];
+  const profile={schemaVersion:1,task:'math',caseCount:100,models:targets.map((t,i)=>({provider:t.provider,model:t.model,correct:i?98:75,incorrect:i?2:25,incomplete:0,error:0,missing:0,notCalled:0}))};
+  return {prompt:'6*7',targets,mode:'fallback',check:{kind:'number',expected:42},routing:{policy:'adaptive-cascade',task:'math',difficulty:'auto',difficultyProfiles:{simple:profile},minAccuracyPercent:80,cascade:{acceptance:'reference',maxTargets:2}}};
+}
+test('adaptive-cascade planner matches source and refuses missing references',async()=>{
+  for(const input of [adaptiveBundleRequest(),{...adaptiveBundleRequest(),check:{kind:'json'}}]){
+    const options={stdin:JSON.stringify(input)};
+    const [a,b]=await Promise.all([runSource('race',['--plan'],options),runIsolated('race',['--plan'],options)]);
+    assert.equal(b.code,a.code);assert.deepEqual(JSON.parse(b.stdout),JSON.parse(a.stdout));
+    if(input.check.kind==='number'){
+      assert.equal(b.code,0);const p=JSON.parse(b.stdout);
+      assert.equal(p.routing.decision.difficulty,'simple');assert.equal(p.routing.decision.cascade.maxProviderCalls,2);
+    }else{assert.equal(b.code,1);assert.equal(JSON.parse(b.stdout).error,'cascade_reference_required');}
+  }
+});
+test('adaptive-cascade standalone loopback stops after a complete reference match',()=>withFixtures(async seen=>{
+  const r=await runIsolated('race',[],{stdin:JSON.stringify(adaptiveBundleRequest())});
+  assert.equal(r.code,0,r.stdout);
+  const out=JSON.parse(r.stdout);assert.equal(seen.length,1);
+  // Equal zero cloud prices use stronger observed evidence as tie-break.
+  assert.equal(out.provisionalTargetId,'b');
+  assert.equal(out.results.find(x=>x.targetId==='a').reason,'fallback_complete');
+  assert.ok(!JSON.stringify(seen[0].body).includes('difficultyProfiles'));
+}));
