@@ -137,6 +137,7 @@ test('no credential-like material or private build state is shipped',()=>{
 const rate={inputUsdPerMillion:1.25,outputUsdPerMillion:10};
 const keyEnv={OPENAI_API_KEY:'fixture-openai-key-not-real',ANTHROPIC_API_KEY:'fixture-anthropic-key-not-real',GROQ_API_KEY:'fixture-groq-key-not-real',SUMAI_OLLAMA_MODEL:'fixture-local'};
 const localPair={prompt:'What is 6*7? Reply with a number.',targets:[{id:'a',provider:'ollama',model:'alpha'},{id:'b',provider:'lmstudio',model:'beta'}],allowCloud:false,maxTokens:64,timeoutMs:5000};
+const packedPair={...localPair,context:{approveTransfer:true,inputBudgetTokens:1500,modelWindows:[{targetId:'a',contextTokens:4096},{targetId:'b',contextTokens:4096}],blocks:[{id:'required-data',text:'Fixture data',required:true,priority:100,dependsOn:[],allowedTargetIds:['a','b']},{id:'private-data',text:'Not shared with b',required:false,priority:10,dependsOn:[],allowedTargetIds:['a']}]}};
 const cases=[
   ['race',['--plan'],localPair],
   ['race',['--plan'],{...localPair,check:{kind:'exact-text',accepted:['42','forty-two']}}],
@@ -147,6 +148,9 @@ const cases=[
   ['race',['--plan'],{...localPair,prompt:'leak fixture-openai-key-not-real'}],
   ['race',['--plan'],'{not json'],
   ['race',['--bogus'],localPair],
+  ['race',['--plan'],packedPair],
+  ['workflow-plan',['--plan'],{stages:[{id:'review',dependsOn:['draft'],request:localPair},{id:'draft',dependsOn:[],request:packedPair}],limits:{maxCalls:4,maxCloudCalls:0,maxOutputTokens:256,estimatedBudgetUsd:0}}],
+
   ['judge',['--plan'],{prompt:'42?',candidates:[{label:'R1',text:'42',provider:'openai',model:'a'},{label:'R2',text:'41',provider:'anthropic',model:'b'}],judge:{provider:'ollama',model:'j'},allowCloud:false,approveCandidateTransfer:true}],
   ['judge',['--plan'],{prompt:'42?',candidates:[{label:'R1',text:'42',provider:'openai',model:'a'},{label:'R2',text:'41',provider:'anthropic',model:'b'}],judge:{provider:'groq',model:'j'},approveCandidateTransfer:true}],
   ['debate',['--plan'],{prompt:'42?',candidates:[{label:'R1',text:'42',provider:'openai',model:'a'},{label:'R2',text:'41',provider:'anthropic',model:'b'}],reviewers:[{id:'a',provider:'ollama',model:'j1'},{id:'b',provider:'lmstudio',model:'j2'}],approveCandidateTransfer:true,allowCloud:false,maxTokens:32,limits:{maxCalls:2,maxCloudCalls:0,maxOutputTokens:64,estimatedBudgetUsd:0}}],
@@ -176,7 +180,7 @@ const cases=[
 const covered=new Set(cases.map(c=>c[0]));
 // Cases that must succeed (not merely fail identically) in both builds; the rest are refusals
 // whose error codes and exit status must match.
-const OK=new Set(['race --plan 0','race --plan 1','race --plan 2','race --plan 3','judge --plan 0','debate --plan 0','debate --synthesis-plan 0','combined --plan 0','doctor  0','quickstart --local fixture-local 0','benchmark  1','history  0','evaluate  1','judge-calibration --calibrate 0','acceptance --plan 1','acceptance-batch --plan 1','accuracy-profile  1','quality-audit  0','trace-export  1']);
+const OK=new Set(['race --plan 0','race --plan 1','race --plan 2','race --plan 3','race --plan 8','workflow-plan --plan 0','judge --plan 0','debate --plan 0','debate --synthesis-plan 0','combined --plan 0','doctor  0','quickstart --local fixture-local 0','benchmark  1','history  0','evaluate  1','judge-calibration --calibrate 0','acceptance --plan 1','acceptance-batch --plan 1','accuracy-profile  1','quality-audit  0','trace-export  1']);
 const caseIds=new Map();const counts=new Map();
 for(const c of cases){const k=`${c[0]} ${c[1].join(' ')}`;const n=counts.get(k)??0;counts.set(k,n+1);caseIds.set(c,`${k} ${n}`);}
 test('equivalence cases cover every shipped command except the timing fixture',()=>{

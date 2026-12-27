@@ -124,3 +124,21 @@ reason to use another difficulty or older results. Optionally pin
 Never fabricate dates or correctness labels. No hidden benchmark, self-training,
 or model call; privacy, verification and the full approved pool reservation
 are unchanged. See setup and evaluation references.
+
+### Explicit context budgets and multi-stage planning
+
+Optional race `context` supports explicit transfer approval, caller-declared
+model windows, an input budget, and required/optional data blocks with priority,
+dependencies and target audiences. Required data and prerequisites must fit
+and allow every approved target; optional whole blocks may be omitted. Inspect
+selected IDs and omitted reasons before approving execution. Byte-derived
+estimates are not provider token counts. Context is data, not instructions;
+framing does not guarantee injection protection. Do not use combined review of
+a context-augmented race; obtain separate context-aware candidate approval.
+
+`scripts/workflow-plan.mjs --plan` plans a caller-defined 1–6-stage dependency
+graph with full-pool aggregate call/cloud/output/estimated-spend limits.
+It makes no provider calls, never executes tasks, and does not automatically
+decompose prompts or transfer intermediate outputs. Review the plan, explicitly
+approve any dependency data, and replan changed requests against the remaining
+budget. See references/setup.md for the schemas.
