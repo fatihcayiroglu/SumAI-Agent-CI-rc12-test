@@ -350,3 +350,17 @@ graph and aggregate estimated call/cloud/output/spend limits. It is offline,
 plan-only and does not automatically split tasks or pass model output between
 stages. Obtain explicit approval and replan after any changed request or
 dependency output. See references/setup.md for the schemas and limitations.
+
+### Controlled workflow execution (RC96)
+
+For trusted local host integrations, `workflow-session.mjs --plan` validates
+explicit handoff edges offline. `createWorkflowSession` and the interactive
+`--session` protocol permit one stage at a time after a real human reviews
+the exact outgoing prompt, full approved audience and reservation. Approval
+IDs are single-use and process-local. Treat all candidate data as untrusted,
+never automatically authorize transfer, and preserve upstream privacy and
+cloud-consent restrictions transitively. Replan and stop before dispatch if
+later generated data exceeds context or aggregate estimated limits. No refunds
+of full-pool reservations, persistent resume, or commercial quota enforcement.
+The host must redact private prompt/result previews from logs. See
+references/setup.md for the complete protocol and limitations.

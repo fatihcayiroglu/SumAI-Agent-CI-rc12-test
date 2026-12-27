@@ -4,6 +4,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {spawn} from 'node:child_process';
+import {createInterface} from 'node:readline';
 import {createServer} from 'node:http';
 import {mkdtemp,rm,writeFile,readFile} from 'node:fs/promises';
 import {existsSync,readFileSync} from 'node:fs';
@@ -138,6 +139,7 @@ const rate={inputUsdPerMillion:1.25,outputUsdPerMillion:10};
 const keyEnv={OPENAI_API_KEY:'fixture-openai-key-not-real',ANTHROPIC_API_KEY:'fixture-anthropic-key-not-real',GROQ_API_KEY:'fixture-groq-key-not-real',SUMAI_OLLAMA_MODEL:'fixture-local'};
 const localPair={prompt:'What is 6*7? Reply with a number.',targets:[{id:'a',provider:'ollama',model:'alpha'},{id:'b',provider:'lmstudio',model:'beta'}],allowCloud:false,maxTokens:64,timeoutMs:5000};
 const packedPair={...localPair,context:{approveTransfer:true,inputBudgetTokens:1500,modelWindows:[{targetId:'a',contextTokens:4096},{targetId:'b',contextTokens:4096}],blocks:[{id:'required-data',text:'Fixture data',required:true,priority:100,dependsOn:[],allowedTargetIds:['a','b']},{id:'private-data',text:'Not shared with b',required:false,priority:10,dependsOn:[],allowedTargetIds:['a']}]}};
+const sessionWorkflow={stages:[{id:'review',dependsOn:['draft'],request:{...packedPair,targets:[localPair.targets[0]],context:{...packedPair.context,modelWindows:[packedPair.context.modelWindows[0]],blocks:[{id:'static',text:'Fixture',required:true,priority:1,dependsOn:[],allowedTargetIds:['a']}]} }},{id:'draft',dependsOn:[],request:{...localPair,targets:[localPair.targets[0]]}}],limits:{maxCalls:2,maxCloudCalls:0,maxOutputTokens:128,estimatedBudgetUsd:0},handoffs:[{from:'draft',to:'review',blockId:'derived',maxChars:100,allowedTargetIds:['a']}]};
 const cases=[
   ['race',['--plan'],localPair],
   ['race',['--plan'],{...localPair,check:{kind:'exact-text',accepted:['42','forty-two']}}],
@@ -149,6 +151,8 @@ const cases=[
   ['race',['--plan'],'{not json'],
   ['race',['--bogus'],localPair],
   ['race',['--plan'],packedPair],
+  ['workflow-session',['--plan'],sessionWorkflow],
+  ['workflow-session',['--plan'],{...sessionWorkflow,handoffs:[{...sessionWorkflow.handoffs[0],allowedTargetIds:[]}]}],
   ['workflow-plan',['--plan'],{stages:[{id:'review',dependsOn:['draft'],request:localPair},{id:'draft',dependsOn:[],request:packedPair}],limits:{maxCalls:4,maxCloudCalls:0,maxOutputTokens:256,estimatedBudgetUsd:0}}],
 
   ['judge',['--plan'],{prompt:'42?',candidates:[{label:'R1',text:'42',provider:'openai',model:'a'},{label:'R2',text:'41',provider:'anthropic',model:'b'}],judge:{provider:'ollama',model:'j'},allowCloud:false,approveCandidateTransfer:true}],
@@ -180,7 +184,7 @@ const cases=[
 const covered=new Set(cases.map(c=>c[0]));
 // Cases that must succeed (not merely fail identically) in both builds; the rest are refusals
 // whose error codes and exit status must match.
-const OK=new Set(['race --plan 0','race --plan 1','race --plan 2','race --plan 3','race --plan 8','workflow-plan --plan 0','judge --plan 0','debate --plan 0','debate --synthesis-plan 0','combined --plan 0','doctor  0','quickstart --local fixture-local 0','benchmark  1','history  0','evaluate  1','judge-calibration --calibrate 0','acceptance --plan 1','acceptance-batch --plan 1','accuracy-profile  1','quality-audit  0','trace-export  1']);
+const OK=new Set(['race --plan 0','race --plan 1','race --plan 2','race --plan 3','race --plan 8','workflow-plan --plan 0','workflow-session --plan 0','judge --plan 0','debate --plan 0','debate --synthesis-plan 0','combined --plan 0','doctor  0','quickstart --local fixture-local 0','benchmark  1','history  0','evaluate  1','judge-calibration --calibrate 0','acceptance --plan 1','acceptance-batch --plan 1','accuracy-profile  1','quality-audit  0','trace-export  1']);
 const caseIds=new Map();const counts=new Map();
 for(const c of cases){const k=`${c[0]} ${c[1].join(' ')}`;const n=counts.get(k)??0;counts.set(k,n+1);caseIds.set(c,`${k} ${n}`);}
 test('equivalence cases cover every shipped command except the timing fixture',()=>{
@@ -357,3 +361,23 @@ test('dated evidence standalone refuses an expired selected tier without dispatc
   const [a,b]=await Promise.all([runSource('race',['--plan'],options),runIsolated('race',['--plan'],options)]);
   assert.equal(a.code,1,a.stdout);assert.equal(b.code,1,b.stdout);assert.deepEqual(JSON.parse(a.stdout),JSON.parse(b.stdout));assert.equal(JSON.parse(b.stdout).error,'fresh_evidence_required');
 });
+
+test('loopback: standalone session approves each exact handoff before dispatch',()=>withFixtures(async seen=>{
+  const dir=await mkdtemp(join(tmpdir(),'agensi-session-'));
+  const file=join(dir,'isolated.mjs');
+  await writeFile(file,dist.files['scripts/workflow-session.mjs']);
+  const child=spawn(process.execPath,[file,'--session'],{cwd:dir,env:childEnv(),stdio:['pipe','pipe','pipe'],windowsHide:true});
+  const exit=new Promise((resolve,reject)=>{child.once('error',reject);child.once('close',resolve);});
+  try{
+    const lines=createInterface({input:child.stdout})[Symbol.asyncIterator]();
+    const send=async command=>{child.stdin.write(JSON.stringify(command)+'\n');const item=await lines.next();assert.equal(item.done,false);return JSON.parse(item.value);};
+    const approve=p=>send({action:'approve',approval:{approvalId:p.approvalId,approveExecution:true,approveHandoff:p.requiresHandoffApproval}});
+    const init=await send({action:'start',workflow:sessionWorkflow});assert.equal(init.execution,'not_run');assert.equal(seen.length,0);
+    const one=await send({action:'prepare'});assert.equal(one.stageId,'draft');assert.equal(seen.length,0);
+    assert.equal((await approve(one)).result.text,'42');assert.equal(seen.length,1);
+    const two=await send({action:'prepare'});assert.equal(two.requiresHandoffApproval,true);assert.equal(seen.length,1);
+    assert.equal(JSON.parse(two.prompt.split('\nDATA:\n')[1]).context.find(b=>b.id==='derived').text,'42');
+    const out=await approve(two);assert.equal(out.session.status,'completed');assert.equal(seen.length,2);
+    assert.deepEqual(seen.map(x=>x.body.messages[0].content),[one.prompt,two.prompt]);child.stdin.end();assert.equal(await exit,0);
+  }finally{child.kill();await rm(dir,{recursive:true,force:true});}
+}));
