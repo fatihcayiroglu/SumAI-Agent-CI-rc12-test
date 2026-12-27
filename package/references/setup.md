@@ -536,3 +536,38 @@ unverified answer. Review the offline plan including difficulty, evidence, selec
 targets and maxProviderCalls before explicitly approving execution. No hidden model
 inference, self-assessed confidence, candidate-code execution or response-driven
 approval is introduced.
+
+## RC94 — recent evidence for adaptive routing (opt-in)
+
+For `difficulty-adaptive` (RC92) or `adaptive-cascade` (RC93), replace
+`routing.difficultyProfiles` with `routing.evidenceTimeline` (the output of
+`accuracy-profile.mjs --timeline`) and explicit integer `maxEvidenceAgeDays`
+(1–365). The two evidence modes cannot be mixed. Optionally set
+`evidenceAsOf` to the UTC date reported in the offline plan; if the host's
+UTC day changes, the runtime refuses with `evidence_day_changed` so the caller
+can obtain a new plan. This does not freeze or override the actual clock.
+
+- All 1–24 batches must be valid, refer to the same task and configured model
+  identities, and have a real UTC date no later than today. Dates are checked
+  even for unused or expired batches.
+- Only the selected difficulty and dates within the inclusive UTC calendar-day
+  window are considered. If that tier has no fresh evidence, the plan is refused
+  (`fresh_evidence_required`). No fallback to another tier or old data.
+- Combine whole fresh batches newest first, up to the existing 200-case bound.
+  Stop when the next batch would exceed it; do not cherry-pick smaller older
+  batches or partially count them. A model absent from a selected batch receives
+  missing cases for that batch, and failed/incomplete cases still count against
+  all-case accuracy. Sample sufficiency and Wilson bounds work as in RC92.
+- The decision includes `freshness`: as-of UTC date, expired/excluded batch counts,
+  selected dates and case counts, and descriptive point changes between the two
+  newest included batches for targets meeting both sample minima. Point changes
+  are informational, not a significance test or another hidden ranking score.
+- The host date is read once per planning/execution, shared with existing privacy
+  and pricing checks. Use the optional day pin and review a changed timeline/plan
+  before approving a run; the engine cannot authenticate the clock or timestamps.
+
+New independently labeled batches can change qualification and routing (including
+downgrading a regressed model) while the full approved-pool reservation, local
+reference checks, cloud consent, capability and privacy gates remain unchanged.
+No automatic calls, persistent raw prompts, new providers, live cost inference,
+or general accuracy guarantee. See evaluation.md for building the timeline.

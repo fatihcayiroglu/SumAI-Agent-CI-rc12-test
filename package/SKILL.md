@@ -317,3 +317,19 @@ match or the hard target limit. With `qualified`, only evidence-qualified models
 called; successful outputs without references remain provisional. Retry is not supported
 for this policy. The full approved pool stays reserved; existing privacy and budget gates
 remain. No automatic new provider or hidden judge call. See setup for exact semantics.
+
+## RC94 — refresh model evidence before adaptive scheduling
+
+For genuine archived labeled evaluations, use `accuracy-profile.mjs --timeline`
+with `task` and dated `batches` (each `difficulty`, `evaluatedOn`, `evaluation`).
+For RC92/RC93 adaptive routing replace `difficultyProfiles` with the aggregate
+`evidenceTimeline` and explicit integer `maxEvidenceAgeDays` (1–365). Show
+`routing.decision.freshness`: selected UTC dates, case counts, expired/excluded
+batches, descriptive changes and any unmet evidence threshold. Do not substitute
+stale data when the selected tier has no fresh measurements; obtain newly labeled
+evidence instead. Set optional `evidenceAsOf` to the approved plan's UTC day to
+require re-planning after day rollover. Rebuild from independently labeled raw
+batches when new measurements exist; no automatic self-training or hidden calls.
+Dates, labels and aggregate histories are unauthenticated, and point changes are
+not proof of statistical significance. Existing privacy, reference and worst-case
+budget rules remain. See setup and evaluation.

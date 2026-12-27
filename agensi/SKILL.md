@@ -109,3 +109,18 @@ remaining measured targets only if no complete reference match. Qualified mode c
 models passing the descriptive evidence threshold and treats results as provisional.
 Retry is refused for this policy; full pool reservation, privacy and cloud consent still apply.
 No other provider or hidden model invocation. See setup for limitations.
+
+## RC94 — recent evidence for adaptive scheduling
+
+Build dated aggregate evidence from independently labeled datasets using
+`scripts/accuracy-profile.mjs --timeline` (stdin `task`, `batches` with
+`difficulty`, `evaluatedOn`, `evaluation`). On RC92/RC93 policies use
+`routing.evidenceTimeline` instead of `difficultyProfiles`, plus explicit
+integer `maxEvidenceAgeDays` (1–365). Review the selected UTC dates, expired
+and excluded batch counts, case count and descriptive point changes in
+`routing.decision.freshness`. Missing fresh evidence is a refusal, not a
+reason to use another difficulty or older results. Optionally pin
+`evidenceAsOf` to the plan's UTC day to require new approval after rollover.
+Never fabricate dates or correctness labels. No hidden benchmark, self-training,
+or model call; privacy, verification and the full approved pool reservation
+are unchanged. See setup and evaluation references.
