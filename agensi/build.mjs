@@ -26,7 +26,7 @@ const PACKAGE=join(ROOT,'package');
 const SCRIPTS=join(PACKAGE,'scripts');
 
 // Buyer-facing commands shipped as standalone scripts. Each keeps its source CLI contract.
-export const ENTRIES=Object.freeze(['race','judge','combined','doctor','quickstart','benchmark','history','evaluate','accuracy-profile','judge-calibration','debate','acceptance','acceptance-batch','trace-export','resource-check']);
+export const ENTRIES=Object.freeze(['race','judge','combined','doctor','quickstart','benchmark','history','evaluate','accuracy-profile','quality-audit','judge-calibration','debate','acceptance','acceptance-batch','trace-export','resource-check']);
 // Package files deliberately NOT shipped, with the reason recorded in the build report.
 export const EXCLUDED_SCRIPTS=Object.freeze({
   'isolated-test':'runs candidate-supplied code in a child process; candidate-code execution stays disabled for marketplace buyers',

@@ -1,6 +1,7 @@
 import {Script} from 'node:vm';
 import {parseStrictJson} from './strict-json.mjs';
 import {snapshotRequest} from './request-data.mjs';
+import {hasDenseEntries} from './dense-array.mjs';
 import {validateSchema,checkSchema} from './schema-check.mjs';
 const fail=()=>Object.assign(new Error('invalid_check'),{code:'invalid_check'});
 // Expected values are supplied by the user, not inferred from candidate consensus.
@@ -9,6 +10,12 @@ export function validateCheck(check){
   let x;
   try{x=snapshotRequest(check,'invalid_check');}catch{throw fail();}
   if(!x||typeof x!=='object'||Array.isArray(x)||!Object.hasOwn(x,'kind'))throw fail();
+  if(x.kind==='exact-text'){
+    if(Object.keys(x).length!==2||!Object.hasOwn(x,'accepted')||!Array.isArray(x.accepted)||x.accepted.length<1||x.accepted.length>10||!hasDenseEntries(x.accepted)||x.accepted.some(v=>typeof v!=='string'||!v.trim()||v.length>10000))throw fail();
+    const accepted=x.accepted.map(v=>v.trim());
+    if(new Set(accepted).size!==accepted.length)throw fail();
+    return {kind:'exact-text',accepted};
+  }
   if(x.kind==='number'){
     if(Object.keys(x).some(k=>!['kind','expected','absoluteTolerance'].includes(k)))throw fail();
     if(!Object.hasOwn(x,'expected')||typeof x.expected!=='number'||!Number.isFinite(x.expected)||Math.abs(x.expected)>1e100)throw fail();
@@ -49,14 +56,15 @@ export function verify(text,check){
       if(/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/.test(value)){
         passed=decimalWithin(value,check.expected,check.absoluteTolerance);
       }
-    }else if(check.kind==='json'){parseStrictJson(value);passed=true;}
+    }else if(check.kind==='exact-text'){passed=check.accepted.includes(value);}
+    else if(check.kind==='json'){parseStrictJson(value);passed=true;}
     else if(check.kind==='json-schema'){violation=checkSchema(parseStrictJson(value),check.schema);passed=violation===null;if(violation)reason='schema_violation';}
     else if(check.kind==='javascript-script-syntax'){
       // Compile only. Never run the script, import modules, or execute commands.
       new Script(value);passed=true;
     }
   }catch(e){passed=false;if(['json','json-schema'].includes(check.kind)&&e instanceof SyntaxError&&e.message==='duplicate_json_key')reason='duplicate_json_key';}
-  return {kind:check.kind,passed,...(reason?{reason}:{}),...(violation?{violation:{path:violation.path.slice(0,200),keyword:violation.keyword}}:{}),scope:check.kind==='json-schema'?'Supplied JSON Schema subset (types, properties, required, items, bounds, enum, const); not factual correctness':check.kind==='number'?'matches supplied numeric reference within tolerance':check.kind==='json'?'JSON syntax only with unique object keys; not schema validation':'JavaScript script syntax only; not execution or functional correctness'};
+  return {kind:check.kind,passed,...(reason?{reason}:{}),...(violation?{violation:{path:violation.path.slice(0,200),keyword:violation.keyword}}:{}),scope:check.kind==='json-schema'?'Supplied JSON Schema subset (types, properties, required, items, bounds, enum, const); not factual correctness':check.kind==='number'?'matches supplied numeric reference within tolerance':check.kind==='exact-text'?'matches caller-supplied text reference, case sensitive after trimming; not general factual verification':check.kind==='json'?'JSON syntax only with unique object keys; not schema validation':'JavaScript script syntax only; not execution or functional correctness'};
 }
 function tokens(s){return new Set((s.slice(0,24000).normalize('NFKC').toLowerCase().match(/[\p{L}\p{N}]+/gu)||[]).slice(0,4000));}
 // Compute each bounded token set once per comparison, then each unordered pair once.
