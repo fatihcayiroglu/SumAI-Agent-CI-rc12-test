@@ -148,6 +148,8 @@ const cases=[
   ['race',['--bogus'],localPair],
   ['judge',['--plan'],{prompt:'42?',candidates:[{label:'R1',text:'42',provider:'openai',model:'a'},{label:'R2',text:'41',provider:'anthropic',model:'b'}],judge:{provider:'ollama',model:'j'},allowCloud:false,approveCandidateTransfer:true}],
   ['judge',['--plan'],{prompt:'42?',candidates:[{label:'R1',text:'42',provider:'openai',model:'a'},{label:'R2',text:'41',provider:'anthropic',model:'b'}],judge:{provider:'groq',model:'j'},approveCandidateTransfer:true}],
+  ['debate',['--plan'],{prompt:'42?',candidates:[{label:'R1',text:'42',provider:'openai',model:'a'},{label:'R2',text:'41',provider:'anthropic',model:'b'}],reviewers:[{id:'a',provider:'ollama',model:'j1'},{id:'b',provider:'lmstudio',model:'j2'}],approveCandidateTransfer:true,allowCloud:false,maxTokens:32,limits:{maxCalls:2,maxCloudCalls:0,maxOutputTokens:64,estimatedBudgetUsd:0}}],
+  ['debate',['--synthesis-plan'],{prompt:'42?',reviews:[{label:'R1',provider:'ollama',model:'j1',rationale:'Matches the question',synthesis:'42'},{label:'R2',provider:'lmstudio',model:'j2',rationale:'Alternative estimate',synthesis:'41'}],judge:{provider:'vllm',model:'final'},approveReviewTransfer:true,allowCloud:false,maxTokens:32}],
   ['combined',['--plan'],{raceRequest:{prompt:'42?',targets:[{id:'a',provider:'openai',model:'a'},{id:'b',provider:'ollama',model:'b'}],allowCloud:true,rates:{a:rate}},judgeRequest:{prompt:'42?',candidates:[{label:'R1',text:'42',provider:'openai',model:'a'},{label:'R2',text:'42',provider:'ollama',model:'b'}],judge:{provider:'groq',model:'c'},allowCloud:true,approveCandidateTransfer:true,rate,estimatedBudgetUsd:1},limits:{maxCalls:3,maxCloudCalls:2,maxOutputTokens:2048,estimatedBudgetUsd:1}}],
   ['doctor',[],null],
   ['quickstart',['--local','fixture-local'],null],
@@ -171,7 +173,7 @@ const cases=[
 const covered=new Set(cases.map(c=>c[0]));
 // Cases that must succeed (not merely fail identically) in both builds; the rest are refusals
 // whose error codes and exit status must match.
-const OK=new Set(['race --plan 0','race --plan 1','race --plan 2','judge --plan 0','combined --plan 0','doctor  0','quickstart --local fixture-local 0','benchmark  1','history  0','evaluate  1','judge-calibration --calibrate 0','acceptance --plan 1','acceptance-batch --plan 1','accuracy-profile  1','trace-export  1']);
+const OK=new Set(['race --plan 0','race --plan 1','race --plan 2','judge --plan 0','debate --plan 0','debate --synthesis-plan 0','combined --plan 0','doctor  0','quickstart --local fixture-local 0','benchmark  1','history  0','evaluate  1','judge-calibration --calibrate 0','acceptance --plan 1','acceptance-batch --plan 1','accuracy-profile  1','trace-export  1']);
 const caseIds=new Map();const counts=new Map();
 for(const c of cases){const k=`${c[0]} ${c[1].join(' ')}`;const n=counts.get(k)??0;counts.set(k,n+1);caseIds.set(c,`${k} ${n}`);}
 test('equivalence cases cover every shipped command except the timing fixture',()=>{

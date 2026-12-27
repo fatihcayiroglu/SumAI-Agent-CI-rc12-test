@@ -429,3 +429,33 @@ Run `node scripts/host-lifecycle.mjs` from the trusted extracted release. It cre
 ## RC66 — Complete-response comparison
 
 Only protocol-complete responses contribute to lexical similarity and exact matches. Incomplete rows remain visible with their original candidate IDs and empty comparison arrays. Comparison availability requires two complete responses. Agreement is not factual verification. Three regression cases added; expected inventory 997.
+
+
+## RC90 — bounded advisory debate
+
+Plan offline with `node scripts/debate.mjs --plan` (JSON stdin), then execute the same user-approved inputs with `--review`. Example using configured local providers:
+
+```json
+{
+  "prompt": "What is the answer?",
+  "candidates": [
+    {"label":"R1","text":"42","provider":"openai","model":"a"},
+    {"label":"R2","text":"41","provider":"anthropic","model":"b"}
+  ],
+  "reviewers": [
+    {"id":"first","provider":"ollama","model":"judge-a"},
+    {"id":"second","provider":"lmstudio","model":"judge-b"}
+  ],
+  "approveCandidateTransfer":true,
+  "allowCloud":false,
+  "maxTokens":256,
+  "limits":{"maxCalls":2,"maxCloudCalls":0,"maxOutputTokens":512,"estimatedBudgetUsd":0},
+  "privacy":{"mode":"local_only"}
+}
+```
+
+Reviewers must number two or three, have distinct IDs and provider IDs, and use providers different from every candidate provider. The explicit approval applies to all selected reviewers; no transfer is implicit. For cloud reviewers use `allowCloud:true`, each cloud reviewer's `rate:{inputUsdPerMillion,outputUsdPerMillion}` from a trusted price list, and adequate shared limits including total estimated budget. Local reviewer rate fields are refused. Review output reservation is the number of reviewers times `maxTokens` (1–2048, default 1024). The plan validates every call before dispatch, including shared privacy and optional `timeoutMs` and `rubric`. Execution is sequential, with no retries. `debate_complete`, `partial_debate` and `no_verdict` indicate coverage. Agreement aggregates only valid advisory verdicts (at least two); a partial result is not full consensus. Costs are estimates, not invoice caps; unknown cost is null, not zero. Configured provider distinction does not guarantee independent models or factual correctness.
+
+For an optional synthesis, use a new request with `--synthesis-plan` and, only after separate explicit approval, `--synthesize`. Its fields are `prompt`, `reviews` (2–3 selected records with exactly label, provider, model, rationale and synthesis), `judge:{provider,model}`, `approveReviewTransfer:true`, `allowCloud`, and the existing single-judge optional `privacy`, `rubric`, `maxTokens`, `timeoutMs`; a cloud judge also needs `rate` and `estimatedBudgetUsd`. Select labels R1 etc. for the reviewer answers, not the original candidates. The synthesis judge must differ from all selected review providers. Supplied review records are caller-controlled, not authenticated provenance. Never automatically submit all review text or a follow-up call; no debate stage executes model-supplied code.
+
+The separately exported commercial orchestration functions `runCommercialDebate` and `runCommercialDebateSynthesis` account for each approved phase through the existing advanced task gate and idempotent ledger. They are not part of the Agensi distribution, which has no entitlement integration. No change to subscription terms or marketplace publication is made by these commands.
