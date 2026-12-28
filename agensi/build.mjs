@@ -12,13 +12,15 @@
 //   node agensi/build.mjs                 build agensi/dist/SumAI-Agent-Agensi/ and the ZIP
 //   node agensi/build.mjs --out <dir>     write the tree and ZIP under <dir> (must not exist)
 //
-// The ZIP is byte-for-byte reproducible: entries are sorted, stored without compression and
+// The ZIP is byte-for-byte reproducible: entries are sorted, deterministically compressed when smaller and
 // carry a fixed 1980-01-01 timestamp, and no generated file contains a time, host or git state.
 import {readFileSync,writeFileSync,mkdirSync,existsSync,rmSync,realpathSync} from 'node:fs';
 import {createHash} from 'node:crypto';
 import {dirname,join,resolve,relative} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {spawnSync} from 'node:child_process';
+import {inflateRawSync} from 'node:zlib';
+import {deflateFixed} from './deflate-fixed.mjs';
 
 const HERE=dirname(fileURLToPath(import.meta.url));
 const ROOT=resolve(HERE,'..');
@@ -168,41 +170,46 @@ function releaseVersion(){
   return m[1];
 }
 
-// ---- deterministic ZIP (stored entries, fixed timestamps, sorted names) ----
+// ---- deterministic ZIP (fixed-code DEFLATE or stored, fixed timestamps) ----
 const CRC_TABLE=(()=>{const t=new Uint32Array(256);for(let n=0;n<256;n++){let c=n;for(let k=0;k<8;k++)c=c&1?0xEDB88320^(c>>>1):c>>>1;t[n]=c>>>0;}return t;})();
 export function crc32(buf){let c=0xFFFFFFFF;for(const b of buf)c=CRC_TABLE[(c^b)&0xFF]^(c>>>8);return (c^0xFFFFFFFF)>>>0;}
-export function zip(files){
+export function zip(files,{compression="stored"}={}){
+  if(!["stored","fixed"].includes(compression))fail("invalid ZIP compression mode");
   const names=Object.keys(files).sort();
   const DOS_TIME=0,DOS_DATE=(0<<9)|(1<<5)|1; // 1980-01-01 00:00:00
   const locals=[],centrals=[];let offset=0;
   for(const name of names){
     if(!/^[A-Za-z0-9._\-/]+$/.test(name)||name.startsWith('/')||name.includes('..'))fail(`unsafe ZIP entry name ${name}`);
     const data=Buffer.from(files[name]);const nameBuf=Buffer.from(name,'utf8');const crc=crc32(data);
+    const coded=compression==='fixed'?deflateFixed(data):data;
+    const method=coded.length<data.length?8:0,body=method===8?coded:data;
     const local=Buffer.alloc(30);
-    local.writeUInt32LE(0x04034b50,0);local.writeUInt16LE(20,4);local.writeUInt16LE(0x0800,6);local.writeUInt16LE(0,8);
+    local.writeUInt32LE(0x04034b50,0);local.writeUInt16LE(20,4);local.writeUInt16LE(0x0800,6);local.writeUInt16LE(method,8);
     local.writeUInt16LE(DOS_TIME,10);local.writeUInt16LE(DOS_DATE,12);local.writeUInt32LE(crc,14);
-    local.writeUInt32LE(data.length,18);local.writeUInt32LE(data.length,22);local.writeUInt16LE(nameBuf.length,26);local.writeUInt16LE(0,28);
+    local.writeUInt32LE(body.length,18);local.writeUInt32LE(data.length,22);local.writeUInt16LE(nameBuf.length,26);local.writeUInt16LE(0,28);
     const central=Buffer.alloc(46);
-    central.writeUInt32LE(0x02014b50,0);central.writeUInt16LE(20,4);central.writeUInt16LE(20,6);central.writeUInt16LE(0x0800,8);central.writeUInt16LE(0,10);
+    central.writeUInt32LE(0x02014b50,0);central.writeUInt16LE(20,4);central.writeUInt16LE(20,6);central.writeUInt16LE(0x0800,8);central.writeUInt16LE(method,10);
     central.writeUInt16LE(DOS_TIME,12);central.writeUInt16LE(DOS_DATE,14);central.writeUInt32LE(crc,16);
-    central.writeUInt32LE(data.length,20);central.writeUInt32LE(data.length,24);central.writeUInt16LE(nameBuf.length,28);
+    central.writeUInt32LE(body.length,20);central.writeUInt32LE(data.length,24);central.writeUInt16LE(nameBuf.length,28);
     central.writeUInt16LE(0,30);central.writeUInt16LE(0,32);central.writeUInt16LE(0,34);central.writeUInt16LE(0,36);central.writeUInt32LE(0,38);central.writeUInt32LE(offset,42);
-    locals.push(local,nameBuf,data);centrals.push(central,nameBuf);
-    offset+=local.length+nameBuf.length+data.length;
+    locals.push(local,nameBuf,body);centrals.push(central,nameBuf);
+    offset+=local.length+nameBuf.length+body.length;
   }
   const centralSize=centrals.reduce((n,b)=>n+b.length,0);
   const end=Buffer.alloc(22);
   end.writeUInt32LE(0x06054b50,0);end.writeUInt16LE(names.length,8);end.writeUInt16LE(names.length,10);end.writeUInt32LE(centralSize,12);end.writeUInt32LE(offset,16);
   return Buffer.concat([...locals,...centrals,end]);
 }
-// Minimal reader used by the verification tests (stored entries only, as written above).
+// Minimal reader for builder-produced archives; independent checker is stricter.
 export function unzip(buf){
-  const out={};let p=0;
+  const out=Object.create(null);let p=0;
   while(buf.readUInt32LE(p)===0x04034b50){
     const method=buf.readUInt16LE(p+8),size=buf.readUInt32LE(p+18),nameLen=buf.readUInt16LE(p+26),extra=buf.readUInt16LE(p+28);
-    if(method!==0)fail('unexpected compressed entry');
+    if(method!==0&&method!==8)fail('unexpected compression method');
     const name=buf.subarray(p+30,p+30+nameLen).toString('utf8');const start=p+30+nameLen+extra;
-    const data=buf.subarray(start,start+size);if(crc32(data)!==buf.readUInt32LE(p+14))fail(`CRC mismatch for ${name}`);
+    const raw=buf.subarray(start,start+size),expanded=buf.readUInt32LE(p+22);
+    const data=method===8?inflateRawSync(raw,{maxOutputLength:Math.max(1,expanded)}):raw;
+    if(data.length!==expanded||crc32(data)!==buf.readUInt32LE(p+14))fail(`CRC or size mismatch for ${name}`);
     out[name]=Buffer.from(data);p=start+size;
   }
   return out;
@@ -223,10 +230,10 @@ export function buildDistribution(){
   files['SKILL.md']=template.replaceAll('{{VERSION}}',version);
   for(const ref of REFERENCES)files[`references/${ref}`]=lf(readFileSync(join(PACKAGE,'references',ref),'utf8'));
   const sourceFiles=[...cache.values()].map(m=>({file:m.file,sha256:m.sha256})).sort((a,b)=>a.file.localeCompare(b.file));
-  const info={schemaVersion:1,product:'SumAI Agent',version,distribution:'agensi',builder:'agensi/build.mjs',reproducible:'sorted stored ZIP entries, fixed 1980-01-01 timestamps, no build time, host or git state',runtime:'Node.js 22 or newer; built-in modules only',scripts,sourceModules:sourceFiles,skillTemplateSha256:sha256(template),skill:{path:'SKILL.md',sha256:sha256(files['SKILL.md'])},references:REFERENCES.map(r=>({path:`references/${r}`,sha256:sha256(files[`references/${r}`])})),excludedScripts:EXCLUDED_SCRIPTS};
+  const info={schemaVersion:1,product:'SumAI Agent',version,distribution:'agensi',builder:'agensi/build.mjs',reproducible:'sorted deterministic fixed-code DEFLATE or stored ZIP entries, fixed 1980-01-01 timestamps, no build time, host or git state',runtime:'Node.js 22 or newer; built-in modules only',scripts,sourceModules:sourceFiles,skillTemplateSha256:sha256(template),skill:{path:'SKILL.md',sha256:sha256(files['SKILL.md'])},references:REFERENCES.map(r=>({path:`references/${r}`,sha256:sha256(files[`references/${r}`])})),excludedScripts:EXCLUDED_SCRIPTS};
   files['BUILD-INFO.json']=JSON.stringify(info,null,2)+'\n';
   for(const [name,content] of Object.entries(files))if(content.includes('\r'))fail(`${name} contains carriage returns`);
-  const archive=zip(files);
+  const archive=zip(files,{compression:"fixed"});
   return {version,files,archive,sha256:sha256(archive),info};
 }
 

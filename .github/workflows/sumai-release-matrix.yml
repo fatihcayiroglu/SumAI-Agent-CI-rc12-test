@@ -60,6 +60,8 @@ jobs:
         run: node --test agensi/tests/agensi-distribution.test.mjs agensi/tests/agensi-submission.test.mjs agensi/tests/agensi-commercial.test.mjs agensi/tests/agensi-native.test.mjs
       - name: Agensi pre-submission check of the release ZIP
         run: node agensi/check-submission.mjs agensi/release/SumAI-Agent-Agensi.zip
+      - name: RC100 exact release artifact and compression audit
+        run: node agensi/release-audit.mjs
       - name: Synthetic beta journeys (loopback fixtures, no credentials)
         run: node --test verification/rc87-beta-journeys.test.mjs
       - name: Produce verified report pair
