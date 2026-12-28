@@ -17,6 +17,7 @@ export function combinedPlan(input,env=process.env){
   if(!exact(input,['raceRequest','judgeRequest','limits'])||!exact(input.limits,['maxCalls','maxCloudCalls','maxOutputTokens','estimatedBudgetUsd']))throw fail('invalid_combined_input');
   const l=input.limits;
   if(!integer(l.maxCalls,1,7)||!integer(l.maxCloudCalls,0,7)||!integer(l.maxOutputTokens,1,14336)||typeof l.estimatedBudgetUsd!=='number'||!Number.isFinite(l.estimatedBudgetUsd)||l.estimatedBudgetUsd<0||l.estimatedBudgetUsd>1000)throw fail('invalid_combined_limits');
+  if(input.raceRequest?.context!==undefined)throw fail('combined_context_requires_separate_review');
   const race=planDetails(input.raceRequest,env),a=race.planned;let review;try{review=judgePlanDetails(input.judgeRequest,env);}catch(e){if(e?.code==='duplicate_judge_model')throw fail('combined_candidate_mismatch');throw e;}
   const b=review.planned;
   if(input.raceRequest.prompt!==input.judgeRequest.prompt)throw fail('combined_prompt_mismatch');

@@ -333,3 +333,20 @@ batches when new measurements exist; no automatic self-training or hidden calls.
 Dates, labels and aggregate histories are unauthenticated, and point changes are
 not proof of statistical significance. Existing privacy, reference and worst-case
 budget rules remain. See setup and evaluation.
+
+### Context and task planning (RC95)
+
+An optional explicit race `context` budget retains required caller-supplied
+data and prerequisites, then whole optional blocks by declared priority.
+Declare the window of every approved target and each block's permitted target
+IDs; only blocks approved for the entire pool can transfer. Review the selected
+IDs and omitted reasons before execution. Byte-derived input and cost estimates
+are not provider tokenizer measurements. No semantic summarization or implicit
+consent. Automatic combined/commercial review of context-augmented races is
+refused: use a separate, context-aware approved review.
+
+Use `scripts/workflow-plan.mjs --plan` for a caller-defined 1–6-stage dependency
+graph and aggregate estimated call/cloud/output/spend limits. It is offline,
+plan-only and does not automatically split tasks or pass model output between
+stages. Obtain explicit approval and replan after any changed request or
+dependency output. See references/setup.md for the schemas and limitations.

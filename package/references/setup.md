@@ -571,3 +571,58 @@ downgrading a regressed model) while the full approved-pool reservation, local
 reference checks, cloud consent, capability and privacy gates remain unchanged.
 No automatic calls, persistent raw prompts, new providers, live cost inference,
 or general accuracy guarantee. See evaluation.md for building the timeline.
+
+## RC95 — caller-directed context budgets and static workflow plans
+
+Optional race request field (all keys shown are mandatory when context is used):
+
+```json
+{
+  "context": {
+    "approveTransfer": true,
+    "inputBudgetTokens": 1600,
+    "modelWindows": [{"targetId":"a","contextTokens":4096}],
+    "blocks": [
+      {"id":"facts","text":"User-approved source data","required":true,
+       "priority":100,"dependsOn":[],"allowedTargetIds":["a"]},
+      {"id":"background","text":"Optional user-approved data","required":false,
+       "priority":20,"dependsOn":["facts"],"allowedTargetIds":["a"]}
+    ]
+  }
+}
+```
+
+Merge this object into an ordinary approved race request with matching target IDs
+and output limit. Supply one window per approved target. The engine estimates
+actual JSON-framed prompt input as UTF-8 bytes plus 128; it uses the smaller of
+the input budget and the smallest caller-declared window minus maxTokens.
+The existing 24,000-character request ceiling still applies. These are
+conservative text estimates, not provider tokenization, measured window limits,
+or a guarantee that no provider will reject a request.
+
+All required blocks and transitive dependencies must fit and allow the full
+approved target pool (even filtered or fallback targets); otherwise planning
+fails. Optional blocks are included by descending declared priority, with
+stable caller-order ties and atomic dependency closure. Omitted blocks are
+never sent, not summarized or silently rewritten. Context data is JSON-framed
+as untrusted input, but framing is not a prompt-injection guarantee. A block's
+audience restriction and context approval do not bypass existing transfer,
+privacy, credential, cloud, rate, or budget checks. Plan metadata contains
+IDs/reasons/counts, not raw block texts; model responses can still echo shared
+data. Inspect the exact selected blocks before approval. Combined and automatic
+commercial review of context-augmented races is refused; use a separately
+approved context-aware review.
+
+For larger tasks, `node scripts/workflow-plan.mjs --plan` accepts JSON
+`{"stages":[{"id":"draft","dependsOn":[],"request":{...ordinary race request...}},
+{"id":"review","dependsOn":["draft"],"request":{...ordinary race request...}}],
+"limits":{"maxCalls":6,"maxCloudCalls":2,"maxOutputTokens":1024,"estimatedBudgetUsd":0.1}}`.
+Use real complete race requests and their existing controls. The example with
+ellipsis is schematic, not executable JSON. The plan validates 1–6 stages,
+sorts declared dependencies, and sums worst-case approved-pool reservations,
+including fallback and retry calls. Unknown estimates or exceeded aggregate
+caps refuse. No provider call, automatic decomposition, model-output transfer,
+execution, or budget enforcement across later independent invocations is
+performed by this planner. Before executing stages individually, obtain
+approval; after a dependency output, review exactly what will transfer,
+explicitly approve it and replan against the remaining budget.

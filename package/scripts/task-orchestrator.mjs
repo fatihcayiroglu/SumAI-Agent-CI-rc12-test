@@ -92,6 +92,7 @@ function prepareTask(input,env){
   if(review===undefined)return {raceRequest,raced,review:null,judgePlanned:null};
   if(review===null||typeof review!=='object'||Array.isArray(review)||Object.keys(review).some(k=>!REVIEW_KEYS.includes(k))||typeof review.approved!=='boolean')throw fail('invalid_review_request');
   if(review.approved!==true)return {raceRequest,raced,review,judgePlanned:null};
+  if(raceRequest.context!==undefined)throw fail('context_requires_separate_review');
   return {raceRequest,raced,review,judgePlanned:worstCaseJudge(raceRequest,review,raced.targets,env)};
 }
 export function commercialTaskPlan(input,env=process.env){
