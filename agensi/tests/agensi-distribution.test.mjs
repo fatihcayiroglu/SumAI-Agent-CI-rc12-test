@@ -396,3 +396,44 @@ test('loopback: standalone session approves each exact handoff before dispatch',
     assert.deepEqual(seen.map(x=>x.body.messages[0].content),[one.prompt,two.prompt]);child.stdin.end();assert.equal(await exit,0);
   }finally{child.kill();await rm(dir,{recursive:true,force:true});}
 }));
+
+test('RC101 loopback: source and isolated bundle both refuse ambiguous Retry-After without retry',async()=>{
+  let calls=0;
+  const server=await listen(11434,async(req,res)=>{
+    await body(req);calls++;
+    res.writeHead(429,['Retry-After','0','Retry-After','60']);res.end('private fixture error');
+  });
+  try{
+    const options={stdin:JSON.stringify({prompt:'fixture',targets:[{id:'a',provider:'ollama',model:'fixture'}],retry:{maxAttempts:2,baseDelayMs:0,maxDelayMs:0}})};
+    for(const run of [runSource,runIsolated]){
+      const result=await run('race',[],options);
+      assert.equal(result.code,2,result.stdout);
+      const r=JSON.parse(result.stdout);
+      assert.equal(r.results[0].error,'http_429');assert.equal(r.results[0].retryAfterStatus,'unusable');
+      assert.equal(r.results[0].retryAfterSeconds,null);assert.equal(r.results[0].attempts,1);
+      assert.ok(!result.stdout.includes('private fixture error'));
+    }
+    assert.equal(calls,2);
+  }finally{await new Promise(r=>server.close(r));}
+});
+
+test('RC101 loopback: source and isolated bundle recover once after a valid 503 hint',async()=>{
+  let calls=0;
+  const server=await listen(11434,async(req,res)=>{
+    await body(req);
+    if(++calls%2===1){res.writeHead(503,{'Retry-After':'0'});res.end('discard');}
+    else res.end(JSON.stringify({message:{role:'assistant',content:'42'},done:true,done_reason:'stop'}));
+  });
+  try{
+    const options={stdin:JSON.stringify({prompt:'fixture',targets:[{id:'a',provider:'ollama',model:'fixture'}],retry:{maxAttempts:2,baseDelayMs:0,maxDelayMs:0},circuitBreaker:{failureThreshold:2}})};
+    for(const run of [runSource,runIsolated]){
+      const result=await run('race',[],options);
+      assert.equal(result.code,0,result.stdout);
+      const r=JSON.parse(result.stdout);
+      assert.equal(r.provisionalTargetId,'a');assert.equal(r.results[0].attempts,2);
+      assert.equal(r.budget.attemptedCloudCalls,0);
+      assert.deepEqual(r.circuit.states,[{provider:'ollama',failures:1,open:false}]);
+    }
+    assert.equal(calls,4);
+  }finally{await new Promise(r=>server.close(r));}
+});

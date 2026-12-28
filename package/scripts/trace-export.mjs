@@ -49,7 +49,7 @@ export function buildTrace(report,{optIn,includeText=false,hashModels=false,env=
       textField={sha256:sha(text),characters:chars(text)};
       if(includeText){if(containsCredential(text,secrets)){withheld++;textField.text=null;textField.withheld='credential_detected';}else textField.text=text;}
     }
-    return {targetId:word(x.targetId),provider:word(x.provider),model:model(x.model),status:word(x.status),error:word(x.error),errorCategory:word(x.errorCategory),reason:word(x.reason),latencyMs:num(x.latencyMs),attempts:num(x.attempts),finish:word(x.finish),usage:usage(x.usage),
+    return {targetId:word(x.targetId),provider:word(x.provider),model:model(x.model),status:word(x.status),error:word(x.error),errorCategory:word(x.errorCategory),reason:word(x.reason),latencyMs:num(x.latencyMs),attempts:num(x.attempts),retryAfterStatus:['absent','valid','unusable'].includes(x.retryAfterStatus)?x.retryAfterStatus:null,retryAfterSeconds:x.retryAfterStatus==='valid'&&num(x.retryAfterSeconds)!==null&&x.retryAfterSeconds<=604800?x.retryAfterSeconds:null,finish:word(x.finish),usage:usage(x.usage),
       verification:object(x.verification)?{kind:word(x.verification.kind),passed:typeof x.verification.passed==='boolean'?x.verification.passed:null,reason:word(x.verification.reason)}:null,response:textField};
   });
   const b=object(r.budget)?r.budget:{};

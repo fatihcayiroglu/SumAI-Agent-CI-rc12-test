@@ -251,26 +251,41 @@ async function call(p,config,fetcher,{timeoutMs=config.timeoutMs,signal:external
   const timer=setTimeout(()=>controller.abort(new DOMException('Request deadline exceeded','TimeoutError')),timeoutMs);
   const onExternal=()=>controller.abort(external.reason??new DOMException('Request cancelled','AbortError'));
   if(external){if(external.aborted)onExternal();else external.addEventListener('abort',onExternal,{once:true});}
-  let abort, retryHint=null;
+  let abort, retryHint=null,retryAfterStatus='absent',httpError=null;
   const deadline=new Promise((_,reject)=>{abort=()=>reject(signal.reason);signal.addEventListener('abort',abort,{once:true});});
+  void deadline.catch(()=>{}); // Also handle abort before the transport race is created.
+  // Timer callbacks may be delayed by synchronous work or a flood of microtasks.
+  const checkDeadline=()=>{
+    if(!signal.aborted&&performance.now()-start>=timeoutMs)controller.abort(new DOMException('Request deadline exceeded','TimeoutError'));
+    signal.throwIfAborted();
+  };
   const dispose=r=>{try{void r?.body?.cancel().catch(()=>{});}catch{/* Best effort for external transports. */}};
   try{
+    checkDeadline();
     const {url,headers,body}=request(p,config.prompt,config.maxTokens);
     const transport=fetcher===fetch?(p.id==='custom'?customFetch:LOCAL_IDS.has(p.id)?localFetch:(url,options)=>cloudFetch(p.id,url,options)):fetcher;
     const pending=Promise.resolve(transport(url,{method:'POST',headers,body:JSON.stringify(body),signal,redirect:'error'}));
     // A late response from a noncooperative transport must not be exposed.
     void pending.then(r=>{if(signal.aborted)dispose(r);},()=>{});
     const r=await Promise.race([pending,deadline]);
-    if(signal.aborted){dispose(r);signal.throwIfAborted();}
-    if(!r.ok){
-      // Only actual HTTP responses supply retry hints, never arbitrary exceptions.
-      const status=r.status;
-      try{retryHint=retryAfterSeconds(r.headers.get('retry-after'));}catch{/* Missing or malformed header interface. */}
+    try{checkDeadline();}catch(e){dispose(r);throw e;}
+    let status,ok;
+    try{status=r.status;ok=r.ok;}catch{dispose(r);throw fail('invalid_response_shape');}
+    if(!Number.isInteger(status)||status<200||status>599||ok!==(status<300)){dispose(r);throw fail('invalid_response_shape');}
+    if(!ok){
+      // Only an actual consistent HTTP response can establish its status or hint.
+      httpError='http_'+status;
+      try{
+        const raw=r.headers.get('retry-after');
+        retryHint=retryAfterSeconds(raw);
+        retryAfterStatus=raw===null?'absent':retryHint===null?'unusable':'valid';
+      }catch{retryAfterStatus='unusable';}
       finally{dispose(r);}
-      throw fail(Number.isInteger(status)&&status>=100&&status<=599?'http_'+status:'request_failed');
+      checkDeadline();
+      throw fail(httpError);
     }
     const data=await limitedJson(r,signal);
-    signal.throwIfAborted();
+    checkDeadline();
     if(!data||typeof data!=='object'||Array.isArray(data)||Object.hasOwn(data,'error'))throw fail('invalid_json');
     validateEnvelope(p,data);
     const result=extract(p,data);
@@ -281,12 +296,15 @@ async function call(p,config,fetcher,{timeoutMs=config.timeoutMs,signal:external
     const usage=safeUsage(result.usage,p.kind);
     if(usage.outputTokens!==null&&usage.outputTokens>config.maxTokens)throw fail('reported_output_limit_exceeded');
     const finish=FINISH_REASONS[p.kind].includes(result.finish)||['tool_calls','refusal','blocked','incomplete'].includes(result.finish)?result.finish:null;
+    checkDeadline();
     return {provider:p.id,targetId:p.targetId,model:p.model,status:'ok',latencyMs:elapsed(),text:result.text,finish,usage};
   }catch(e){
     // Avoid coercion, exception getters and arbitrary transport-supplied report data.
     let code;try{const d=e==null?null:Object.getOwnPropertyDescriptor(e,'code');if(d&&Object.hasOwn(d,'value')&&typeof d.value==='string')code=d.value;}catch{/* Untrusted exception metadata. */}
-    const error=signal.aborted?(external?.aborted?'cancelled':'timeout'):code&&/^(http_[1-5][0-9]{2}|response_too_large|invalid_json|invalid_response_shape|reported_output_limit_exceeded|empty_body|no_text_response|credential_echo|unsafe_custom_address|unsafe_local_response|unsafe_cloud_response)$/.test(code)?code:'request_failed';
-    return {provider:p.id,targetId:p.targetId,model:p.model,status:'error',latencyMs:elapsed(),error,errorCategory:failureCategory(error),retryAfterSeconds:error.startsWith('http_')?retryHint:null};
+    // Recheck elapsed time even if the timer has not yet had an opportunity to run.
+    try{checkDeadline();}catch{/* Classification below uses the signal. */}
+    const error=signal.aborted?(external?.aborted?'cancelled':'timeout'):httpError??(code&&/^(response_too_large|invalid_json|invalid_response_shape|reported_output_limit_exceeded|empty_body|no_text_response|credential_echo|unsafe_custom_address|unsafe_local_response|unsafe_cloud_response)$/.test(code)?code:'request_failed');
+    return {provider:p.id,targetId:p.targetId,model:p.model,status:'error',latencyMs:elapsed(),error,errorCategory:failureCategory(error),retryAfterSeconds:error.startsWith('http_')?retryHint:null,...(error.startsWith('http_')?{retryAfterStatus}:{})};
   }
   finally{clearTimeout(timer);signal.removeEventListener('abort',abort);external?.removeEventListener('abort',onExternal);}
 }
@@ -323,14 +341,17 @@ export async function race(input,{env=process.env,fetcher=fetch,random=Math.rand
     let r;
     const hold=config.recovery.some(e=>e.provider===p.id);
     if(config.retry&&!hold){
-      const started=performance.now(),deadlineAt=now()+config.timeoutMs;
-      // A circuit opened by another target during backoff stops further dispatch to that provider.
-      const execution=await executeWithRetry({policy:config.retry,deadlineAt,now,random,sleepFn:async(ms,o)=>{await sleepFn(ms,o);if(circuit.blocked(p.id))throw fail('circuit_open');},signal,attempt:(n,{remainingMs})=>call(p,config,fetcher,{timeoutMs:Number.isFinite(remainingMs)?Math.max(1,Math.min(config.timeoutMs,remainingMs)):config.timeoutMs,signal})});
+      const started=performance.now(),deadlineAt=started+config.timeoutMs;
+      // Record each attempt before backoff or another queued dispatch. An open circuit wins over retries.
+      const execution=await executeWithRetry({policy:config.retry,deadlineAt,now:()=>performance.now(),random,sleepFn,signal,canAttempt:()=>!circuit.blocked(p.id),attempt:async(n,{remainingMs})=>{
+        const result=await call(p,config,fetcher,{timeoutMs:Math.min(config.timeoutMs,remainingMs),signal});
+        circuit.record(result);return result;
+      }});
       if(!execution.result)return {provider:p.id,targetId:p.targetId,model:p.model,status:'not_called',reason:execution.reason??'cancelled',attempts:execution.attempts};
       r={...execution.result,attempts:execution.attempts,latencyMs:Math.round(performance.now()-started)};
       if(execution.totalDelayMs)r.retryDelaysMs=execution.totalDelayMs;
-    }else r=await call(p,config,fetcher,{signal});
-    circuit.record(r);if(r.status==='ok')r.verification=verify(r.text,config.check);return r;
+    }else{r=await call(p,config,fetcher,{signal});circuit.record(r);}
+    if(r.status==='ok')r.verification=verify(r.text,config.check);return r;
   };
   const eligible=r=>isComplete(r)&&(!config.check||r.verification?.passed===true);
   if(config.mode==='parallel') {
