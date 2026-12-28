@@ -4,15 +4,13 @@ SumAI Agent'ı tarayıcıdan kullanmak için küçük bir sunucu ve sayfa. Motor
 
 ## Başlatma
 
-Node.js 22.13 veya üstü gerekir.
+1. [Node.js](https://nodejs.org) LTS sürümünü kur (22.13 veya üstü).
+2. Bu depoyu indir: GitHub'da **Code → Download ZIP**, sonra arşivi aç. `web` klasörü `package` klasörüyle yan yana kalmalı.
+3. `web` klasöründe `SumAI-Agent.cmd` (Windows) veya `SumAI-Agent.command` (macOS) dosyasına çift tıkla. Linux'ta `npm run app` çalıştır.
 
-```bash
-cd web
-npm ci
-npm start
-```
+İlk açılış paketleri kurar; sonra tarayıcı kendiliğinden açılır. macOS dosyayı engellerse sağ tıklayıp **Aç**'ı seç. Sayfada **Ayarlar → API anahtarları** bölümüne kendi anahtarını gir veya [Ollama](https://ollama.com) ile ücretsiz yerel model kullan. API çağrılarını sağlayıcı senin hesabına faturalar.
 
-Sunucu `Open http://127.0.0.1:3000/#token=…` satırını yazar; o bağlantıyı aç. Anahtar `web/data/access-token` dosyasında durur; dosyayı silip yeniden başlatırsan yenisi üretilir. Ayarlar için `.env.example` dosyasını `.env` olarak kopyala.
+İlk açılış, anahtarlarını şifreleyen gizli değeri `web/.env` dosyasına yazar; bu dosyayı ve `web/data` klasörünü paylaşma. Sunucuyu elle çalıştırmak için `npm ci && npm start` yeterlidir: `Open http://127.0.0.1:3000/#token=…` bağlantısını yazar. Diğer ayarlar `.env.example` dosyasındadır.
 
 ## Neler yapar
 

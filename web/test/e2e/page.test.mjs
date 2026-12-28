@@ -52,6 +52,15 @@ test('desktop: sidebar left, conversation beside it, message box at the bottom',
   assert.deepEqual([Math.round(chat.x), Math.round(chat.x + chat.width), Math.round(chat.y)], [280, width, Math.round(side.y)]);
   assert.ok(input.width > 600 && input.y + input.height > height - 60 && input.y + input.height <= height);
 });
+test('first start without keys: every model control fits in the sidebar', async t => {
+  const {page} = await open(t, {keys: []});
+  assert.equal(await page.locator('.model-row .tag.warn').count(), 2);
+  const outside = await page.locator('#sidebar').evaluate(side => {
+    const right = side.getBoundingClientRect().left + side.clientWidth;
+    return [...side.querySelectorAll('button, select, input, .tag')].filter(x => x.getBoundingClientRect().right > right).map(x => x.textContent || x.id);
+  });
+  assert.deepEqual(outside, []);
+});
 test('hostile model output and stored titles stay text', async t => {
   const evil = '<img src=x onerror="window.pwned=1"><script>window.pwned=1</script> [tıkla](javascript:window.pwned=1) **kalın** `<b>`\n```html\n<iframe src=//evil>\n```';
   const {page, s} = await open(t, {handler: x => reply(x.provider, evil)});

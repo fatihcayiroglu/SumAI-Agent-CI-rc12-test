@@ -67,8 +67,8 @@ button:disabled { opacity: .5; cursor: not-allowed; }
 /* Sidebar */
 .backdrop { display: none; }
 .app { display: grid; grid-template-columns: 280px minmax(0, 1fr); min-height: 0; }
-.sidebar { display: grid; align-content: start; gap: 20px; padding: 16px; overflow-y: auto; border-right: 1px solid var(--line); background: var(--panel); }
-.sidebar section { display: grid; gap: 8px; min-width: 0; }
+.sidebar { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 20px; padding: 16px; overflow-y: auto; border-right: 1px solid var(--line); background: var(--panel); }
+.sidebar section { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; min-width: 0; }
 .side-title { display: flex; justify-content: space-between; align-items: center; }
 .model-row { display: flex; align-items: center; gap: 6px; min-height: 30px; }
 .model-checkbox { display: flex; flex: 1; align-items: center; gap: 8px; min-width: 0; font-size: 13px; cursor: pointer; }
