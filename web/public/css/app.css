@@ -289,7 +289,7 @@ th { font-weight: 600; color: var(--ink-2); }
 }
 /* An open keyboard leaves little room. */
 @media (max-height: 260px) { .input-meta, .topbar, #settingsDialog .tabs { display: none; } }
-@media (max-height: 480px) { .keyboard #settingsDialog .tabs { display: none; } }
+@media (max-height: 480px) { .keyboard :is(.topbar, #settingsDialog .tabs) { display: none; } }
 @media (max-width: 600px) {
   .cards, .cards :is(tbody, tr, td) { display: block; }
   .cards thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
@@ -314,6 +314,7 @@ th { font-weight: 600; color: var(--ink-2); }
   .hdr-btn { min-width: 36px !important; padding: 0 6px; }
   .input-row { gap: 2px; padding: 5px; }
 }
+@media (max-width: 360px) { .topbar-end .hdr-btn { min-width: 32px !important; padding: 0 3px; } }
 /* Fingers need more room than a mouse pointer. */
 @media (pointer: coarse) {
   :root { --tap: 44px; }

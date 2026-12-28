@@ -345,16 +345,16 @@ async function login(token) {
 }
 /** A link from the server carries the token after #, which browsers never send anywhere. */
 function tokenFromLink() {
-  const found = /^#token=([A-Za-z0-9_-]+)$/.exec(location.hash)?.[1];
-  if (found) history.replaceState(null, '', location.pathname);
-  return found ?? null;
+  return /^#token=([A-Za-z0-9_-]+)$/.exec(location.hash)?.[1] ?? null;
 }
+/** Only once the token was used or refused: a reload before that would lose it. */
+const clearLink = () => { if (location.hash.startsWith('#token=')) history.replaceState(null, '', location.pathname); };
 async function enter(/** @type {string | null} */ token) {
   try {
-    if (token) { await login(token); return; }
+    if (token) { await login(token); clearLink(); return; }
   } catch (e) {
     useToken('');
-    if (/** @type {any} */ (e)?.code === 'unauthenticated') forgetToken();
+    if (/** @type {any} */ (e)?.code === 'unauthenticated') { forgetToken(); clearLink(); }
     $('accessError').textContent = /** @type {any} */ (e)?.code === 'unauthenticated' ? t('accessWrong') : explain(e);
   }
   $('loginOverlay').hidden = false;
@@ -380,7 +380,7 @@ function logout(keepToken = false) {
   $('loginOverlay').hidden = false;
 }
 
-/** iOS lays the keyboard over the page; shrink the page to what is left. Other systems do it by themselves. */
+/** Phones lay the keyboard over the page; shrink the page to what is left. */
 function fitKeyboard() {
   const view = window.visualViewport, root = document.documentElement;
   if (!view) return;

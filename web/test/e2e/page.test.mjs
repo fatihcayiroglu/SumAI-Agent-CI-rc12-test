@@ -617,7 +617,7 @@ test('money is not mistaken for a formula, and long formulas stay inside', async
   await bubble.locator('mtable').waitFor();
   assert.equal(await bubble.locator('.math').count(), 3);
   assert.deepEqual(await bubble.locator('p').evaluateAll((all, n) => all.slice(0, n).map(p => p.querySelectorAll('.math').length), money.length), money.map(() => 0));
-  assert.ok(await bubble.evaluate(b => [...b.querySelectorAll('.math')].every(m => m.getBoundingClientRect().right <= innerWidth) && document.documentElement.scrollWidth <= innerWidth));
+  assert.deepEqual(await bubble.evaluate(b => [document.documentElement.scrollWidth, ...[...b.querySelectorAll('.math')].map(m => Math.round(m.getBoundingClientRect().right))].filter(x => x > innerWidth)), []);
 });
 test('the full product name and drawn icons everywhere', async t => {
   const {page} = await open(t, {page: {viewport: {width: 320, height: 568}, hasTouch: true, isMobile: true}});
@@ -663,4 +663,15 @@ test('evidence tables become cards in a narrow window and never pass thin data o
   assert.equal(await page.getByRole('cell').count() % 5, 0, 'still a table for screen readers');
   await page.setViewportSize({width: 1280, height: 800});
   assert.equal(await row.evaluate(x => getComputedStyle(x).display), 'table-row');
+});
+test('a reload before the sign-in link was used does not lose it', async t => {
+  const s = await startServer({env: site}), {page, context} = await web.page(s.base);
+  t.after(async () => { await context.close(); await s.close(); });
+  let held;
+  await page.route('**/api/me', route => { held = route; }, {times: 1});
+  await page.goto(s.base + '/?x#token=' + token('ayse'));
+  while (!held) await page.waitForTimeout(20);
+  await page.reload();
+  await page.locator('#userName', {hasText: 'ayse'}).waitFor();
+  await page.waitForFunction(() => !location.href.includes('token'));
 });
