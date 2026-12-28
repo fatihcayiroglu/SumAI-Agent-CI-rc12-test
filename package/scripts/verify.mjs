@@ -66,15 +66,45 @@ export function verify(text,check){
   }catch(e){passed=false;if(['json','json-schema'].includes(check.kind)&&e instanceof SyntaxError&&e.message==='duplicate_json_key')reason='duplicate_json_key';}
   return {kind:check.kind,passed,...(reason?{reason}:{}),...(violation?{violation:{path:violation.path.slice(0,200),keyword:violation.keyword}}:{}),scope:check.kind==='json-schema'?'Supplied JSON Schema subset (types, properties, required, items, bounds, enum, const); not factual correctness':check.kind==='number'?'matches supplied numeric reference within tolerance':check.kind==='exact-text'?'matches caller-supplied text reference, case sensitive after trimming; not general factual verification':check.kind==='json'?'JSON syntax only with unique object keys; not schema validation':'JavaScript script syntax only; not execution or functional correctness'};
 }
-function tokens(s){return new Set((s.slice(0,24000).normalize('NFKC').toLowerCase().match(/[\p{L}\p{N}]+/gu)||[]).slice(0,4000));}
-// Compute each bounded token set once per comparison, then each unordered pair once.
-export function similarityMatrix(candidates){
-  const sets=candidates.map(r=>tokens(r.text));
+// Bound tokenization by the original 24K UTF-16 code-unit prefix and the first
+// 4000 token occurrences (not 4000 distinct tokens). No global answer cache.
+function tokens(prefix){
+  const normalized=prefix.normalize('NFKC').toLowerCase(),pattern=/[\p{L}\p{N}]+/gu;
+  // The native bulk match is faster for ordinary bounded strings; truncate its
+  // array in-place rather than copying. Large compatibility-normalization
+  // expansions use the occurrence-bounded scanner instead.
+  if(normalized.length<=32000){
+    const matched=normalized.match(pattern)??[];
+    if(matched.length>4000)matched.length=4000;
+    return new Set(matched);
+  }
+  const out=new Set();let match;
+  for(let i=0;i<4000&&(match=pattern.exec(normalized))!==null;i++)out.add(match[0]);
+  return out;
+}
+// Cache only within one comparison, by exact prefix. Preserve original label indexes;
+// excluded rows never tokenize or participate in pairs. Default includes all candidates.
+export function similarityMatrix(candidates,included=null){
+  const cache=new Map();
+  const sets=candidates.map((r,i)=>{
+    if(included&&!included[i])return null;
+    const prefix=r.text.slice(0,24000);
+    let set=cache.get(prefix);
+    if(!set){set=tokens(prefix);cache.set(prefix,set);}
+    return set;
+  });
   const rows=sets.map(()=>[]);
   for(let i=0;i<sets.length;i++)for(let j=i+1;j<sets.length;j++){
-    const a=sets[i],b=sets[j],small=a.size<=b.size?a:b,big=small===a?b:a;
-    let shared=0;for(const token of small)if(big.has(token))shared++;
-    const union=a.size+b.size-shared,tokenJaccard=union?Math.round(shared/union*1000)/1000:null;
+    const a=sets[i],b=sets[j];
+    if(a===null||b===null)continue;
+    let tokenJaccard;
+    if(a===b)tokenJaccard=a.size?1:null;
+    else{
+      const small=a.size<=b.size?a:b,big=small===a?b:a;
+      let shared=0;for(const token of small)if(big.has(token))shared++;
+      const union=a.size+b.size-shared;
+      tokenJaccard=union?Math.round(shared/union*1000)/1000:null;
+    }
     rows[i].push({candidateId:`C${j+1}`,tokenJaccard});
     rows[j].push({candidateId:`C${i+1}`,tokenJaccard});
   }
@@ -84,5 +114,19 @@ export function similarityMatrix(candidates){
 export function similarities(r,candidates,i){
   return similarityMatrix(candidates.map((other,j)=>i===j?r:other))[i];
 }
-// Same Unicode code-point count as [...text].length without allocating the array.
-export function characterCount(text){let count=0;for(const _ of text)count++;return count;}
+// Exactly the code-point count of [...text].length, including lone surrogates.
+// Most model output is BMP; the first high-surrogate search is native and no
+// intermediate string/array allocation is needed.
+export function characterCount(text){
+  const first=text.search(/[\uD800-\uDBFF]/);
+  if(first<0)return text.length;
+  let count=text.length;
+  for(let i=first;i+1<text.length;i++){
+    const a=text.charCodeAt(i);
+    if(a>=0xD800&&a<=0xDBFF){
+      const b=text.charCodeAt(i+1);
+      if(b>=0xDC00&&b<=0xDFFF){count--;i++;}
+    }
+  }
+  return count;
+}

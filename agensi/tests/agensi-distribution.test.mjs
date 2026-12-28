@@ -437,3 +437,46 @@ test('RC101 loopback: source and isolated bundle recover once after a valid 503 
     assert.equal(calls,4);
   }finally{await new Promise(r=>server.close(r));}
 });
+
+test('RC102 loopback: source and isolated bundle preserve long Unicode diagnostics and exact grouping',async()=>{
+  const prefix='Türkçe ＡＢＣ 🦊 '.repeat(2200);
+  const texts=[prefix+'first',' '+prefix+'first ',prefix+'different',prefix+'first'];
+  const server=await listen(11434,async(req,res)=>{
+    const b=await body(req),i=Number(b.model.slice(-1));
+    res.end(JSON.stringify({message:{role:'assistant',content:texts[i]},done:true,done_reason:i===3?'length':'stop'}));
+  });
+  try{
+    const options={stdin:JSON.stringify({prompt:'fixture',targets:texts.map((_,i)=>({id:'m'+i,provider:'ollama',model:'fixture-'+i})),maxConcurrency:2})};
+    const stableDiagnostics=r=>r.diagnostics.map(({latencyMs,...row})=>row);
+    const s=await runSource('race',[],options),b=await runIsolated('race',[],options);
+    assert.equal(s.code,0,s.stdout);assert.equal(b.code,0,b.stdout);
+    const source=JSON.parse(s.stdout),bundled=JSON.parse(b.stdout);
+    assert.deepEqual(stableDiagnostics(source),stableDiagnostics(bundled));
+    assert.deepEqual(bundled.diagnostics.map(r=>r.exactMatchWith),[['C2'],['C1'],[],[]]);
+    assert.deepEqual(bundled.diagnostics.map(r=>r.characters),texts.map(text=>[...text].length));
+    // Leading whitespace can shift the original UTF-16 prefix cutoff by one unit.
+    // Compare to the independently calculated lexical contract, not trimmed equality.
+    const tokens=text=>new Set((text.slice(0,24000).normalize('NFKC').toLowerCase().match(/[\p{L}\p{N}]+/gu)||[]).slice(0,4000));
+    const a=tokens(texts[0]),bset=tokens(texts[1]),union=new Set([...a,...bset]).size;
+    assert.equal(bundled.diagnostics[0].lexicalSimilarity[0].tokenJaccard,Math.round([...a].filter(v=>bset.has(v)).length/union*1000)/1000);
+    assert.equal(bundled.diagnostics[0].lexicalSimilarity[1].tokenJaccard,1); // untrimmed equal prefix, distinct suffix
+    assert.equal(bundled.diagnostics[3].lexicalSimilarity.length,0);
+  }finally{await new Promise(r=>server.close(r));}
+});
+test('RC102 loopback: source and isolated bundle reject duplicate key after large escaped string',async()=>{
+  const content=JSON.stringify('escaped " \\ 🦊 {"done":true} '.repeat(2000));
+  const server=await listen(11434,async(req,res)=>{
+    await body(req);
+    res.end('{"message":{"content":'+content+'},"done":true,"\\u0064one":true,"done_reason":"stop"}');
+  });
+  try{
+    const options={stdin:JSON.stringify({prompt:'fixture',targets:[{id:'a',provider:'ollama',model:'fixture'}]})};
+    for(const run of [runSource,runIsolated]){
+      const result=await run('race',[],options);
+      assert.equal(result.code,2,result.stdout);
+      const r=JSON.parse(result.stdout);
+      assert.equal(r.results[0].error,'invalid_json');assert.equal(r.provisionalTargetId,null);
+      assert.ok(!result.stdout.includes('escaped'));
+    }
+  }finally{await new Promise(r=>server.close(r));}
+});

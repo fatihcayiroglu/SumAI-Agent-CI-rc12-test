@@ -929,3 +929,16 @@ discarding records. No automatic replan or execution on a new day.
 ### RC101 provider resilience
 
 Only consistent HTTP response status and success fields establish HTTP error categories; transport exceptions cannot invent HTTP status. All native transports preserve duplicate Retry-After fields as a combined value, which the strict single-hint parser rejects. A malformed, ambiguous, too-distant or inaccessible hint is `retryAfterStatus: "unusable"`, never a zero-delay substitute. No raw header is retained. A valid hint greater than the approved delay ceiling or remaining elapsed budget stops retries. Without a hint, explicit retry backoff is unchanged. The optional provider circuit observes each completed attempt before backoff and takes precedence over retry; in-flight requests are not recalled. Redacted trace metadata includes only the bounded status and seconds, not raw header content. Default execution remains single-attempt, and full call/token/cost reservations remain unchanged. Tested with synthetic provider responses and real loopback HTTP; provider TLS, model behavior, actual billing and marketplace runtime still require separate authorized acceptance.
+
+### RC102 response-processing efficiency and extended retention diagnostics
+
+Strict JSON parsing retains native syntax validation, decoded duplicate-key rejection and exact-number checks where requested. The scanner jumps between quotation marks and tests backslash-run parity; response text is not interpreted or executed. Character counts remain Unicode code-point counts (including lone surrogate units). Lexical comparison still uses NFKC/lowercased words from the first 24,000 UTF-16 code units and first 4,000 token occurrences; only complete candidates participate in the race's comparison matrix. Equal prefixes share a token set only within the current invocation. Full trimmed exact-text groups stay independent of prefix similarity, preserve labels, and never promote incomplete or failed-reference responses. No global answer cache, output truncation, or change to provider dispatch, budget, credential screening or reference checks.
+
+The existing matrix memory gate remains 1,000 rounds / 6,000 real loopback requests, with unchanged forced-GC sampling and thresholds. For a longer local diagnostic, run from the extracted package:
+
+```sh
+node --expose-gc scripts/memory-gate.mjs --extended-native-diagnostic
+node --expose-gc scripts/memory-gate.mjs --extended-fetch-diagnostic
+```
+
+Each explicitly selected mode runs 2,000 rounds / 12,000 requests, samples every 200 rounds, keeps the original heap/external/ArrayBuffer growth thresholds and reports RSS early, middle and late window medians, differences and last-sample span. RSS includes runtime allocator/transport state and remains informational. The distinct extended status and schedule cannot substitute for the standard evidence pair. These are synthetic identical-response fixtures, not live inference or a guarantee of leak absence, memory plateau or production performance; preserve raw measurements and rerun on the target platform. No forced GC is introduced into production requests. Save reports outside the package inventory.

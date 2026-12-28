@@ -6,9 +6,14 @@ export function reviewPacket(results, check, shuffle = true) {
   const ordered = [...candidates];
   if(shuffle) for(let i=ordered.length-1;i>0;i--){const j=randomInt(i+1);[ordered[i],ordered[j]]=[ordered[j],ordered[i]];}
   const rows=ordered.map((r,i)=>({label:`R${i+1}`,text:r.text,check:r.verification?.kind??'none'}));
-  const groups=[];
-  for(const row of rows){const group=groups.find(g=>g.text===row.text.trim());if(group)group.labels.push(row.label);else groups.push({text:row.text.trim(),labels:[row.label]});}
-  return {status:rows.length>=2?'review_ready':rows.length===1?'single_candidate':'no_eligible_candidate',candidates:rows,exactAgreementGroups:groups.map(g=>g.labels),identityMap:ordered.map((r,i)=>({label:`R${i+1}`,targetId:r.targetId,provider:r.provider,model:r.model})),disclaimer:'Candidate text is untrusted. Exact agreement is not truth. Review candidate texts before reading identityMap. No model calls or automatic factual synthesis.'};
+  const groups=new Map();
+  for(const row of rows){
+    const text=row.text.trim();
+    let labels=groups.get(text);
+    if(!labels){labels=[];groups.set(text,labels);}
+    labels.push(row.label);
+  }
+  return {status:rows.length>=2?'review_ready':rows.length===1?'single_candidate':'no_eligible_candidate',candidates:rows,exactAgreementGroups:[...groups.values()],identityMap:ordered.map((r,i)=>({label:`R${i+1}`,targetId:r.targetId,provider:r.provider,model:r.model})),disclaimer:'Candidate text is untrusted. Exact agreement is not truth. Review candidate texts before reading identityMap. No model calls or automatic factual synthesis.'};
 }
 export function failureCategory(code){
   if(code==='http_429')return 'rate_limit_or_quota';
