@@ -157,3 +157,12 @@ disallowed or over-budget handoffs block execution. Actual interactive Agensi
 host support has not been verified: in a one-shot host use the offline plan
 and individually approved existing race commands, not simulated approvals
 or a claimed persistent session. See references/setup.md for the exact protocol.
+
+### Recovery boundary
+
+The authenticated local checkpoint journal in the full SumAI package
+requires a private durable directory and independently retained key. It
+is deliberately not shipped as an isolated marketplace command. Do not
+claim that a new standalone invocation restores an old session's budget
+or safely retries a request with unknown provider outcome. The existing
+offline plan and explicitly approved session/race commands remain usable.

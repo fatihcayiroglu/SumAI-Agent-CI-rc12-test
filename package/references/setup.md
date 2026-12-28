@@ -703,3 +703,80 @@ or invoice cap. Reopening a session does not restore past reservations.
 Model responses remain untrusted and framing does not guarantee resistance to
 prompt injection. Actual marketplace host interactive support and live provider
 behavior require separate verification.
+
+## RC97 — local authenticated workflow checkpoints
+
+The RC96 process-local workflow session remains the default. A trusted local
+host that can maintain an existing private directory on a stable local
+filesystem can opt into `createDurableWorkflowSession` from
+`scripts/workflow-journal.mjs`. This is a host API, not a marketplace command.
+The same complete RC96 workflow (including explicit handoffs, targets,
+consents and limits) is required on creation and resume.
+
+- Create a dedicated, empty directory and generate an independent random
+  32-byte key (64 lowercase hexadecimal characters), e.g.
+  `randomBytes(32).toString('hex')` in a trusted local host. Retain the key
+  separately in secure storage. Never pass it to a model, log it, put it in
+  the workflow, or reuse a provider API key. Losing it prevents recovery.
+- Call `await createDurableWorkflowSession(workflow, {directory,key,
+  mode:'create',durability:'strict'})`. Each preparation and approval
+  follows the RC96 protocol, with a fresh exact preview and explicit
+  execution/handoff approval. No resume approval is inherited.
+- Before any stage dispatch, write and synchronize an authenticated,
+  exclusive, no-overwrite reservation for all approved calls, cloud calls,
+  output tokens and exact decimal estimate terms. Revalidate after storage
+  I/O; changed or expired plans block without dispatch/refund. After a
+  complete, eligible response, authenticate and publish the outcome
+  before returning that response to the host. Failed or stopped active
+  stages are terminal and retain their reservation. A competing process
+  cannot publish the same stage reservation.
+- To reopen, call the same API with `mode:'resume'`, the same workflow,
+  directory, durability, configuration and key. Stored full-pool
+  estimates remain included; future base requests and new handoff context
+  are replanned against the original aggregate limits. A reservation
+  without a valid outcome is marked **dispatch uncertain** and is never
+  replayed (even if a provider may not have received it).
+- For an already completed stage whose text is still required in a future
+  handoff, the host must independently retain the exact selected result
+  in its own secure storage and explicitly supply
+  `recoveryOutputs:[{stageId:'draft',text:exactSelectedText}]` on resume.
+  The journal checks the keyed output fingerprint. Missing/changed/extra
+  text is refused without starting a new reservation. The new receiving
+  stage still requires exact-preview consent and passes the original
+  inherited privacy rules. Ordering-only dependencies need no text.
+- A stop between stages or a process exit after a committed completion
+  leaves a resumable prefix; no active uncertain call is retried. Inspect
+  `status()` for restored reservation totals, stages and uncertainty.
+  A publication conflict or write/flush failure is fail-closed; reload the
+  journal for authoritative local status rather than retrying the call.
+  Do not delete reservation files to override this behavior.
+
+The JSON records contain stage identifiers, full-pool usage estimates,
+outcome metadata and HMAC-SHA-256 fingerprints. They do not contain raw
+prompts, context, responses, approval IDs, journal or provider keys.
+Provider key configuration and the custom endpoint configuration are
+bound to the workflow by a keyed fingerprint; configuration/key changes
+require a separately reviewed new workflow, not resetting the journal.
+The key and any separately retained raw outputs remain the host's
+responsibility. Provider credential screening is bounded to known keys,
+not general secret detection.
+
+Strict durability requires exclusive publication and successful content and
+directory synchronization. Some filesystems/platforms (including Windows
+configurations where Node cannot flush a directory) do not support this;
+strict mode then refuses rather than claiming durability. For workflows
+whose targets are **all local**, a host may explicitly opt into
+`durability:'process_crash_only'`: unsupported directory synchronization
+is accepted, but hard-link publication and content sync still must succeed.
+It does not claim protection against host crash/power loss. Neither mode
+proves physical media write durability; use trusted stable local storage.
+
+This is a per-workflow journal, not a distributed exactly-once provider
+protocol, verified invoice, commercial quota, authenticated user identity,
+automatic retry or account-wide budget. A provider may have billed a
+request with an unknown result. Deliberate deletion/rollback of an entire
+valid journal prefix or compromise of the host/key is outside the
+guarantee; no anti-rollback authority is available. The actual persistent
+filesystem and key-management behavior of the Agensi host have not been
+established, so this host-only module is deliberately excluded from
+the isolated marketplace ZIP; the RC96 session/plan commands remain.

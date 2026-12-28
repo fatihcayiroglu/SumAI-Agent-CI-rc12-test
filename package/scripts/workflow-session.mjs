@@ -77,16 +77,28 @@ function prepareGraph(raw,environment,time){
 // The approval identifier binds a preview within this object, not a signature or
 // identity check. A trusted host must present the exact prompt and full audience
 // to a human, obtain consent, and never feed model output into approval methods.
-export function createWorkflowSession(raw,{env=process.env,now=Date.now,fetcher=fetch}={}){
+export function createWorkflowSession(raw,options={}){
+  return createSession(raw,options,null);
+}
+// Trusted local integration only. Checkpoint adapter is not a request/CLI field.
+// The durable store authenticates and validates the restoration before calling this.
+export function createCheckpointedWorkflowSession(raw,options,checkpoint){
+  return createSession(raw,options,checkpoint);
+}
+function createSession(raw,{env=process.env,now=Date.now,fetcher=fetch}={},checkpoint){
+
   const environment=snapshotEnv(env);
   const graph=prepareGraph(raw,environment,checkedTime(now));
-  const {input,stages,byId,origins,incoming,keys}=graph;
-  let index=0,state='ready',reason=null,pending=null;
-  const used=[],terms=[],outcomes=[],outputs=new Map();
+  const {input,stages,byId,origins,incoming}=graph;
+  const keys=[...graph.keys,...(checkpoint?.secrets??[])];
+  const restored=checkpoint?.restored;
+  let index=restored?.index??0,state=restored?.state??'ready',reason=restored?.reason??null,pending=null;
+  const used=restored?.used??[],terms=restored?.terms??[],outcomes=restored?.outcomes??[],outputs=restored?.outputs??new Map();
   const controller=new AbortController();
   const status=()=>({status:state,reason,nextStageId:state==='ready'||state==='awaiting_approval'?stages[index]?.id??null:null,
     reserved:{...sumReservation(used),estimatedUsd:sumCosts(terms).value},limits:clone(input.limits),stages:clone(outcomes),
-    disclaimer:'Process-local estimated full-pool reservations are never refunded. Not a verified bill, persistent quota or commercial entitlement.'});
+    ...(checkpoint?{checkpoint:{durability:checkpoint.durability,scope:'single_workflow_journal'}}:{}),
+    disclaimer:checkpoint?'Journal-backed estimated full-pool reservations are never refunded. Not a verified bill or account-wide quota; uncertain dispatch is not replayed.':'Process-local estimated full-pool reservations are never refunded. Not a verified bill, persistent quota or commercial entitlement.'});
   function terminate(s,r){state=s;reason=r;pending=null;outputs.clear();}
   function stop(){
     if(!['completed','blocked','stopped'].includes(state)){controller.abort();terminate('stopped','operator_stopped');}
@@ -122,6 +134,8 @@ export function createWorkflowSession(raw,{env=process.env,now=Date.now,fetcher=
       return {status:state,approvalId:pending.approvalId,...clone(candidate.preview),requiresHandoffApproval:candidate.preview.handoffs.length>0};
     }catch(e){terminate('blocked',safeCode(e));return status();}
   }
+  const samePlan=(left,right)=>JSON.stringify(left.preview)===JSON.stringify(right.preview)&&
+    JSON.stringify(left.detail.amounts.map(x=>[String(x.n),x.scale]))===JSON.stringify(right.detail.amounts.map(x=>[String(x.n),x.scale]));
   async function approveNext(rawApproval){
     if(state!=='awaiting_approval'||!pending)throw fail('workflow_no_pending_approval');
     const approval=snapshotRequest(rawApproval,'invalid_workflow_approval');
@@ -131,40 +145,64 @@ export function createWorkflowSession(raw,{env=process.env,now=Date.now,fetcher=
     catch(e){terminate('blocked',safeCode(e));return status();}
     // Revalidate against today's rates/privacy/evidence and remaining reservations.
     // Require a new preview if any dispatch-affecting or displayed plan changed.
-    if(JSON.stringify(current.preview)!==JSON.stringify(pending.preview)||
-       JSON.stringify(current.detail.amounts.map(x=>[String(x.n),x.scale]))!==JSON.stringify(pending.detail.amounts.map(x=>[String(x.n),x.scale]))){
+    if(!samePlan(current,pending)){
       pending=null;state='ready';return {status:'reapproval_required',reason:'workflow_plan_changed',stageId:stages[index].id};
     }
     pending=null;state='running';
     const stage=stages[index];
-    used.push(reservation(current.detail.planned));terms.push(...current.detail.amounts);
+    const reserved=reservation(current.detail.planned),amounts=current.detail.amounts;let ticket,blocked=null;
+    if(checkpoint){
+      try{ticket=await checkpoint.reserve({index,stageId:stage.id,reservation:reserved,terms:amounts});}
+      catch(e){terminate('blocked',safeCode(e));return status();}
+      // Durable I/O can take time. Never send a changed or expired plan after
+      // writing the reservation; keep that reservation even if no call follows.
+      if(state!=='stopped'){
+        try{const fresh=build();if(!samePlan(current,fresh))blocked='workflow_plan_changed_after_reservation';else current=fresh;}
+        catch(e){blocked=safeCode(e);}
+      }
+    }
+    used.push(reserved);terms.push(...amounts);
+    async function finish(outcome,result=null){
+      if(checkpoint){
+        try{await checkpoint.finish(ticket,outcome,result);}
+        catch(e){terminate('blocked',safeCode(e));return false;}
+      }
+      outcomes.push(outcome);return true;
+    }
+    async function halt(outcome,why){
+      const done=await finish(outcome);
+      if(done&&state!=='stopped')terminate('blocked',why);
+      return status();
+    }
+    if(state==='stopped')return halt({id:stage.id,status:'stopped'},'operator_stopped');
+    if(blocked)return halt({id:stage.id,status:'error',reason:blocked},blocked);
     let report;
     try{
       // Pin only validation time to the revalidated preview; deadlines/retries
       // continue using the actual host clock. Nothing can dispatch twice.
       report=await race(current.request,{env:environment,fetcher,now,validationNow:()=>current.time,signal:controller.signal});
     }catch(e){
-      outcomes.push({id:stage.id,status:'error',reason:safeCode(e)});
-      if(state!=='stopped')terminate('blocked',safeCode(e));
-      return status();
+      return halt({id:stage.id,status:'error',reason:safeCode(e)},safeCode(e));
     }
-    if(state==='stopped'){outcomes.push({id:stage.id,status:'stopped'});return status();}
+    if(state==='stopped')return halt({id:stage.id,status:'stopped'},'operator_stopped');
     const selected=report.results.find(r=>r.targetId===report.provisionalTargetId);
     if(!isComplete(selected)||typeof selected.text!=='string'||!selected.text.trim()||containsCredential(selected.text,keys)||
        !['not_requested','passed'].includes(report.verificationStatus)){
-      outcomes.push({id:stage.id,status:'no_complete_candidate'});terminate('blocked','workflow_no_complete_candidate');return status();
+      return halt({id:stage.id,status:'no_complete_candidate'},'workflow_no_complete_candidate');
     }
     // Candidate is still provisional unless verified by a limited supplied check.
     // Never pass alternative outputs, raw reports or any model-controlled fields.
     const result={targetId:selected.targetId,provider:selected.provider,model:selected.model,text:selected.text,
       verificationStatus:report.verificationStatus,selectionStatus:'provisional_complete'};
-    if(input.handoffs.some(h=>h.from===stage.id))outputs.set(stage.id,result);
-    outcomes.push({id:stage.id,status:'completed',targetId:result.targetId,verificationStatus:result.verificationStatus});
+    if(!await finish({id:stage.id,status:'completed',targetId:result.targetId,verificationStatus:result.verificationStatus},result))return status();
     index++;
-    if(index===stages.length)terminate('completed',null);else state='ready';
+    if(state!=='stopped'){
+      if(input.handoffs.some(h=>h.from===stage.id))outputs.set(stage.id,result);
+      if(index===stages.length)terminate('completed',null);else state='ready';
+    }
     return {status:'stage_completed',stageId:stage.id,result:clone(result),session:status()};
   }
-  return Object.freeze({initialPlan:clone({...graph.base,sessionHandoffs:input.handoffs,execution:'not_run'}),status,prepareNext,approveNext,stop});
+  return Object.freeze({initialPlan:clone({...graph.base,sessionHandoffs:input.handoffs,execution:'not_run',...(checkpoint?{checkpoint:{durability:checkpoint.durability,restoredStages:index,state}}:{})}),status,prepareNext,approveNext,stop});
 }
 
 // Local persistent-stdin protocol. Each LF-delimited JSON command is bounded,

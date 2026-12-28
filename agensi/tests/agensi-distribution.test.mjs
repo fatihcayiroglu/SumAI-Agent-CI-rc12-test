@@ -123,6 +123,7 @@ test('every shipped script is self-contained and traceable to its source modules
 test('the build refuses excluded modules and unsupported module syntax',()=>{
   assert.throws(()=>bundle('isolated-test',{version:'x'}),/excluded/);
   assert.throws(()=>bundle('task-orchestrator',{version:'x'}),/excluded/);
+  assert.throws(()=>bundle('workflow-journal',{version:'x'}),/excluded/);
 });
 
 test('no credential-like material or private build state is shipped',()=>{

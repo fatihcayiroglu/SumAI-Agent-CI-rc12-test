@@ -30,6 +30,7 @@ export const ENTRIES=Object.freeze(['race','judge','combined','doctor','quicksta
 // Package files deliberately NOT shipped, with the reason recorded in the build report.
 export const EXCLUDED_SCRIPTS=Object.freeze({
   'isolated-test':'runs candidate-supplied code in a child process; candidate-code execution stays disabled for marketplace buyers',
+  'workflow-journal':'requires a private durable local directory and an independently retained authentication key; isolated marketplace scripts cannot provide that trust boundary',
   'task-orchestrator':'commercial task accounting needs a signed SumAI entitlement and a local usage ledger; Agensi exposes no entitlement or quota API to bind them to a purchase (owner decision)',
   'commercial-gate':'see task-orchestrator',
   'usage-accounting':'see task-orchestrator',
