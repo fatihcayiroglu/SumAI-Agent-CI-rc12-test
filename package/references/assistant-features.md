@@ -142,3 +142,30 @@ embeddings and calls no model. Standard input is one operation:
   something, so do not rely on them alone.
 - Of two notes that contradict each other the newer one is used and the older one is named. After 180 days a note is marked old.
 - `localOnly` notes are withheld unless `cloud` is `false`. At most 300 notes of 600 characters; a full list refuses new notes.
+
+## RC109 — tools and workflows
+
+`scripts/tools.mjs` (*offline*) runs one built-in tool on text: `{"tool":"table","input":{"text":"name,amount\na,3"}}`.
+`--list` names them. They open no file, no connection and no process.
+
+| Tool | Input | Result |
+| --- | --- | --- |
+| `calculate` | `expression` | exact arithmetic with fractions |
+| `table` | `text` (CSV), `output`, `separator` | column sums and ranges, JSON or a Markdown table |
+| `json` | `text`, `path` or `schema` | the value, or the first place that breaks the schema |
+| `text` | `text`, `find` | counts, kinds of sensitive data, or matching lines |
+| `compare` | `before`, `after` | changed lines |
+| `code_check` | `text` | syntax problems; the code is not run |
+
+`scripts/automation.mjs` (*offline*) runs `{"workflow":{"name","inputs","steps"},"inputs":{}}`. A step is
+`{"id","tool","input","onError":"stop"|"skip","retries":0-2}`; text may use `{{step_id}}` and `{{input.name}}`.
+`--check` validates a workflow and shows which steps need approval. `--next` gives the next time of
+`{"every":"hour"|"day"|"week","at":"09:00","weekday":1-7,"timeZone":"Europe/Istanbul"}` after a moment; it starts nothing.
+
+- Steps are fixed before the start. No result can add a step, a tool or a target.
+- `code_run`, `read_page`, `ask_model` and `mcp:<server>:<tool>` have effects. They never run without an approval of exactly
+  the input shown, are never set to run unasked, and steps that cost money or act on something are never retried by themselves.
+- From the command line a workflow ends at the first such step with `waiting_approval` and shows its input. The person's
+  agent may do that step with its own tools after asking. The web app runs them itself after a click.
+- Tool servers (MCP over HTTP), saved workflows, the timetable and the history exist only in the web app. Local MCP programs
+  (stdio) are not supported, because starting one runs a command on the computer. Models do not call tools by themselves.

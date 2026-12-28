@@ -207,6 +207,12 @@ pre code { padding: 0; background: none; white-space: pre; }
 .team-head select { flex: 1 1 200px; min-width: 0; }
 .team-row textarea { width: 100%; min-height: 60px; padding: 7px 9px; border: 1px solid var(--line); border-radius: 6px; background: var(--page); color: var(--ink); font-size: 14px; resize: vertical; }
 
+.tool-fields { display: grid; gap: 2px; min-width: 0; }
+.field textarea.short { min-height: 44px; }
+.tool-result { margin-top: 10px; min-width: 0; }
+.tool-text { max-height: 300px; margin: 6px 0; padding: 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--page); font: 13px/1.5 var(--mono, monospace); overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+.run-steps { padding-left: 10px; border-left: 2px solid var(--line); }
+
 /* Checked claims, sources, agents */
 .claims { display: grid; gap: 6px; padding: 0; list-style: none; overflow-wrap: anywhere; }
 .opinion { padding-left: 10px; border-left: 2px solid var(--line); }

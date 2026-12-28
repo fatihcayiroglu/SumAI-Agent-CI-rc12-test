@@ -50,9 +50,10 @@ const missing = e => /** @type {NodeJS.ErrnoException} */ (e)?.code === 'ENOENT'
 export class UserStore {
   /** @type {Map<string, {record: UserRecord, dirty: boolean, writing: Promise<void> | null}>} */
   #users = new Map();
-  /** @param {{dir: string, maxCached?: number}} options */
-  constructor({dir, maxCached = 500}) {
-    this.dir = join(dir, 'users');
+  /** @param {{dir: string, maxCached?: number, folder?: string, empty?: () => any}} options */
+  constructor({dir, maxCached = 500, folder = 'users', empty = blank}) {
+    this.dir = join(dir, folder);
+    this.empty = empty;
     this.maxCached = maxCached;
     mkdirSync(this.dir, {recursive: true, mode: 0o700});
     // Left behind only when the process died during a write; the record itself is intact.
@@ -65,12 +66,12 @@ export class UserStore {
     try {
       const raw = JSON.parse(readFileSync(this.#path(uid), 'utf8'));
       if (raw?.schemaVersion !== VERSION) throw Object.assign(new Error('unsupported_user_record'), {code: 'unsupported_user_record'});
-      return {...blank(), ...raw};
+      return {...this.empty(), ...raw};
     } catch (e) {
       // A damaged record must stop here. Starting blank would later overwrite the user's data.
       if (!missing(e)) throw Object.assign(new Error('user_record_unreadable'), {code: 'user_record_unreadable'});
     }
-    return blank();
+    return this.empty();
   }
   /** Do not keep the result across an await; call get() again. @param {string} uid */
   get(uid) {

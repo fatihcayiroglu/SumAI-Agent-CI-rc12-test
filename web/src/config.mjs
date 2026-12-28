@@ -57,6 +57,8 @@ export function loadConfig(env = process.env) {
     codeRun: env.SUMAI_CODE_RUN ? env.SUMAI_CODE_RUN === 'on' : !users,
     // Reading public web pages for a user who asked for it and approved every site.
     research: env.SUMAI_RESEARCH !== 'off',
+    // Tool servers on this computer; only where the computer belongs to the one user.
+    localTools: env.SUMAI_LOCAL_TOOLS ? env.SUMAI_LOCAL_TOOLS === 'on' : !users,
     operatorKeyUsers: env.SUMAI_OPERATOR_KEYS || 'all',
     /** @type {Record<string, string>} */
     operatorKeys: Object.fromEntries(['OPENAI_API_KEY', 'ANTHROPIC_API_KEY', 'GEMINI_API_KEY', 'DEEPSEEK_API_KEY',

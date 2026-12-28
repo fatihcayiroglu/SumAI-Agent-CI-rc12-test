@@ -97,6 +97,8 @@ export function modelList() {
   }
   return /** @type {(Model & {on: boolean})[]} */ (state.prefs.models);
 }
+/** Every model that could be called now. */
+export const usableModels = () => modelList().filter(m => provider(m.provider).key !== 'missing' && !(state.prefs.localOnly && !provider(m.provider).local)).map(({provider: p, model}) => ({provider: p, model}));
 export const selected = () => modelList().filter(m => m.on).map(({provider: p, model}) => ({provider: p, model}));
 /** Measured accuracy of one model for one task and difficulty. @param {Model} m @param {string} task @param {string} difficulty */
 export function reliability(m, task, difficulty) {

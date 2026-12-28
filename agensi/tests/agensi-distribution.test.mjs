@@ -167,6 +167,12 @@ const cases=[
   ['research',[],{urls:['https://www.tuik.gov.tr/a']}],
   ['research',['--plan'],{urls:['https://127.0.0.1/']}],
   ['research',['--plan'],{urls:['https://www.tuik.gov.tr/a'],privacy:{localOnly:true}}],
+  ['tools',[],{tool:'table',input:{text:'name,amount\na,3\nb,4.5'}}],
+  ['tools',[],{tool:'code_run',input:{code:'1'}}],
+  ['tools',['--list'],{}],
+  ['automation',[],{workflow:{name:'Report',inputs:['t'],steps:[{id:'sum',tool:'table',input:{text:'{{input.t}}'}},{id:'say',tool:'ask_model',input:{prompt:'{{sum}}'}}]},inputs:{t:'n\n1\n2'}}],
+  ['automation',['--check'],{name:'x',steps:[{id:'a',tool:'shell',input:{}}]}],
+  ['automation',['--next'],{schedule:{every:'day',at:'09:00',timeZone:'Europe/Istanbul'},after:'2026-06-01T06:00:00Z'}],
   ['memory',[],{op:'recall',query:'meeting day',scopes:['all'],items:[{id:'a',text:'The meeting day is Tuesday',scope:'all',source:{kind:'user'},createdAt:'2026-01-01',updatedAt:'2026-01-01',pinned:true}]}],
   ['memory',[],{op:'compress',turns:[{role:'user',content:'The budget is 5000 dollars. We chose PostgreSQL.'}]}],
   ['memory',[],{op:'remember',items:[],entry:{text:'password: Hunter2!x'}}],
@@ -221,7 +227,7 @@ const cases=[
 const covered=new Set(cases.map(c=>c[0]));
 // Cases that must succeed (not merely fail identically) in both builds; the rest are refusals
 // whose error codes and exit status must match.
-const OK=new Set(['memory  0','memory  1','preference-profile  0','agent-run --draft 0','agent-run --plan 0','source-check  0','source-check --prompt 0','research --plan 0','claim-check  0','claim-check --assemble 0','claim-review --plan 0','race --plan 0','race --plan 1','race --plan 2','race --plan 3','race --plan 8','race --plan 9','performance-monitor --record 0','performance-monitor --analyze 0','workflow-plan --plan 0','workflow-session --plan 0','recovery-advice --plan 0','recovery-advice --plan 1','judge --plan 0','debate --plan 0','debate --synthesis-plan 0','combined --plan 0','doctor  0','quickstart --local fixture-local 0','benchmark  1','history  0','evaluate  1','judge-calibration --calibrate 0','acceptance --plan 1','acceptance-batch --plan 1','accuracy-profile  1','quality-audit  0','trace-export  1']);
+const OK=new Set(['tools  0','tools --list 0','automation  0','automation --next 0','memory  0','memory  1','preference-profile  0','agent-run --draft 0','agent-run --plan 0','source-check  0','source-check --prompt 0','research --plan 0','claim-check  0','claim-check --assemble 0','claim-review --plan 0','race --plan 0','race --plan 1','race --plan 2','race --plan 3','race --plan 8','race --plan 9','performance-monitor --record 0','performance-monitor --analyze 0','workflow-plan --plan 0','workflow-session --plan 0','recovery-advice --plan 0','recovery-advice --plan 1','judge --plan 0','debate --plan 0','debate --synthesis-plan 0','combined --plan 0','doctor  0','quickstart --local fixture-local 0','benchmark  1','history  0','evaluate  1','judge-calibration --calibrate 0','acceptance --plan 1','acceptance-batch --plan 1','accuracy-profile  1','quality-audit  0','trace-export  1']);
 const caseIds=new Map();const counts=new Map();
 for(const c of cases){const k=`${c[0]} ${c[1].join(' ')}`;const n=counts.get(k)??0;counts.set(k,n+1);caseIds.set(c,`${k} ${n}`);}
 test('equivalence cases cover every shipped command except the timing fixture',()=>{

@@ -53,6 +53,8 @@ Every file in `scripts/` is a standalone Node.js ES module that imports only Nod
 | `scripts/agent-run.mjs [--draft\|--plan]` | A small team of models on one goal: draft steps offline, plan the full reservation, run after approval | see `references/assistant-features.md` |
 | `scripts/preference-profile.mjs` | Offline taste profile from up/down votes, kept apart from accuracy; optional `targets` reordering | see `references/assistant-features.md` |
 | `scripts/memory.mjs` | Offline notes with scopes, dates and sources: `remember`, `recall`, `compress`, `suggest`, `export`, `import` | see `references/assistant-features.md` |
+| `scripts/tools.mjs` | Offline text tools: `calculate`, `table`, `json`, `text`, `compare`, `code_check` (`--list`) | see `references/assistant-features.md` |
+| `scripts/automation.mjs` | Fixed step lists of those tools; stops before any other step (`--check`, `--next`) | see `references/assistant-features.md` |
 
 Provider IDs and environment variables are listed in `references/providers.md` and `references/setup.md`.
 

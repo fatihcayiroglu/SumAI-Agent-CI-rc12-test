@@ -29,3 +29,9 @@ export {draftTasks, checkTasks, assignModels, plannerPrompt, parseTasks} from '.
 export {agentPlan, agentRun} from '../../package/scripts/agent-run.mjs';
 export {preferenceProfile, PREFERENCE_RULES} from '../../package/scripts/preference-profile.mjs';
 export {remember, recall, compress, suggest, exportMemory, importMemory, conflictsOf, dropExpired, MEMORY_LIMITS} from '../../package/scripts/memory.mjs';
+export {TOOLS, TOOL_LIMITS, toolInfo, permission, setPermission, checkToolInput, callDigest, runBuiltIn, bounded} from '../../package/scripts/tools.mjs';
+export {checkWorkflow, startRun, advance, reopen, checkSchedule, nextRun, WORKFLOW_LIMITS} from '../../package/scripts/automation.mjs';
+export {listMcpTools, callMcpTool, mcpEndpoint} from '../../package/scripts/mcp-client.mjs';
+export {readSource} from '../../package/scripts/web-source.mjs';
+export {publicUrl} from '../../package/scripts/source-check.mjs';
+export {sensitiveKinds} from '../../package/scripts/sensitive.mjs';

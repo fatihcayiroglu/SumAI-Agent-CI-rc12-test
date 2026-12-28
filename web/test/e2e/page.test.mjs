@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {startServer, reply, json, token} from '../helpers/server.mjs';
 import {openBrowser, allowCloud, ask, engine} from '../helpers/browser.mjs';
 import {fakeWeb, wiki} from '../helpers/pages.mjs';
+import {toolServer} from '../helpers/mcp.mjs';
 import {readFileSync} from 'node:fs';
 import {PNG} from '../helpers/files.mjs';
 
@@ -822,6 +823,54 @@ test('evidence tables become cards in a narrow window and never pass thin data o
   assert.equal(await page.getByRole('cell').count() % 5, 0, 'still a table for screen readers');
   await page.setViewportSize({width: 1280, height: 800});
   assert.equal(await row.evaluate(x => getComputedStyle(x).display), 'table-row');
+});
+test('RC109: tools run, ask before an effect, and a workflow is saved, approved, stopped and continued', async t => {
+  const m = await toolServer(t), {s, page, problems, outside} = await open(t, {keys: ['openai'], handler: x => reply(x.provider, 'Toplam <b>7</b> adet.')});
+  const box = page.locator('#workspaceDialog'), yes = page.locator('dialog [data-action=yes]'), field = name => box.locator(`[name="tool-${name}"]`);
+  await page.locator('#workspaceBtn').click();
+  await box.locator('[data-tab=tools]').click();
+  await field('expression').fill('0,1 + 0,2');
+  await box.locator('#toolRun').click();
+  await box.locator('#toolOut .tool-text', {hasText: '0.3'}).waitFor();
+  // A tool server: connected after a question, its tools are off until chosen.
+  await box.locator('#serverUrl').fill(m.url);
+  await box.locator('#serverAdd').click();
+  await yes.click();
+  await box.locator('[data-server] input[type=checkbox]').click();
+  await box.locator('#toolPick option', {hasText: 'ekle'}).waitFor({state: 'attached'});
+  await box.locator('#toolPick').selectOption({label: 'ekle (Deneme sunucusu)'});
+  await box.locator('.tool-fields textarea').first().fill('elma');
+  await box.locator('#toolRun').click();
+  await page.locator('dialog .tool-text', {hasText: 'elma'}).waitFor();
+  await page.locator('dialog [data-action=""]').click();
+  await box.getByText('Çalıştırılmadı.').waitFor();
+  assert.equal(m.state.calls.length, 0);
+  await box.locator('#toolRun').click();
+  await yes.click();
+  await box.locator('#toolOut', {hasText: 'Eklendi: elma'}).waitFor();
+  assert.equal(m.state.calls.length, 1);
+  // The example workflow.
+  await box.locator('[data-tab=flows]').click();
+  await box.locator('#flowExample').click();
+  await box.locator('#flowSave').click();
+  await box.locator('[data-act=run]').click();
+  await page.locator('[name=flow-tablo]').fill('ad,adet\nelma,3\narmut,4');
+  await yes.click();
+  await page.locator('dialog .tool-text', {hasText: '"sum": "7"'}).waitFor();
+  assert.equal(s.calls.length, 0);
+  await page.locator('dialog [data-action=""]').click();
+  await box.locator('[data-run] [data-act=stop]').click();
+  await box.locator('[data-run] [data-act=retry]').click();
+  await yes.click();
+  await box.locator('.run-steps .tool-text', {hasText: 'Toplam <b>7</b> adet.'}).waitFor();
+  assert.equal(await box.locator('.run-steps b').count(), 0);
+  assert.equal(s.calls.length, 1);
+  await box.locator('[data-act=time]').click();
+  await page.locator('#flowEvery').selectOption('day');
+  await page.locator('[name=flow-tablo]').fill('a,b\n1,2');
+  await yes.click();
+  await box.getByText('Sonraki:').waitFor();
+  assert.deepEqual([problems, outside], [[], []]);
 });
 test('a reload before the sign-in link was used does not lose it', async t => {
   const s = await startServer({env: site}), {page, context} = await web.page(s.base);
