@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="tr" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark light">
+<title>SumAI Agent</title>
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="css/app.css">
+<script src="js/boot.js"></script>
+<script type="module" src="js/app.js"></script>
+</head>
+<body>
+
+<div class="gate" id="loginOverlay" hidden>
+  <form class="gate-box" id="accessForm" novalidate>
+    <h1 data-i18n="accessTitle"></h1>
+    <p class="hint" data-i18n="accessHint"></p>
+    <label class="field"><span data-i18n="accessToken"></span><input id="accessInput" type="password" autocomplete="current-password" spellcheck="false"></label>
+    <button class="btn primary" type="submit" data-i18n="accessOpen"></button>
+    <div class="gate-error" id="accessError" role="alert"></div>
+  </form>
+</div>
+
+<header class="topbar">
+  <button class="hdr-btn menu-btn" id="menuBtn" type="button" data-i18n-label="menu" aria-expanded="false" aria-controls="sidebar">☰</button>
+  <div class="brand">SumAI Agent</div>
+  <span class="tag" id="engineTag" hidden></span>
+  <div class="topbar-end">
+    <button class="hdr-btn" id="statusBtn" type="button" data-i18n-label="statusRefresh"><span class="dot" id="statusDot"></span><span id="statusText"></span></button>
+    <button class="hdr-btn" id="settingsBtn" type="button" data-i18n-label="settings">⚙️ <span class="settings-label" data-i18n="settings"></span></button>
+    <button class="hdr-btn" id="langBtn" type="button" data-i18n-label="switchLang"><span id="langLabel"></span></button>
+    <button class="hdr-btn" id="themeBtn" type="button" data-i18n-label="switchTheme"><span id="themeIcon"></span> <span id="themeLabel"></span></button>
+    <span class="user-box" id="userBox" hidden><span class="user-name" id="userName"></span><button class="hdr-btn" id="logoutBtn" type="button" data-i18n="logout"></button></span>
+  </div>
+</header>
+
+<div class="app" id="app">
+  <div class="backdrop" id="backdrop"></div>
+  <aside class="sidebar" id="sidebar">
+    <button class="btn primary new-chat" id="newChatBtn" type="button" data-i18n="newChat"></button>
+    <section>
+      <div class="side-title"><h2 data-i18n="modelsTitle"></h2><button class="link-btn" id="addModelBtn" type="button" data-i18n="addModel"></button></div>
+      <div id="modelList"></div>
+    </section>
+    <section id="routing">
+      <h2 data-i18n="routingTitle"></h2>
+      <label class="field"><span data-i18n="strategy"></span><select id="strategy"></select></label>
+      <label class="field" id="policyField"><span data-i18n="policy"></span><select id="policy"></select></label>
+      <label class="field"><span data-i18n="difficulty"></span><select id="difficulty"></select></label>
+      <label class="field"><span data-i18n="task"></span><select id="task"></select></label>
+      <div class="hint" id="strategyHint"></div>
+      <label class="check"><input type="checkbox" id="localOnly"><span data-i18n="localOnly"></span></label>
+    </section>
+    <section id="modeList">
+      <h2 data-i18n="modeTitle"></h2>
+      <div class="mode-list">
+        <button class="mode-btn" type="button" data-mode="genel" data-i18n="modeGenel"></button>
+        <button class="mode-btn" type="button" data-mode="ozet" data-i18n="modeOzet"></button>
+        <button class="mode-btn" type="button" data-mode="analiz" data-i18n="modeAnaliz"></button>
+        <button class="mode-btn" type="button" data-mode="kod" data-i18n="modeKod"></button>
+        <button class="mode-btn" type="button" data-mode="tercume" data-i18n="modeTercume"></button>
+      </div>
+    </section>
+    <section><h2 data-i18n="historyTitle"></h2><div id="histList"></div></section>
+    <section id="statsPanel" hidden><h2 data-i18n="statsTitle"></h2><div id="statsRows"></div></section>
+  </aside>
+
+  <main class="chat">
+    <div class="doc-banner" id="docBanner">📎 <span class="doc-name" id="docLabel"></span><button class="icon-btn" id="docRemove" type="button" data-i18n-label="remove">✕</button></div>
+    <div class="messages" id="messages" role="log" aria-live="polite"></div>
+    <div class="composer">
+      <div class="img-preview" id="imgPreview"><img id="imgThumb" alt=""><span class="doc-name" id="imgName"></span><button class="icon-btn" id="imgRemove" type="button" data-i18n-label="remove">✕</button></div>
+      <div class="input-row">
+        <button class="tool-btn" id="fileBtn" type="button" data-i18n-label="attachDoc">📎</button>
+        <input type="file" id="fileIn" accept=".pdf,.txt,.docx,.pptx" hidden>
+        <button class="tool-btn" id="imgBtn" type="button" data-i18n-label="attachImage">🖼️</button>
+        <input type="file" id="imgIn" accept="image/jpeg,image/png,image/webp,image/gif" hidden>
+        <textarea id="userInput" rows="1" maxlength="20000" data-i18n="inputPlaceholder" data-i18n-label="inputPlaceholder"></textarea>
+        <button class="tool-btn" id="previewBtn" type="button" data-i18n-label="previewPlan">💲</button>
+        <button class="tool-btn send" id="sendBtn" type="button" data-i18n-label="send">➤</button>
+        <button class="tool-btn stop" id="stopBtn" type="button" data-i18n-label="stop" hidden>■</button>
+      </div>
+      <div class="input-meta"><span class="input-hint" data-i18n="inputHint"></span><span id="spendTag"></span></div>
+    </div>
+  </main>
+</div>
+<div class="toast" id="toast" role="status" hidden></div>
+</body>
+</html>

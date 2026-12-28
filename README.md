@@ -2,6 +2,7 @@
 
 SumAI Agent is a Node.js multi-model orchestration skill. The maintained engine is in
 `package/`; `agensi/` builds readable, isolated buyer-facing scripts from that same source.
+[`web/`](web/README.md) is an optional local web app that runs directly on `package/`.
 Use your own explicitly configured local models or provider keys. The project does not
 provide native Agensi model inference, hosted model credits, automatic provider spending or
 a published commercial service.
