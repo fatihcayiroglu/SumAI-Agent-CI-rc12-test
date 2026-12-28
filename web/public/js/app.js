@@ -331,6 +331,7 @@ async function login(token) {
   useToken(token);
   const me = await api('GET', '/api/me');
   store(TOKEN_KEY, token);
+  clearLink();
   loadUser(me.user);
   Object.assign(state, {me, evidence: null});
   $('engineTag').textContent = me.engine;
@@ -339,7 +340,9 @@ async function login(token) {
   $('userBox').hidden = $('engineTag').hidden = false;
   showWelcome();
   drawSidebar();
-  $('userInput').value = readDraft();
+  // Something may have been typed while the server answered.
+  $('userInput').value ||= readDraft();
+  saveDraft($('userInput').value);
   resize();
   try { await refresh(); } catch (e) { showError(e); }
 }
@@ -351,7 +354,7 @@ function tokenFromLink() {
 const clearLink = () => { if (location.hash.startsWith('#token=')) history.replaceState(null, '', location.pathname); };
 async function enter(/** @type {string | null} */ token) {
   try {
-    if (token) { await login(token); clearLink(); return; }
+    if (token) { await login(token); return; }
   } catch (e) {
     useToken('');
     if (/** @type {any} */ (e)?.code === 'unauthenticated') { forgetToken(); clearLink(); }

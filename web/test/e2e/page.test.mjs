@@ -21,7 +21,7 @@ const answer = page => page.locator('.message.ai .metrics').first().waitFor();
 
 test('nothing leaves without consent; afterwards the answer shows cost, tokens, time, reason and missing evidence', async t => {
   const {s, page, problems, outside} = await open(t);
-  assert.ok(!page.url().includes('token'), 'the token leaves the address bar');
+  await page.waitForFunction(() => !location.href.includes('token')); // the token leaves the address bar
   await ask(page, 'Merhaba');
   await page.locator('dialog [data-action=""]').click();
   assert.equal(s.calls.length, 0);
@@ -674,4 +674,18 @@ test('a reload before the sign-in link was used does not lose it', async t => {
   await page.reload();
   await page.locator('#userName', {hasText: 'ayse'}).waitFor();
   await page.waitForFunction(() => !location.href.includes('token'));
+});
+test('a question typed while the server still answers the sign-in is kept', async t => {
+  const {page} = await open(t);
+  let held;
+  await page.route('**/api/me', route => { held = route; }, {times: 1});
+  await page.reload();
+  while (!held) await page.waitForTimeout(20);
+  await page.locator('#userInput').fill('erken yazılan soru');
+  await held.continue();
+  await page.locator('.quick-card').first().waitFor();
+  assert.equal(await page.locator('#userInput').inputValue(), 'erken yazılan soru');
+  await page.reload();
+  await page.locator('.quick-card').first().waitFor();
+  assert.equal(await page.locator('#userInput').inputValue(), 'erken yazılan soru', 'and is saved as a draft');
 });
