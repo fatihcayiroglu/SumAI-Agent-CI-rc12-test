@@ -364,3 +364,19 @@ later generated data exceeds context or aggregate estimated limits. No refunds
 of full-pool reservations, persistent resume, or commercial quota enforcement.
 The host must redact private prompt/result previews from logs. See
 references/setup.md for the complete protocol and limitations.
+
+### Local authenticated crash recovery (RC97)
+
+Trusted local host integrations can opt into
+`createDurableWorkflowSession` in `scripts/workflow-journal.mjs` with a
+dedicated private directory, independently generated retained 256-bit key,
+and explicit create/resume mode. Use strict durability for cloud stages;
+local-only users can explicitly accept process-crash-only durability.
+Each full-pool reservation is exclusively persisted and revalidated before
+dispatch; an uncertain or terminal active stage is never replayed/refunded.
+On resume provide the same workflow/configuration and separately retained
+exact outputs for future handoffs, then obtain fresh human consent.
+Journal metadata has keyed fingerprints but no raw prompts/results/keys.
+This is per-workflow estimated accounting, not a global budget, invoice,
+distributed exactly-once protocol or anti-rollback authority. The
+marketplace bundle excludes the host-only journal. See references/setup.md.
