@@ -380,3 +380,15 @@ Journal metadata has keyed fingerprints but no raw prompts/results/keys.
 This is per-workflow estimated accounting, not a global budget, invoice,
 distributed exactly-once protocol or anti-rollback authority. The
 marketplace bundle excludes the host-only journal. See references/setup.md.
+
+### Offline recovery advice (RC98)
+
+Use `scripts/recovery-advice.mjs --plan` to analyze a previous race report
+and compare caller-declared replacement requests. It retains the full
+original reservation, recomputes limited checks and excludes failed
+providers, attempted models, weakened policies and changed context audiences.
+Unknown dispatch, cancellation, security incidents and safety/tool-response
+holds require manual review; do not try to bypass them. A recommended
+alternative is not an approved request. Choose at most one, replan and
+obtain fresh explicit approval. No command execution or automatic retry,
+and no authenticated history or invoice guarantee. See references/setup.md.
