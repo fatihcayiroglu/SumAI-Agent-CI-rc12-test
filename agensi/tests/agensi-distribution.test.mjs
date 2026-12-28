@@ -260,3 +260,20 @@ test('loopback: local-only privacy refuses a cloud target before any connection'
   const r=await runIsolated('race',[],{stdin:JSON.stringify({...localPair,targets:[{id:'a',provider:'ollama',model:'alpha'},{id:'c',provider:'openai',model:'gpt-x'}],allowCloud:true,rates:{c:rate},privacy:{mode:'local_only'}}),env:{OPENAI_API_KEY:'fixture-openai-key-not-real'}});
   assert.equal(r.code,1);assert.equal(JSON.parse(r.stdout).error,'privacy_local_only_violation');assert.equal(seen.length,0);
 }));
+
+test('accuracy-cost plan has the same evidence and order in the standalone Agensi script',async()=>{
+  const request={prompt:'fixture arithmetic',targets:[{id:'a',provider:'ollama',model:'model-a'},{id:'b',provider:'ollama',model:'model-b'}],mode:'fallback',routing:{
+    policy:'accuracy-cost',task:'math',minAccuracyPercent:80,accuracyProfile:{schemaVersion:1,task:'math',caseCount:20,models:[
+      {provider:'ollama',model:'model-a',correct:10,incorrect:10,incomplete:0,error:0,notCalled:0,missing:0},
+      {provider:'ollama',model:'model-b',correct:18,incorrect:2,incomplete:0,error:0,notCalled:0,missing:0}
+    ]}
+  }};
+  const options={stdin:JSON.stringify(request)};
+  const source=await runSource('race',['--plan'],options);
+  const bundled=await runIsolated('race',['--plan'],options);
+  assert.equal(source.code,0,source.stderr);assert.equal(bundled.code,0,bundled.stderr);
+  const plan=JSON.parse(bundled.stdout);
+  assert.deepEqual(plan,JSON.parse(source.stdout));
+  assert.deepEqual(plan.targets.map(t=>t.targetId),['b','a']);
+  assert.equal(plan.routing.decision.thresholdMet,true);
+});

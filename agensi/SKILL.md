@@ -52,6 +52,10 @@ Provider IDs and environment variables are listed in `references/providers.md` a
 4. For two or more complete answers, review `review.candidates` (randomly labeled) before reading `review.identityMap`. Agreement is not proof.
 5. Only if the user explicitly asks for an extra model review: build a judge request from the real candidates, run `judge.mjs --plan`, get separate approval for the data transfer, judge model and cost, then run it. The judge must use a different provider from every candidate. Its verdict is advisory.
 
+## Accuracy-cost routing
+
+When the user supplies independently labeled prior results, build their task-specific profile using `accuracy-profile.mjs` and choose `routing.policy: "accuracy-cost"` with that `accuracyProfile`, matching `task`, explicit integer `minAccuracyPercent` (1–100) and optional `minSamples` (10–200). Show the offline plan's `routing.decision` and ranked models. Among sufficiently sampled models meeting the threshold, lower known estimated cloud cost comes first; weak and unmeasured targets come later. A threshold is a preference, not guaranteed quality: fallback can still try other approved models. Unknown estimates are not zero, and local execution still costs hardware/energy. Do not invent performance data or use simulated test counts as real results. Session stickiness, operational history and task-fit declarations cannot be combined with this policy. All consent, privacy and worst-case budget limits still apply. See setup.
+
 ## Privacy routing
 
 Add `"privacy":{"mode":"local_only"}` to refuse every cloud target before dispatch, or `{"mode":"allowlist","allowedProviders":["ollama","anthropic"]}` to restrict providers. Optional provider attestations and retention requirements are documented in `references/setup.md`; SumAI does not verify provider privacy claims itself, and unverified requirements are refused rather than assumed.

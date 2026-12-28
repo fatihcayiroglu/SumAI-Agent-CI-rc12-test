@@ -25,7 +25,7 @@ export function buildProfile(input,env=process.env){
   if(e.models.some(m=>!providers.includes(m.provider)))throw fail(); // custom identity is endpoint dependent
   return {schemaVersion:1,task:source.task,caseCount:e.caseCount,models:e.models.map(m=>({provider:m.provider,model:m.model,...Object.fromEntries(outcomes.map(k=>[k,m[k]]))}))};
 }
-export function accuracyOrder(configs,profile,task,minSamples=10){
+export function accuracyEvidence(configs,profile,task,minSamples=10){
   let safeConfigs,safeProfile;
   try{safeConfigs=snapshotRequest(configs,'invalid_accuracy_profile');safeProfile=snapshotRequest(profile,'invalid_accuracy_profile');}catch{throw fail();}
   if(!Array.isArray(safeConfigs)||!hasDenseEntries(safeConfigs)||safeConfigs.length<1||safeConfigs.length>100||safeConfigs.some(p=>!p||typeof p!=='object'||Array.isArray(p)||typeof p.id!=='string'||typeof p.model!=='string'))throw fail();
@@ -37,6 +37,10 @@ export function accuracyOrder(configs,profile,task,minSamples=10){
   }
   const get=p=>seen.get(key(p.id,p.model));
   const eligible=p=>{const m=get(p);return m&&safeProfile.caseCount>=minSamples&&m.correct+m.incorrect+m.incomplete+m.error>=minSamples;};
+  return {configs:safeConfigs,caseCount:safeProfile.caseCount,get,eligible};
+}
+export function accuracyOrder(configs,profile,task,minSamples=10){
+  const {configs:safeConfigs,get,eligible}=accuracyEvidence(configs,profile,task,minSamples);
   // Shared denominator; all missing, incomplete and failed cases count against accuracy.
   // Unsampled models keep their slots; equal observed accuracy preserves input order.
   const ranked=safeConfigs.filter(eligible).sort((a,b)=>get(b).correct-get(a).correct);
