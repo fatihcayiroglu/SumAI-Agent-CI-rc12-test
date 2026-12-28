@@ -1,6 +1,6 @@
 # SumAI Agent — web arayüzü
 
-SumAI Agent'ı tarayıcıdan kullanmak için küçük bir sunucu ve sayfa. Motor bu depodaki [`../package`](../package) klasörüdür (1.0-rc109): kopyası çıkarılmaz, değiştirilmez ve yalnızca [`src/engine.mjs`](src/engine.mjs) üzerinden kullanılır. `package/` ve `agensi/` bu klasöre bağımlı değildir.
+SumAI Agent'ı tarayıcıdan kullanmak için küçük bir sunucu ve sayfa. Motor bu depodaki [`../package`](../package) klasörüdür (1.0-rc110): kopyası çıkarılmaz, değiştirilmez ve yalnızca [`src/engine.mjs`](src/engine.mjs) üzerinden kullanılır. `package/` ve `agensi/` bu klasöre bağımlı değildir.
 
 ## Başlatma
 
@@ -23,6 +23,12 @@ Sunucuyu elle çalıştırmak için `npm ci && npm start` yeterlidir: `Open http
 - **Maliyet:** önce tahmin, sonra sağlayıcının bildirdiği token sayısından hesap; istek ve gün başına sınır. Hesap fatura değildir.
 - **İzin:** her çağrı 2 dakika geçerli, tek kullanımlık bir plana bağlıdır. Bulut izni sağlayıcı bazındadır; yalnızca yerel modunda bulut çağrısı yapılmaz.
 - **Anahtarlar:** tarayıcıya geri gönderilmez. `SUMAI_VAULT_KEY` varsa AES-256-GCM ile şifreli, yoksa en fazla 12 saat bellekte tutulur.
+- **Cevap denetimi:** cevaplar iddia iddia karşılaştırılır; çelişen sayılar ve ifadeler, hesaplar ve kod yazımı ücretsiz denetlenir. Modellerin aynı şeyi söylemesi kanıt sayılmaz. İkinci bir modelin görüşü ayrıca onaylanır.
+- **Kaynaklar:** izin verdiğin siteler okunur; iddialar kaynak metniyle eşleştirilir, uydurma bağlantılar ve çelişen kaynaklar gösterilir. İnternet yokken diğer her şey çalışır.
+- **Görev ekibi:** büyük iş adımlara bölünür (planlayıcı, araştırmacı, uygulayıcı, eleştirmen, doğrulayıcı). Bütün ekip tek onay, tek bütçe ve tek token sınırıyla çalışır; durdurulabilir ve kaldığı yerden sürer.
+- **Tercihler:** oylarından yerel bir sıralama çıkarır; doğruluk ölçümüne karışmaz, kapatılıp silinebilir.
+- **Hafıza:** kapalı başlar. Notlar proje ve sohbete göre ayrılır; görülebilir, düzeltilebilir, dışa aktarılabilir. Şifre ve kart numarası gibi bilgiler reddedilir.
+- **Araçlar ve iş akışları:** hesap, tablo, JSON, metin ve kod araçları dışarıya veri göndermez. Sayfa okuma, modele sorma, kod çalıştırma ve MCP sunucuları her seferinde içeriği gösterip onay ister. İş akışları kaydedilir ve zamanlanır; zamanlama onay yerine geçmez.
 - Karşılaştırma, bağımsız değerlendirme, PDF/DOCX/PPTX/TXT ve resim, Türkçe/İngilizce, koyu/açık tema, 320 pikselden 8K'ya kadar ekranlar. Cevaplardaki tablo, liste, kod ve LaTeX formülleri ([KaTeX](https://katex.org), bu sunucudan) güvenli biçimde gösterilir; HTML hiçbir zaman çalıştırılmaz. Sayfa kendi sunucusu dışında hiçbir adrese bağlanmaz.
 
 ## Birden çok kullanıcı
@@ -36,14 +42,20 @@ Sunucuyu elle çalıştırmak için `npm ci && npm start` yeterlidir: `Open http
 | `npm run check` | motor bütünlüğü, lint, tipler, birim + HTTP + güvenlik testleri, üretim derlemesi |
 | `npm run test:engine` | `package/` regresyon testleri |
 | `npm run test:e2e` | gerçek tarayıcıda arayüz, ekran boyutları ve erişilebilirlik (`npx playwright install chromium` gerekir; `SUMAI_E2E_BROWSER=firefox` veya `webkit` ile diğerleri) |
-| `npm run test:memory`, `test:memory:long` | web katmanı üzerinden 6000 ve 12000 model çağrısında bellek artışı |
+| `npm run test:memory`, `test:memory:long`, `test:memory -- 50004` | web katmanı üzerinden 6000, 12000 ve 50004 model çağrısında bellek artışı |
+| `npm run test:memory:workspace` | araç, iş akışı, hafıza ve görev ekibi kullanımında bellek ve dosya büyümesi |
+| `npm run test:startup` | açılış süresi ve bellek; başka bir `web` klasörü verilirse onunla karşılaştırır |
 | `npm run test:launcher` | çift tıklama dosyasıyla ilk kurulum, ikinci açılış, yeniden başlatma ve güncelleme (ağ gerekir) |
 
 Testlerdeki sağlayıcı cevapları **sahtedir**; gerçek sağlayıcılarla çalıştığını kanıtlamaz. Gerçek sunucularla ayrıca elle denenenler ve denenmeyenler [`providers.md`](../package/references/providers.md) içindedir.
 
 ## Sınırlar
 
-- Resim analizi yalnızca Gemini ile yapılır, çünkü RC103 metin motorudur. Bütçe sınırı açıkken resim gönderilmez.
+- Resim analizi yalnızca Gemini ile yapılır, çünkü motor metin içindir. Bütçe sınırı açıkken resim gönderilmez.
 - `config/pricing.json` içindeki fiyatlar 90 gün sonra “bilinmiyor” sayılır; dosyayı düzenli gözden geçir.
 - “Cevap başına en fazla token” en çok 2048 olabilir (motorun sınırı). Uzun düşünen modeller bu sınıra cevap yazmadan ulaşabilir; o durumda sayfa bunu söyler. xAI modellerinde düşünme bu sınıra girmez, bu yüzden gerçek maliyet tahmini aşabilir.
+- Modeller araçları kendiliğinden çağıramaz; araçları kullanıcı veya onun kaydettiği iş akışı çalıştırır. MCP yalnızca HTTP üzerinden desteklenir; bilgisayarda program başlatan (stdio) sunucular desteklenmez.
+- Zamanlanmış işler yalnızca sunucu açıkken çalışır; bir saatten çok geciken iş atlanır ve listede gösterilir.
+- Kod çalıştırma Node.js izin modelini kullanır. Bu sürümlerin bir kısmı ağ erişimini kapatamaz; sayfa bunu onaydan önce söyler.
+- Kaynak eşleştirme metin benzerliğine dayanır. “Kaynakta var” o metnin kaynakta geçtiğini söyler, bilginin doğru olduğunu değil.
 - Ticari plan, lisans ve ödeme modülleri web'e bağlanmadı; web görev kotası uygulamaz.

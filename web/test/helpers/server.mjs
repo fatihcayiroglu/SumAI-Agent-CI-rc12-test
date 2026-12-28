@@ -54,6 +54,7 @@ export async function startServer({env = {}, handler = defaultHandler, now, sing
         body: text.startsWith('{') && !response.headers.get('content-type')?.includes('ndjson') ? JSON.parse(text) : null};
     };
     return {
+      authorization: `Bearer ${single ? web.localToken : token(uid)}`,
       get: (path, headers) => send('GET', path, undefined, headers), post: (path, body, headers) => send('POST', path, body, headers),
       put: (path, body, headers) => send('PUT', path, body, headers), delete: path => send('DELETE', path), send,
       async keys(...providers) { for (const p of providers) await send('PUT', `/api/keys/${p}`, {key: KEYS[p]}); return this; },

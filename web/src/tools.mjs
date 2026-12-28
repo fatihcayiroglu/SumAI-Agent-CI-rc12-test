@@ -12,7 +12,7 @@ import {TOOLS, toolInfo, permission, setPermission, checkToolInput, callDigest, 
 
 /** @typedef {{id: string, url: string, host: string, local: boolean, name: string, tools: any[]}} Server */
 /** @typedef {{uid: string, body: any, signal: AbortSignal, emit: (event: unknown) => void}} Call */
-const LIMITS = {servers: 8, workflows: 20, runs: 30, history: 100, schedules: 5}, HOUR = 3600_000;
+const LIMITS = {servers: 8, workflows: 20, runs: 30, history: 100, schedules: 5, runChars: 4_000_000, workflowChars: 200_000}, HOUR = 3600_000;
 const CODES = new Set(['unknown_tool', 'tool_needs_approval', 'invalid_tool_policy', 'invalid_tool_input', 'tool_switched_off', 'invalid_json', 'invalid_schema', 'json_path_not_found', 'table_too_large', 'table_not_closed', 'table_needs_rows', 'invalid_expression', 'division_by_zero', 'number_too_large', 'expression_too_deep', 'invalid_number', 'undefined_result', 'unsupported_exponent', 'unsupported_factorial',
   'invalid_workflow', 'unknown_reference', 'retry_not_allowed', 'invalid_workflow_input', 'workflow_finished', 'invalid_schedule', 'invalid_mcp_url', 'local_mcp_not_allowed', 'invalid_mcp_token', 'mcp_needs_access', 'mcp_http_error', 'mcp_bad_response', 'mcp_response_too_large', 'mcp_error', 'mcp_version_unsupported',
   'mcp_timeout', 'mcp_unreachable', 'mcp_tool_missing', 'mcp_tool_changed', 'mcp_tool_failed', 'unsafe_address', 'host_not_found', 'credential_in_input', 'invalid_source_url', 'host_not_approved', 'source_timeout', 'source_http_error', 'source_unreachable', 'source_too_large', 'source_has_no_text', 'unsupported_content',
@@ -116,12 +116,15 @@ export function toolbox({config, plans, service, verify, now, transport, dataDir
     const entry = {id: id('r'), workflowId: w.id, name: w.name, by, localOnly: w.localOnly === true, startedAt: new Date(now()).toISOString(), endedAt: null, run};
     // Runs that still wait for an answer are the last to go.
     r.runs = [entry, ...r.runs];
+    // Results can be long: the oldest runs go when the record becomes too large.
+    let size = 0;
+    r.runs = r.runs.filter((/** @type {any} */ x) => { size += JSON.stringify(x).length; return x === entry || active.has(x.id) || size <= LIMITS.runChars; });
     while (r.runs.length > LIMITS.runs) { const at = r.runs.findLastIndex((/** @type {any} */ x) => !active.has(x.id) && x.run?.status !== 'waiting_approval'); r.runs.splice(at < 1 ? r.runs.length - 1 : at, 1); }
     return entry;
   }
   /** @param {any} b @param {any} [old] */
   function definition(b, old) {
-    if (!only(b, ['name', 'inputs', 'steps', 'localOnly']) || ![undefined, true, false].includes(b.localOnly)) throw new AppError('invalid_workflow');
+    if (!only(b, ['name', 'inputs', 'steps', 'localOnly']) || ![undefined, true, false].includes(b.localOnly) || JSON.stringify(b).length > LIMITS.workflowChars) throw new AppError('invalid_workflow');
     const {localOnly, ...w} = b;
     return {...(old ?? {id: id('w'), createdAt: new Date(now()).toISOString(), schedule: null}), ...checked(() => checkWorkflow(w)), localOnly: localOnly === true, updatedAt: new Date(now()).toISOString()};
   }

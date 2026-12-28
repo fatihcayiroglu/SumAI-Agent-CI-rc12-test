@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {readFileSync, readdirSync, existsSync} from 'node:fs';
+import {readFileSync, readdirSync, existsSync, statSync} from 'node:fs';
 import {join} from 'node:path';
 import {startServer, target, reply, KEYS} from '../helpers/server.mjs';
 import {fakeWeb, page} from '../helpers/pages.mjs';
@@ -164,6 +164,14 @@ test('RC109: deleting all data removes tools, workflows and history; limits hold
   await c.delete('/api/data');
   assert.equal(readdirSync(join(s.dataDir, 'tools')).length, 0);
   assert.equal((await c.get('/api/tools')).body.workflows.length, 0);
+});
+test('RC110: long results cannot fill the disk', async t => {
+  const {s, c} = await open(t), x = 'uzun metin '.repeat(5400), size = () => readdirSync(join(s.dataDir, 'tools')).reduce((n, f) => n + statSync(join(s.dataDir, 'tools', f)).size, 0);
+  assert.equal((await c.post('/api/workflows', {name: 'y', steps: [{id: 'a', tool: 'text', input: {text: 'x'.repeat(200_000)}}]})).body.error, 'invalid_workflow');
+  const id = await save(c, {name: 'x', inputs: ['x'], steps: [{id: 'a', tool: 'json', input: {text: '["{{input.x}}"]'}}, {id: 'b', tool: 'json', input: {text: '["{{input.x}}","{{input.x}}"]'}}, {id: 'c', tool: 'json', input: {text: '["{{input.x}}"]'}}]});
+  for (let i = 0; i < 29; i++) assert.equal(last(await c.post(`/api/workflows/${id}/runs`, {inputs: {x}})).status, 'completed');
+  assert.ok(size() < 5_000_000, String(size()));
+  assert.ok((await c.get('/api/tools')).body.runs.length >= 10);
 });
 test('RC109: running code as a tool needs approval and shows whether the network is open to it', async t => {
   const {c} = await open(t, {env: {SUMAI_CODE_RUN: 'on'}}), body = {tool: 'code_run', input: {code: 'function topla(a, b) { return a + b; }', name: 'topla', cases: '[{"args":[2,3],"expected":5}]'}};

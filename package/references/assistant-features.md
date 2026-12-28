@@ -169,3 +169,18 @@ embeddings and calls no model. Standard input is one operation:
   agent may do that step with its own tools after asking. The web app runs them itself after a click.
 - Tool servers (MCP over HTTP), saved workflows, the timetable and the history exist only in the web app. Local MCP programs
   (stdio) are not supported, because starting one runs a command on the computer. Models do not call tools by themselves.
+
+## RC110 — what this copy can and cannot do
+
+| Ability | Source tree and web app | Marketplace scripts |
+| --- | --- | --- |
+| Answer checks, preferences, notes, text tools, workflow checks | yes | yes, offline |
+| Second opinion, teams of agents | yes | yes, with the person's own keys or local models |
+| Reading approved pages | yes | yes, if the host allows direct HTTPS; pages behind a proxy or sign-in are not read |
+| Running code from an answer | yes, in a restricted child process | no, candidate code stays disabled |
+| Tool servers (MCP over HTTP) | yes, in the web app | no; use the host agent's own connections |
+| Saved workflows, timetables, history, memory storage | yes, in the web app | no; the scripts keep nothing between runs |
+| Web page and settings | yes | no |
+
+Checks compare text. They do not know the truth: "in the source" means that the text is there, and a second model's view is
+an opinion. None of this was confirmed with paid cloud models.
