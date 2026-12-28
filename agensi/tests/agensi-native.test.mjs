@@ -34,7 +34,8 @@ test('the decision record classifies every capability with official evidence',()
 });
 
 test('no shipped file names an Agensi tool id or MCP tool call',()=>{
-  assert.equal(zip.files.size,26);
+  assert.equal(zip.files.size,27);
+  assert.ok(zip.files.has("scripts/performance-monitor.mjs"));
   assert.ok(zip.files.has("scripts/recovery-advice.mjs"));
   assert.ok(zip.files.has("scripts/workflow-session.mjs"));
   assert.ok(zip.files.has("scripts/workflow-plan.mjs"));

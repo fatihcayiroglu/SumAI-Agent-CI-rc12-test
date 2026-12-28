@@ -145,7 +145,13 @@ const recoveryFixture={originalRequest:{...localPair,targets:[localPair.targets[
   mode:'parallel',results:[{provider:'ollama',targetId:'a',model:'alpha',status:'error',error:'timeout'}],
   limits:{reservedOutputTokens:64},budget:{plannedCloudCalls:0,assumedInputTokens:Buffer.byteLength(localPair.prompt)+128,plannedEstimatedUsd:0}},
   alternatives:[{id:'alternative',request:{...localPair,targets:[localPair.targets[1]]}}],limits:{maxCalls:2,maxCloudCalls:0,maxOutputTokens:128,estimatedBudgetUsd:0},history:[],minSamples:10,ranking:'reliability_first'};
+const performanceToday=new Date().toISOString().slice(0,10);
+const performanceFixture={targets:localPair.targets,task:'math',evidence:{schemaVersion:1,task:'math',runs:Array.from({length:10},(_,i)=>({runId:'run-'+i,observedOn:performanceToday,results:[{provider:'ollama',model:'alpha',outcome:'error',latencyMs:200},{provider:'lmstudio',model:'beta',outcome:'complete',latencyMs:100}]}))},policy:{asOf:performanceToday,recentDays:3,baselineDays:5,minSamples:5,preferredCompletionPercent:50,completionDropPoints:15,latencyIncreasePercent:50,minLatencyIncreaseMs:50}};
 const cases=[
+  ['performance-monitor',['--record'],{runId:'sample',observedOn:performanceToday,report:{results:[{provider:'ollama',model:'alpha',status:'ok',latencyMs:50,finish:'stop',text:'private fixture text'}]}}],
+  ['performance-monitor',['--analyze'],performanceFixture],
+  ['performance-monitor',['--analyze'],{...performanceFixture,policy:{...performanceFixture.policy,recentDays:0}}],
+  ['performance-monitor',['--execute'],performanceFixture],
   ['recovery-advice',['--plan'],recoveryFixture],
   ['recovery-advice',['--plan'],{...recoveryFixture,report:null}],
   ['recovery-advice',['--execute'],recoveryFixture],
@@ -159,6 +165,7 @@ const cases=[
   ['race',['--plan'],'{not json'],
   ['race',['--bogus'],localPair],
   ['race',['--plan'],packedPair],
+  ['race',['--plan'],{...localPair,mode:'fallback',routing:{policy:'recent-performance',task:'math',performanceEvidence:performanceFixture.evidence,performancePolicy:performanceFixture.policy}}],
   ['workflow-session',['--plan'],sessionWorkflow],
   ['workflow-session',['--plan'],{...sessionWorkflow,handoffs:[{...sessionWorkflow.handoffs[0],allowedTargetIds:[]}]}],
   ['workflow-plan',['--plan'],{stages:[{id:'review',dependsOn:['draft'],request:localPair},{id:'draft',dependsOn:[],request:packedPair}],limits:{maxCalls:4,maxCloudCalls:0,maxOutputTokens:256,estimatedBudgetUsd:0}}],
@@ -192,7 +199,7 @@ const cases=[
 const covered=new Set(cases.map(c=>c[0]));
 // Cases that must succeed (not merely fail identically) in both builds; the rest are refusals
 // whose error codes and exit status must match.
-const OK=new Set(['race --plan 0','race --plan 1','race --plan 2','race --plan 3','race --plan 8','workflow-plan --plan 0','workflow-session --plan 0','recovery-advice --plan 0','recovery-advice --plan 1','judge --plan 0','debate --plan 0','debate --synthesis-plan 0','combined --plan 0','doctor  0','quickstart --local fixture-local 0','benchmark  1','history  0','evaluate  1','judge-calibration --calibrate 0','acceptance --plan 1','acceptance-batch --plan 1','accuracy-profile  1','quality-audit  0','trace-export  1']);
+const OK=new Set(['race --plan 0','race --plan 1','race --plan 2','race --plan 3','race --plan 8','race --plan 9','performance-monitor --record 0','performance-monitor --analyze 0','workflow-plan --plan 0','workflow-session --plan 0','recovery-advice --plan 0','recovery-advice --plan 1','judge --plan 0','debate --plan 0','debate --synthesis-plan 0','combined --plan 0','doctor  0','quickstart --local fixture-local 0','benchmark  1','history  0','evaluate  1','judge-calibration --calibrate 0','acceptance --plan 1','acceptance-batch --plan 1','accuracy-profile  1','quality-audit  0','trace-export  1']);
 const caseIds=new Map();const counts=new Map();
 for(const c of cases){const k=`${c[0]} ${c[1].join(' ')}`;const n=counts.get(k)??0;counts.set(k,n+1);caseIds.set(c,`${k} ${n}`);}
 test('equivalence cases cover every shipped command except the timing fixture',()=>{

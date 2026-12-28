@@ -839,3 +839,89 @@ Reconcile unknown dispatch, retain reservations independently and do not
 override RC97's authenticated journal boundary with a caller-supplied
 report. No provider billing, truthful response, global quota, authenticated
 historical evidence or actual marketplace runtime guarantee is implied.
+
+## RC99 — recent performance monitoring and routing
+
+All steps below are explicitly local/offline until a separately approved race
+runs. No background monitoring, automatic collection, new provider queries or
+persistent data store are added.
+
+**1. Record a supplied race report.** Send JSON to
+`node scripts/performance-monitor.mjs --record`:
+
+```json
+{"runId":"run-1","observedOn":"2026-12-28","report":{"results":[{"provider":"ollama","model":"local-model","status":"ok","finish":"stop","latencyMs":120}]}}
+```
+
+The date and result are illustrative fixture data, not a real benchmark.
+Replace them with an independently retained observation. The output's
+`observation` contains only `runId`, `observedOn` and `results` rows
+`{provider,model,outcome,latencyMs}`. Finish is classified using the provider's
+completion protocol. One sample means one attempted target execution in a
+race, not one HTTP call: retry latency is aggregate when reported by the race.
+Known terminal results have bounded latency; skipped rows have null latency
+and do not count as attempts. A not-called row with recorded attempts is
+`uncertain`, counts against completion, and has null latency. No text,
+verification claims, credentials or arbitrary error strings are exported;
+known configured keys in identifiers are refused. The command does not write
+a file or authenticate the date, identity or report.
+
+**2. Analyze a comparable task's recorded observations.** Supply exactly
+`{targets,task,evidence,policy}` to `--analyze`, where:
+
+- `targets`: 1–6 explicit `{id,provider,model}` rows (distinct IDs and model
+  identities, no custom endpoints).
+- `task`: general, code, math, writing or analysis.
+- `evidence`: `{schemaVersion:1,task,runs:[observation,...]}`, same declared
+  task, 0–1000 runs. Each ID is unique even among expired runs, each model can
+  occur once per run, and all rows must match declared identities. Dates
+  must be valid UTC calendar days not later than the host's current day.
+  Models absent in a run are missing, not assumed successes or failures.
+  Do not mix incomparable task populations, model builds or deployment
+  configurations; IDs and measurements cannot be authenticated by this tool.
+- `policy`: exact fields `asOf` (current UTC date, mandatory approval-day
+  pin), `recentDays` (1–30), `baselineDays` (1–90), `minSamples` (5–200
+  attempted targets per window), `preferredCompletionPercent` (1–100,
+  preference for recent 95% Wilson lower bound), `completionDropPoints`
+  (1–100), `latencyIncreasePercent` (1–1000), `minLatencyIncreaseMs`
+  (1–3600000). Recent includes today and the preceding recentDays-1 days;
+  baseline is the immediately preceding, disjoint window. Older valid
+  observations are excluded, not silently substituted for recent data.
+  A stale day pin refuses, including execution after UTC rollover.
+
+Results include attempted, complete, incomplete, error, uncertain, skipped
+and missing counts; attempt coverage relative to all supplied window runs;
+observed completion and, with enough samples, descriptive Wilson intervals.
+p95 is nearest-rank over known terminal latencies, including failed calls,
+and is null for insufficient samples or any uncertain latency. Completion
+drop alarm requires both windows' sample minima, nonoverlapping intervals
+in the decreasing direction, and the declared percentage-point decline.
+Latency alarm requires both fully measured percentiles and the declared
+relative and absolute increase. These are descriptive operational flags;
+dependencies, selection bias and differing task populations can invalidate
+statistical interpretation. No causal, accuracy or future-quality guarantee.
+
+Order models by recent tier (meets preference with no detected degradation,
+degraded but meets preference, below preference, insufficient recent),
+then descending recent Wilson lower bound, ascending p95 (unknown last)
+and original target order. Missing baseline alone does not establish
+stability. `recentHistory` exports the existing RC98 recovery-history row
+format for adequately sampled models with a fully known p95 only. The caller
+may explicitly reuse that subset for applicable recovery alternatives
+without granting approval or replacing RC98's budget and incident gates.
+
+**3. Optional runtime ordering.** Set
+`routing:{policy:"recent-performance",task,performanceEvidence:evidence,
+performancePolicy:policy}` on a separately approved race request and run
+`race.mjs --plan` first. Inspect the ordered pool, dated decision, evidence
+coverage and reservations. The new policy neither adds nor removes approved
+targets on its own. Capabilities still filter; original full-pool budget,
+privacy, consent, retries, recovery, circuit and reference verification
+remain binding. Fallback uses the ranked order; parallel may change start
+order but not selection of the fastest eligible complete response. Do not
+combine with older history, accuracy, difficulty/cascade, task-fit or sticky
+session policies, or use this as a factual-quality admission threshold.
+Custom endpoints are excluded from this policy since model names do not
+identify them. Race CLI keeps its existing 128 KB input ceiling; use a
+bounded comparable evidence set fitting that ceiling rather than silently
+discarding records. No automatic replan or execution on a new day.
