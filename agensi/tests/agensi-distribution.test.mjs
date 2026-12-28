@@ -139,6 +139,7 @@ const keyEnv={OPENAI_API_KEY:'fixture-openai-key-not-real',ANTHROPIC_API_KEY:'fi
 const localPair={prompt:'What is 6*7? Reply with a number.',targets:[{id:'a',provider:'ollama',model:'alpha'},{id:'b',provider:'lmstudio',model:'beta'}],allowCloud:false,maxTokens:64,timeoutMs:5000};
 const cases=[
   ['race',['--plan'],localPair],
+  ['race',['--plan'],{...localPair,check:{kind:'exact-text',accepted:['42','forty-two']}}],
   ['race',['--plan'],{...localPair,mode:'fallback',routing:{policy:'local-first'}}],
   ['race',['--plan'],{prompt:'q',targets:[{id:'c',provider:'openai',model:'gpt-x'},{id:'l',provider:'ollama',model:'m'}],allowCloud:true,rates:{c:rate},maxCloudCalls:1,estimatedBudgetUsd:1}],
   ['race',['--plan'],{prompt:'q',targets:[{id:'c',provider:'openai',model:'gpt-x'}],allowCloud:true}],
@@ -158,6 +159,8 @@ const cases=[
   ['history',[],{targets:[{provider:'ollama',model:'alpha'}]}],
   ['evaluate',[],{}],
   ['accuracy-profile',[],{}],
+  ['quality-audit',[],{task:'math',evaluation:{targets:[{id:'a',provider:'ollama',model:'alpha'},{id:'b',provider:'lmstudio',model:'beta'}],cases:[{id:'q1',prompt:'42?',reference:{kind:'number',expected:42}}],runs:[{caseId:'q1',report:{results:[{targetId:'a',provider:'ollama',model:'alpha',status:'ok',finish:'stop',text:'41'},{targetId:'b',provider:'lmstudio',model:'beta',status:'ok',finish:'stop',text:'41'}],provisionalTargetId:'a'}}]}}],
+  ['quality-audit',[],{}],
   ['judge-calibration',['--aggregate'],{}],
   ['acceptance',['--plan'],{}],
   ['acceptance-batch',['--plan'],{}],
@@ -173,7 +176,7 @@ const cases=[
 const covered=new Set(cases.map(c=>c[0]));
 // Cases that must succeed (not merely fail identically) in both builds; the rest are refusals
 // whose error codes and exit status must match.
-const OK=new Set(['race --plan 0','race --plan 1','race --plan 2','judge --plan 0','debate --plan 0','debate --synthesis-plan 0','combined --plan 0','doctor  0','quickstart --local fixture-local 0','benchmark  1','history  0','evaluate  1','judge-calibration --calibrate 0','acceptance --plan 1','acceptance-batch --plan 1','accuracy-profile  1','trace-export  1']);
+const OK=new Set(['race --plan 0','race --plan 1','race --plan 2','race --plan 3','judge --plan 0','debate --plan 0','debate --synthesis-plan 0','combined --plan 0','doctor  0','quickstart --local fixture-local 0','benchmark  1','history  0','evaluate  1','judge-calibration --calibrate 0','acceptance --plan 1','acceptance-batch --plan 1','accuracy-profile  1','quality-audit  0','trace-export  1']);
 const caseIds=new Map();const counts=new Map();
 for(const c of cases){const k=`${c[0]} ${c[1].join(' ')}`;const n=counts.get(k)??0;counts.set(k,n+1);caseIds.set(c,`${k} ${n}`);}
 test('equivalence cases cover every shipped command except the timing fixture',()=>{

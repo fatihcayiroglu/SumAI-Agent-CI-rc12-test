@@ -9,7 +9,7 @@ import {parseStrictJson} from './strict-json.mjs';
 import {pathToFileURL} from 'node:url';
 import {isMainModule} from './main-module.mjs';
 const invalid=()=>Object.assign(new Error('invalid_benchmark_report'),{code:'invalid_benchmark_report'});
-const checks=['number','json','javascript-script-syntax'];
+const checks=['number','json','javascript-script-syntax','exact-text'];
 const safeCount=n=>Number.isSafeInteger(n)&&n>=0;
 export function summarize(runs,env=process.env){
   env=snapshotEnv(env);

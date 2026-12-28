@@ -37,7 +37,7 @@ Everything else depends on Node.js and stays in the agent package:
   `input-body`, `response-body`, `sse` (use `node:http(s)`, `node:dns`, `node:net` or `Buffer`).
 - Orchestration with CLI wrappers: `race`, `judge`, `combined`, `route` (through
   `accuracy-profile`), `verify` (uses `node:vm` for the limited JavaScript check),
-  `judge-calibration`, `debate` and `task-orchestrator`. Their pure logic could be separated later; RC87
+  `judge-calibration`, `debate`, `quality-audit` and `task-orchestrator`. Their pure logic could be separated later; RC87
   deliberately does not move code.
 - Storage and publication: `atomic-storage`, `exclusive-publish`, `history`,
   `usage-accounting`, `trace-export`, `host-*`, `integrity`.

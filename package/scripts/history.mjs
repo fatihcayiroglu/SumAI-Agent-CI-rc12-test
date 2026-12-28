@@ -15,7 +15,7 @@ const object=x=>x!==null&&typeof x==='object'&&!Array.isArray(x);
 const exact=(x,keys)=>object(x)&&Object.keys(x).every(k=>keys.includes(k));
 const same=(a,b)=>{if(typeof a!=='object'||a===null||typeof b!=='object'||b===null)return Object.is(a,b);if(Array.isArray(a)!==Array.isArray(b))return false;const ka=Object.keys(a),kb=Object.keys(b);return ka.length===kb.length&&ka.every(k=>Object.hasOwn(b,k)&&same(a[k],b[k]));};
 const finishes=new Set(['stop','STOP','end_turn','stop_sequence','length','MAX_TOKENS','max_tokens']);
-const kinds=new Set(['number','json','javascript-script-syntax']);
+const kinds=new Set(['number','json','javascript-script-syntax','exact-text']);
 const idPattern=/^[a-zA-Z0-9][a-zA-Z0-9_.:/-]{0,127}$/;
 const evidenceProviders=EXECUTABLE_PROVIDER_IDS.filter(p=>p!=='custom');
 const providers=new Set(evidenceProviders);

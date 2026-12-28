@@ -18,9 +18,8 @@ const providers=EXECUTABLE_PROVIDER_IDS;
 const bounded=(x,max)=>typeof x==='string'&&x.trim().length>0&&x.length<=max;
 const unique=xs=>new Set(xs).size===xs.length;
 function reference(r){
-  if(exact(r,['kind','accepted'])&&r.kind==='exact-text'&&Array.isArray(r.accepted)&&r.accepted.length>=1&&r.accepted.length<=10&&hasDenseEntries(r.accepted)&&r.accepted.every(x=>bounded(x,10000))&&unique(r.accepted.map(x=>x.trim())))return {kind:r.kind,accepted:r.accepted.map(x=>x.trim())};
-  if(object(r)&&r.kind==='number'){
-    try{const c=validateCheck(r);if(Number.isInteger(c.expected)&&!Number.isSafeInteger(c.expected))throw fail();return c;}catch{throw fail();}
+  if(object(r)&&['number','exact-text'].includes(r.kind)){
+    try{const c=validateCheck(r);if(c.kind==='number'&&Number.isInteger(c.expected)&&!Number.isSafeInteger(c.expected))throw fail();return c;}catch{throw fail();}
   }
   throw fail();
 }
@@ -29,7 +28,7 @@ function outcome(r,ref){
   if(r.status==='not_called')return 'notCalled';
   if(r.status==='error')return 'error';
   if(!isComplete(r)||!bounded(r.text,100000))return 'incomplete';
-  const pass=ref.kind==='exact-text'?ref.accepted.includes(r.text.trim()):verify(r.text,ref).passed===true;
+  const pass=verify(r.text,ref).passed===true;
   return pass?'correct':'incorrect';
 }
 const count=()=>({correct:0,incorrect:0,incomplete:0,error:0,notCalled:0,missing:0});

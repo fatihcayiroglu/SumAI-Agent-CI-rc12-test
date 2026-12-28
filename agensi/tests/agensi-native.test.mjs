@@ -34,7 +34,8 @@ test('the decision record classifies every capability with official evidence',()
 });
 
 test('no shipped file names an Agensi tool id or MCP tool call',()=>{
-  assert.equal(zip.files.size,22);
+  assert.equal(zip.files.size,23);
+  assert.ok(zip.files.has("scripts/quality-audit.mjs"));
   assert.ok(zip.files.has("scripts/debate.mjs"));
   for(const [name,data] of zip.files){const m=data.toString('utf8').match(TOOL_ID);assert.equal(m,null,`${name}: ${m&&m[0]}`);}
   // The pattern itself recognises the documented ids it guards against.
