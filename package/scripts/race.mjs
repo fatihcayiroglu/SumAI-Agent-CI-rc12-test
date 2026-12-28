@@ -311,8 +311,8 @@ function referenceAgreement(results,check){
     incorrectUnanimityAmongComplete:shared.some(g=>g.length===complete.length),
     disclaimer:'Matches or mismatches supplied reference only; exact trimmed agreement is not semantic or factual verification.'};
 }
-export async function race(input,{env=process.env,fetcher=fetch,random=Math.random,now=Date.now,sleepFn=abortableSleep,signal}={}){
-  const config=validate(input,env,{now});
+export async function race(input,{env=process.env,fetcher=fetch,random=Math.random,now=Date.now,validationNow=now,sleepFn=abortableSleep,signal}={}){
+  const config=validate(input,env,{now:validationNow});
   let results=[];
   const circuit=breaker(config.limits.circuitThreshold);
   const recovery=recoveryGate(config.recovery);

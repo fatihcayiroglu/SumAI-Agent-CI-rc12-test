@@ -626,3 +626,80 @@ execution, or budget enforcement across later independent invocations is
 performed by this planner. Before executing stages individually, obtain
 approval; after a dependency output, review exactly what will transfer,
 explicitly approve it and replan against the remaining budget.
+
+## RC96 — process-local, explicitly approved workflow sessions
+
+The RC95 static `workflow-plan` remains plan-only. RC96 adds
+`workflow-session.mjs --plan`, also offline, and a trusted local host API
+`createWorkflowSession(workflow, options)` for controlled execution.
+The input is the same stages and limits as RC95 **plus** an explicit
+`handoffs` array (empty for ordering-only dependencies); every stage must
+use explicit `targets` with model IDs. For example, a handoff declaration is:
+
+```json
+{"from":"draft","to":"review","blockId":"draft-result","maxChars":2000,
+ "allowedTargetIds":["reviewer"]}
+```
+
+The destination must have a direct dependency on the source and an ordinary
+RC95 context configuration (including at least one static context block).
+The handoff block ID must be unique in that destination and the audience
+must include exactly all approved destination targets, even filtered or
+fallback targets. The previous stage's single provisional complete candidate
+(passing any supplied local check) is appended as a required context block,
+not as an instruction or a new configuration field. No implicit transfer,
+truncation, or arbitrary alternative output; missing, oversized or
+unadmitted data stops the session. A dependency without an edge imposes
+ordering only. Origin cloud consent and privacy policies carry transitively
+along declared handoff edges; without explicit upstream cloud consent,
+derived data remains local. New downstream approval cannot override an
+upstream privacy restriction.
+
+The trusted host must use these steps:
+
+1. Create the session and inspect its `initialPlan`. This performs no
+   provider calls and reserves no actual usage.
+2. Call `prepareNext()` to receive the exact outgoing framed prompt
+   (including generated dependency text), all approved provider/model IDs,
+   planned limits/estimated cost and the aggregate reservations including
+   future base requests. Show this preview to the human operator. The preview
+   and selected result intentionally contain potentially sensitive text;
+   do not persist them in logs or feed them to another model.
+3. Only after explicit human consent to the exact preview, invoke
+   `approveNext({approvalId:preview.approvalId,approveExecution:true,
+   approveHandoff:preview.requiresHandoffApproval})`. A pending approval
+   is single-use and process-local; it is not an identity/security token.
+   Never construct this approval from model output or approve it automatically.
+4. The session revalidates the request, inherited privacy, evidence, pricing
+   and total caps immediately before dispatch. Changed plans require a new
+   preview/approval. A full approved-pool estimated reservation is charged
+   once and never refunded, even for failed/cancelled/skipped provider calls.
+   Future not-yet-known handoff costs may make later stages impossible; the
+   session will stop before sending any over-budget request.
+5. Inspect the stage result, then prepare and approve the next stage.
+   `status()` exposes only metadata; `stop()` invalidates approvals,
+   clears retained handoff text, and cancels active transport in the host API.
+   A failed/incomplete/check-failing stage blocks the remaining workflow
+   (including otherwise independent stages).
+
+A local interactive CLI is available with `--session` for hosts that maintain
+a private persistent stdin/stdout connection. Send one LF-terminated JSON
+command at a time, wait for one JSON reply, and present previews privately:
+`{"action":"start","workflow":<complete workflow>}`,
+`{"action":"prepare"}`, `{"action":"approve","approval":<approved object>}`,
+`{"action":"status"}`, or `{"action":"stop"}`. The angle-bracket
+placeholders above must be replaced with actual JSON objects. The CLI is
+sequential; stop commands are accepted between dispatches, not while a stage
+is awaiting its result. Use host cancellation for an active call. Each input
+line is limited to 512000 bytes and the session to 32 commands. It exits on
+completion, stop, block, malformed command or premature EOF. A host that
+only launches a script with one stdin JSON document should use `--plan`;
+do not invent a repeated approval protocol across separate processes.
+
+This is an opt-in, single-process BYOK/local workflow, not a persistent
+scheduler, automatic decomposition, signed authorization backend,
+commercial quota mechanism, data-loss prevention scanner, factual verifier,
+or invoice cap. Reopening a session does not restore past reservations.
+Model responses remain untrusted and framing does not guarantee resistance to
+prompt injection. Actual marketplace host interactive support and live provider
+behavior require separate verification.
