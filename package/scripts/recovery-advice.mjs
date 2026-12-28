@@ -90,10 +90,18 @@ function inspect(report,c){
 function preservesPolicy(original,candidate){
   const a=original.routing,b=candidate.routing;
   if(!isDeepStrictEqual(a?.requirements,b?.requirements))return false;
-  if(!['accuracy-cost','difficulty-adaptive','adaptive-cascade'].includes(a?.policy))return true;
+  if(!['accuracy-cost','difficulty-adaptive','adaptive-cascade','qualified-cost'].includes(a?.policy))return true;
   // Keep the declared accuracy/qualification gate. Evidence can describe the new
   // model pool, but neither the threshold nor freshness requirement may weaken.
   if(!b||['policy','task','difficulty','minAccuracyPercent','minSamples'].some(k=>!isDeepStrictEqual(a[k],b[k])))return false;
+  if(a.policy==='qualified-cost'){
+    // A fresh alternative may have a new date pin and evidence for its own
+    // pool, but its operational criteria may not be weakened or redefined.
+    const {asOf:oldDay,...oldPolicy}=a.performancePolicy;
+    const {asOf:newDay,...newPolicy}=b.performancePolicy;
+    if(!isDeepStrictEqual(oldPolicy,newPolicy)||b.qualification.maxTargets>a.qualification.maxTargets||
+      b.qualification.maxP95LatencyMs>a.qualification.maxP95LatencyMs)return false;
+  }
   if(a.cascade?.acceptance!==b.cascade?.acceptance||
     (a.cascade&&b.cascade.maxTargets>a.cascade.maxTargets))return false;
   if(a.evidenceTimeline!==undefined&&(b.evidenceTimeline===undefined||b.maxEvidenceAgeDays>a.maxEvidenceAgeDays))return false;

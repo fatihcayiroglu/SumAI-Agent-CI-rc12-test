@@ -413,3 +413,17 @@ autonomous provider switch. Existing consent, capability, privacy, budget,
 retry, circuit and reference checks still apply. No factual-accuracy or
 statistical-significance claim. Custom endpoints and mixed accuracy/stickiness
 policies are unsupported. See references/setup.md.
+
+## RC103 — strict evidence-qualified cost routing
+
+Opt in with `mode:"fallback"`, `routing.policy:"qualified-cost"`, explicit task
+and difficulty, current UTC-pinned RC94 dated accuracy evidence and RC99 operational
+windows, and explicit `qualification:{maxP95LatencyMs,maxTargets}`. Both descriptive
+lower bounds must meet their thresholds, both operational windows must have
+sufficient samples and known p95, recent p95 must meet the bound, no deterioration
+alarm may be present, and estimated price must be known. Exact cost orders qualified
+targets only; failure never widens their bounded allowlist. If none qualify, stop.
+Full approved-pool budgets, privacy, user approval and recovery checks remain
+binding. No retries, sticky override, auto difficulty or custom endpoints.
+Evidence is unauthenticated and descriptive, not a future quality or billing
+guarantee. See setup for the complete schema and review the plan before dispatch.
