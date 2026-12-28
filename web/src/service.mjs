@@ -2,6 +2,7 @@
 import {createHmac, randomBytes} from 'node:crypto';
 import {AppError} from './errors.mjs';
 import {race, keyRejected, failureCategory, judge, judgePlanDetails, cloudFetch, readResponseBytes, parseStrictJson, containsCredential, isComplete, isTruncated, isLocalProvider, sumEstimates, planDetails, EXECUTABLE_PROVIDER_IDS} from './engine.mjs';
+import {suggestions} from './memory.mjs';
 import {newSecret, receiptFor} from './learning.mjs';
 import {parseRequest, buildEngineRequest, engineEnv, consentFor} from './request.mjs';
 import {checkedModel, pricingFor, priceOf, providerInfo} from './catalog.mjs';
@@ -64,9 +65,11 @@ export function chatService({config, store, vault, plans, cache, incidents, fetc
   const contextView = ({built, request}) => {
     const c = built.planned.context;
     const omitted = c ? c.omittedBlocks.length : 0;
-    return {used: Boolean(c), omittedTurns: c ? c.omittedBlocks.filter((/** @type {any} */ b) => b.id.startsWith('turn')).length : built.contextDropped ? request.history.length : 0,
+    return {used: Boolean(c), summary: built.summary, omittedTurns: c ? c.omittedBlocks.filter((/** @type {any} */ b) => b.id.startsWith('turn')).length + built.olderTurns - (built.summary?.turns ?? 0) : built.contextDropped ? request.history.length : 0,
       omittedDocumentParts: c ? c.omittedBlocks.filter((/** @type {any} */ b) => b.id.startsWith('doc')).length : 0, dropped: built.contextDropped, documentClipped: built.clippedDocument, complete: !built.contextDropped && !built.clippedDocument && omitted === 0};
   };
+  /** Which saved notes go along, before and after sending. @param {ReturnType<typeof prepare>} p */
+  const memoryView = ({built}) => built.notes ? {used: built.notesSent ? built.notes.used : [], outdated: built.notes.outdated, withheld: built.notes.withheld} : null;
   /** Runs one billable operation: reserve, dispatch, settle, whatever happens in between.
    * @template T @param {string} uid @param {string} day @param {number | null} plannedUsd
    * @param {() => Promise<{value: T, calls: {observedUsd: number | null, reservedUsd: number | null}[]}>} work
@@ -145,7 +148,7 @@ export function chatService({config, store, vault, plans, cache, incidents, fetc
         ...plans.issue(uid, p.approval), cached: !p.request.recordEvaluation && cache.get(uid, p.cacheKey) !== null,
         estimatedUsd: planned.plannedEstimatedUsd, cloudCalls: planned.plannedCloudCalls, reservedOutputTokens: planned.limits.reservedOutputTokens,
         targets: planned.targets.map((/** @type {any} */ t) => ({provider: t.provider, model: t.model, estimatedUsd: t.estimatedUsd, keySource: sourceOf(uid, t.provider)})),
-        routing: routingView(p), context: contextView(p),
+        routing: routingView(p), context: contextView(p), memory: memoryView(p),
       };
     },
     /** @param {Call} call */
@@ -200,7 +203,7 @@ export function chatService({config, store, vault, plans, cache, incidents, fetc
           };
         }),
         cost: {estimatedUsd: plannedUsd, observedUsd: report.budget.observedEstimatedUsd, cloudCalls: report.budget.attemptedCloudCalls},
-        routing: routingView(p), context: contextView(p), labels,
+        routing: routingView(p), context: contextView(p), memory: memoryView(p), remember: request.memory && !request.recordEvaluation ? suggestions(user, request.question) : [], labels,
       };
       if (winner && !request.recordEvaluation) cache.set(uid, p.cacheKey, out);
       return out;

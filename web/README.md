@@ -1,6 +1,6 @@
 # SumAI Agent — web arayüzü
 
-SumAI Agent'ı tarayıcıdan kullanmak için küçük bir sunucu ve sayfa. Motor bu depodaki [`../package`](../package) klasörüdür (1.0-rc107): kopyası çıkarılmaz, değiştirilmez ve yalnızca [`src/engine.mjs`](src/engine.mjs) üzerinden kullanılır. `package/` ve `agensi/` bu klasöre bağımlı değildir.
+SumAI Agent'ı tarayıcıdan kullanmak için küçük bir sunucu ve sayfa. Motor bu depodaki [`../package`](../package) klasörüdür (1.0-rc108): kopyası çıkarılmaz, değiştirilmez ve yalnızca [`src/engine.mjs`](src/engine.mjs) üzerinden kullanılır. `package/` ve `agensi/` bu klasöre bağımlı değildir.
 
 ## Başlatma
 

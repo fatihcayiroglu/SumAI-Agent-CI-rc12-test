@@ -2,33 +2,35 @@
 // Browser-side state. Everything saved is kept per user.
 /** @typedef {{provider: string, model: string}} Model */
 /** @typedef {{role: 'user' | 'assistant', content: string, meta?: any}} Turn */
-/** @typedef {{id: string, title: string, time: string, history: Turn[]}} Session */
+/** @typedef {{id: string, title: string, time: string, history: Turn[], project?: string | null}} Session */
 
 export const keyOf = (/** @type {Model} */ m) => m.provider + ':' + m.model;
 export const sameModel = (/** @type {Model} */ a, /** @type {Model} */ b) => a.provider === b.provider && a.model === b.model;
 /** @typedef {{models: (Model & {on: boolean})[] | null, strategy: string, policy: string, difficulty: string, task: string, localOnly: boolean, retry: boolean, confirmCost: boolean,
- *   maxTokens: number, timeoutSec: number, minAccuracyPercent: number, maxP95LatencyMs: number, maxTargets: number, consent: string[]}} Prefs */
+ *   maxTokens: number, timeoutSec: number, minAccuracyPercent: number, maxP95LatencyMs: number, maxTargets: number, compress: boolean, consent: string[]}} Prefs */
 /** @returns {Prefs} */
 const defaults = () => ({
   models: null,
   strategy: 'parallel', policy: 'given-order', difficulty: 'auto', task: 'auto', localOnly: false, retry: false, confirmCost: false,
-  maxTokens: 1024, timeoutSec: 60, minAccuracyPercent: 80, maxP95LatencyMs: 20000, maxTargets: 2, consent: [],
+  maxTokens: 1024, timeoutSec: 60, minAccuracyPercent: 80, maxP95LatencyMs: 20000, maxTargets: 2, compress: true, consent: [],
 });
-/** @typedef {{uid: string, mode: string, me: any, evidence: any, prefs: Prefs, sessions: Session[], session: number, history: Turn[],
+/** @typedef {{uid: string, mode: string, me: any, evidence: any, prefs: Prefs, sessions: Session[], session: number, chat: string, project: string | null, history: Turn[],
  *   document: {name: string, text: string} | null, image: {file: File, name: string, url: string} | null}} State `me` is the server's view: providers, models, budget. */
 /** @type {State} */
-export const state = {uid: '', mode: 'genel', me: null, evidence: null, prefs: defaults(), sessions: [], session: -1, history: [], document: null, image: null};
+export const state = {uid: '', mode: 'genel', me: null, evidence: null, prefs: defaults(), sessions: [], session: -1, chat: '', project: null, history: [], document: null, image: null};
 /** @param {string} key */
 function read(key) { try { return JSON.parse(localStorage.getItem(key) ?? 'null'); } catch { return null; } }
 /** @param {string} key @param {unknown} value */
 function write(key, value) { try { localStorage.setItem(key, JSON.stringify(value)); return true; } catch { return false; } }
 
+/** A chat has its id before the first message, so its notes belong to it from the start. */
+export const freshChat = () => { state.chat = newId(); };
 const newId = () => [...crypto.getRandomValues(new Uint8Array(12))].map(b => b.toString(16).padStart(2, '0')).join('');
 /** @param {string} uid @returns {Session[]} */
 function storedSessions(uid) {
   const sessions = read('sumai_sessions_' + uid);
   return !Array.isArray(sessions) ? [] : sessions.filter(s => Array.isArray(s?.history)).map((s, i) => ({
-    id: typeof s.id === 'string' ? s.id : 'old-' + i, title: String(s.title ?? ''), time: String(s.time ?? ''),
+    id: typeof s.id === 'string' ? s.id : 'old-' + i, title: String(s.title ?? ''), time: String(s.time ?? ''), project: typeof s.project === 'string' ? s.project : null,
     history: s.history.filter((/** @type {any} */ m) => ['user', 'assistant'].includes(m?.role) && typeof m.content === 'string'),
   }));
 }
@@ -53,6 +55,8 @@ export function loadUser(uid) {
   state.sessions = storedSessions(uid);
   state.session = -1;
   state.history = [];
+  state.project = null;
+  freshChat();
 }
 export const savePrefs = () => { write('sumai_prefs_' + state.uid, state.prefs); };
 const cut = (/** @type {string} */ s) => s.length <= 8000 ? s : s.slice(0, 8000) + ' […]';
@@ -74,10 +78,10 @@ export function readDraft() {
 /** @param {string} title */
 export function recordSession(title) {
   if (state.session === -1) {
-    state.sessions.unshift({id: newId(), title: title.slice(0, 35) + (title.length > 35 ? '…' : ''), time: new Date().toISOString(), history: [...state.history]});
+    state.sessions.unshift({id: state.chat, project: state.project, title: title.slice(0, 35) + (title.length > 35 ? '…' : ''), time: new Date().toISOString(), history: [...state.history]});
     state.sessions.length = Math.min(state.sessions.length, 30);
     state.session = 0;
-  } else state.sessions[state.session].history = [...state.history];
+  } else Object.assign(state.sessions[state.session], {history: [...state.history], project: state.project});
   saveSessions();
 }
 /** @param {string} id */

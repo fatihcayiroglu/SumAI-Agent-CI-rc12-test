@@ -26,12 +26,13 @@ const VERSION = 1, LEFTOVER = /^[0-9a-f]{64}\.json\.[0-9a-f]{12}\.tmp$/;
  *   labeled: LabeledBatch[],
  *   ledger: Record<string, LedgerDay>,
  *   keys: Record<string, SealedKey>,
- *   learning: {enabled: boolean, votes: import('./learning.mjs').Vote[], secret: string | null}
+ *   learning: {enabled: boolean, votes: import('./learning.mjs').Vote[], secret: string | null},
+ *   memory: import('./memory.mjs').Memory
  * }} UserRecord
  */
 /** @returns {UserRecord} */
 const blank = () => ({schemaVersion: VERSION, totalChats: 0, votes: {}, budget: {perRequestUsd: null, dailyUsd: null},
-  custom: null, rates: {}, performance: [], labeled: [], ledger: {}, keys: {}, learning: {enabled: false, votes: [], secret: null}});
+  custom: null, rates: {}, performance: [], labeled: [], ledger: {}, keys: {}, learning: {enabled: false, votes: [], secret: null}, memory: {enabled: false, items: [], projects: []}});
 
 /** Windows refuses a rename for a moment while a virus scanner or indexer has the file open.
  * @param {string} from @param {string} to */

@@ -4,7 +4,8 @@ import {t} from './i18n.js';
 import {api, explain} from './api.js';
 import {renderMarkdown} from './markdown.js';
 import {state, modelLabel, provider, sameModel, keyOf, reliability, recordSession} from './state.js';
-import {usd, number, seconds, interval, failure, skipReason, reviewProblem} from './format.js';
+import {offer} from './memory.js';
+import {when, usd, number, seconds, interval, failure, skipReason, reviewProblem} from './format.js';
 import {verifyBox, useVerifyHooks, outsiders} from './verify.js';
 
 const MAX_SHOWN = 120;
@@ -128,6 +129,9 @@ function why(out) {
     const i = e.interval95 && interval(e.interval95), reasons = e.reasons.length ? e.reasons : e.status.startsWith('meets') || e.status === 'insufficient_evidence' || e.status === 'below_threshold' ? [e.status] : [];
     return el('li', null, `${modelLabel(e)}${i ? ` · %95: ${i.lo}–${i.hi}%` : ''}${reasons.length ? ' — ' + reasons.map((/** @type {string} */ x) => t('why.' + (x === 'meets_preference' ? 'meets_threshold' : x))).join(', ') : ''}`);
   })));
+  if (context.summary) line(t('ctxSummary', {turns: context.summary.turns, n: context.summary.sentences}));
+  if (out.memory?.used.length) body.append(el('div', null, t('memUsed') + ':'), el('ul', {class: 'hint'}, ...out.memory.used.map((/** @type {any} */ x) => el('li', null, `${x.text} (${when(x.updatedAt)}${x.stale ? ', ' + t('memStale') : ''})`))));
+  if (out.memory?.withheld) line(t('memWithheld', {n: out.memory.withheld}));
   if (context.omittedTurns || context.omittedDocumentParts) line(context.dropped ? t('ctxDropped') : t('ctxOmitted', {turns: context.omittedTurns, docs: context.omittedDocumentParts}));
   if (context.documentClipped) line(t('ctxClipped'));
   return el('details', {class: 'fold'}, el('summary', null, t('why')), body);
@@ -217,6 +221,7 @@ export function showAnswer(text, meta, live, asked = '') {
     if (out.results?.length > 1) parts.push(el('div', {class: 'race-bar'}, ...out.results.filter((/** @type {any} */ r) => r.latencyMs !== null).map((/** @type {any} */ r) =>
       el('span', {class: 'race-item'}, el('span', {class: 'race-dot provider-dot ' + r.provider}), el('span', {class: sameModel(r, meta) ? 'race-winner' : ''}, `${modelLabel(r)} ${t('sec', {v: seconds(r.latencyMs)})}${r.status === 'error' ? ' · ' + ending(r) : ''}`)))));
     parts.push(why(out));
+    if (out.remember?.length) parts.push(offer(out.remember));
     if (out.results?.length > 1) parts.push(compare(out, question, r => {
       turn.content = current = r.text;
       Object.assign(meta, {provider: r.provider, model: r.model, completion: r.completion, latencyMs: r.latencyMs, inputTokens: r.inputTokens, outputTokens: r.outputTokens, reasoningTokens: r.reasoningTokens, vote: undefined, receipt: r.receipt ?? null});

@@ -193,6 +193,14 @@ pre code { padding: 0; background: none; white-space: pre; }
 .workspace-btn { width: 100%; margin-top: 8px; }
 #workspacePanel section > h4 { margin: 14px 0 6px; }
 #workspacePanel > section + .actions { margin-top: 14px; }
+.note { padding: 10px 0; border-top: 1px solid var(--line); min-width: 0; }
+.note-text { overflow-wrap: anywhere; font-size: 14px; }
+.note .tags { margin: 6px 0 2px; }
+.note-actions { display: flex; flex-wrap: wrap; gap: 4px 14px; }
+.note-actions .link-btn { min-width: 44px; justify-content: flex-start; }
+.offer { display: grid; gap: 8px; }
+.offer-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
+.offer-row > span { flex: 1 1 220px; min-width: 0; overflow-wrap: anywhere; }
 .team-row { display: grid; gap: 6px; padding: 10px 0; border-top: 1px solid var(--line); min-width: 0; }
 .team-row:first-child { border-top: 0; }
 .team-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }

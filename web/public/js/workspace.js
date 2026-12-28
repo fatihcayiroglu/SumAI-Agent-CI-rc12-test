@@ -3,18 +3,20 @@
 import {el, ask, dropDialog, icon} from './dom.js';
 import {t} from './i18n.js';
 import {learningTab} from './learning.js';
+import {memoryTab, forgetMemory} from './memory.js';
 import {teamTab, teamBusy, stopTeam, forgetTeam} from './team.js';
 
-/** @typedef {{consentFor: (providers: string[]) => Promise<any>, refresh: () => Promise<void>, addAnswer: (question: string, text: string, model: import('./state.js').Model) => boolean}} WorkspaceHooks */
+/** @typedef {{consentFor: (providers: string[]) => Promise<any>, refresh: () => Promise<void>, saveChats: () => void, addAnswer: (question: string, text: string, model: import('./state.js').Model) => boolean}} WorkspaceHooks */
 /** @type {WorkspaceHooks} */
 let hooks;
 export const useWorkspaceHooks = (/** @type {WorkspaceHooks} */ h) => { hooks = h; };
 export const workspaceBusy = () => teamBusy();
-export const forgetWorkspace = () => { forgetTeam(); };
+export const forgetWorkspace = () => { forgetTeam(); forgetMemory(); };
 
 /** @type {Record<string, {label: string, draw: (context: {hooks: WorkspaceHooks, close: () => void, redraw: () => void}) => (Node | null | false)[] | Promise<(Node | null | false)[]>}>} */
 const TABS = {
   team: {label: 'tabTeam', draw: teamTab},
+  memory: {label: 'tabMemory', draw: memoryTab},
   learning: {label: 'tabLearning', draw: learningTab},
 };
 /** @param {string} [first] */

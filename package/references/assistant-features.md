@@ -118,3 +118,27 @@ opinion, not proof.
 - The result is `personal_preference_not_accuracy`. Evidence policies do not accept it as input.
 
 Ask before keeping a person's votes, and delete them when asked.
+
+## RC108 — memory and long conversations
+
+`scripts/memory.mjs` (*offline*) works on a list of notes that the caller keeps. It reads and writes no file, builds no
+embeddings and calls no model. Standard input is one operation:
+
+```json
+{"op":"remember","items":[],"entry":{"text":"Reports are due on Friday","scope":"project:site","source":{"kind":"user"}}}
+```
+
+| `op` | Fields | Result |
+| --- | --- | --- |
+| `remember` | `items`, `entry` (`text`, `scope`, `source`, `pinned`, `localOnly`, `replaces`) | new `items`, the `item`, ids of notes that may conflict |
+| `recall` | `items`, `query`, `scopes`, `cloud` | related notes with date, source and reason; a labelled `text` block |
+| `compress` | `turns`, `maxChars` | whole original sentences chosen from older turns |
+| `suggest` | `text` | sentences the person may want to keep; saves nothing |
+| `export`, `import` | `items`, `file` | a `sumai-memory` file; imported notes pass the same checks |
+
+- Get permission before the first save, show the person what is kept, and store the list only where they agreed.
+- Scopes are `all`, `project:<id>` and `chat:<id>`. `recall` sees only the scopes it is given. Chat notes end after 30 days.
+- Passwords, keys, card, IBAN and identity numbers are refused by shape, as are orders to a model. Shape checks can miss
+  something, so do not rely on them alone.
+- Of two notes that contradict each other the newer one is used and the older one is named. After 180 days a note is marked old.
+- `localOnly` notes are withheld unless `cloud` is `false`. At most 300 notes of 600 characters; a full list refuses new notes.

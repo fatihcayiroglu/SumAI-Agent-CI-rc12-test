@@ -164,6 +164,47 @@ test('RC107: personalization is off at first, learns only from votes, and can be
   assert.equal(stored().votes.length, 0);
   assert.deepEqual(problems, []);
 });
+test('RC108: memory is allowed, filled by a click, used visibly, corrected and deleted', async t => {
+  const {s, page, problems} = await open(t, {keys: ['openai']}), tab = async () => { await page.locator('#workspaceBtn').click(); await page.locator('[data-tab=memory]').click(); await page.locator('#memoryOn').waitFor(); }, notes = () => s.web.store.get('local').memory.items;
+  await tab();
+  await page.locator('#memoryOn').click();
+  await page.locator('#memoryText').fill('parolam: Kedi!2024');
+  await page.locator('#memorySave').click();
+  await page.getByText('hassas bilgi var: şifre veya anahtar').waitFor();
+  assert.equal(notes().length, 0);
+  await page.locator('#projectName').fill('Site');
+  await page.locator('#projectName').press('Enter');
+  await page.locator('#memoryProject option', {hasText: 'Site'}).waitFor({state: 'attached'});
+  await page.locator('#memoryProject').selectOption({label: 'Site'});
+  await page.locator('#memoryScope option:checked', {hasText: 'Site'}).waitFor({state: 'attached'});
+  await page.keyboard.press('Escape');
+  await ask(page, 'Hatırla: toplantı günü salı.');
+  await allowCloud(page);
+  await answer(page);
+  assert.equal(notes().length, 0);
+  await page.locator('.offer .btn').click();
+  await page.getByText('Hafızaya kaydedildi.').waitFor();
+  assert.match(notes()[0].scope, /^project:/);
+  await ask(page, 'Toplantı hangi günü?');
+  await page.locator('.message.ai').nth(1).locator('.metrics').first().waitFor();
+  assert.match(s.calls.at(-1).text, /toplantı günü salı/);
+  await page.locator('details.fold summary', {hasText: 'Neden bu model?'}).last().click();
+  await page.getByText('Gönderilen hafıza notları').waitFor();
+  await tab();
+  await page.locator('.note .link-btn', {hasText: 'Düzenle'}).click();
+  await page.locator('dialog textarea[aria-label=Not]').fill('Toplantı günü perşembe');
+  await page.locator('dialog [data-action=yes]').click();
+  await page.locator('.note-text', {hasText: 'perşembe'}).waitFor();
+  await page.locator('.note .link-btn.danger').click();
+  await page.locator('.note').waitFor({state: 'detached'});
+  assert.equal(notes().length, 0);
+  await page.keyboard.press('Escape');
+  await page.locator('.hist-del-btn').first().click({force: true});
+  await page.locator('dialog [data-action=yes]').click();
+  await page.locator('.hist-empty').waitFor();
+  // The browser itself notes the one refusal this test asked for.
+  assert.deepEqual(problems.map(p => /status of 400/.test(p)), [true]);
+});
 test('desktop: sidebar left, conversation beside it, message box at the bottom', async t => {
   const {page} = await open(t), box = id => page.locator(id).boundingBox(), {width, height} = page.viewportSize();
   const [side, chat, input] = [await box('#sidebar'), await box('.chat'), await box('.input-row')];

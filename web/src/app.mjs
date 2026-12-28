@@ -19,6 +19,7 @@ import {verification} from './verify.mjs';
 import {sourceResearch} from './sources.mjs';
 import {agentTeams} from './agents.mjs';
 import {learning} from './learning.mjs';
+import {memories} from './memory.mjs';
 import {extractDocument, imageMime} from './documents.mjs';
 import {evidenceSummary} from './evidence.mjs';
 import {committedUsd, utcDay} from './ledger.mjs';
@@ -74,7 +75,7 @@ export function createApp({config, fetcher, now = Date.now, log = entry => conso
   const plans = planStore({ttlMs: config.planTtlMs, now}), cache = responseCache({ttlMs: config.cacheTtlMs, now}), incidents = incidentLog({now});
   const service = chatService({config, store, vault, plans, cache, incidents, fetcher, now});
   const verify = verification({config, store, plans, service, fetcher, now}), sources = sourceResearch({config, store, plans, service, now, transport});
-  const learned = learning({store, now});
+  const learned = learning({store, now}), memory = memories({store, now});
   const agents = agentTeams({config, store, plans, service, fetcher, now});
   const {limits} = config, build = buildId();
   const perIp = rateLimiter({perMinute: limits.ipPerMinute, now}), perUser = rateLimiter({perMinute: limits.userPerMinute, now});
@@ -159,7 +160,7 @@ export function createApp({config, fetcher, now = Date.now, log = entry => conso
       models: modelCatalog(config).map((/** @type {any} */ m) => ({provider: m.provider, model: m.model, label: m.label, default: m.default === true, vision: m.vision === true, shutdownOn: m.shutdownOn ?? null, price: price(m)})),
       rates: user.rates, custom: user.custom, customHosts: config.customHosts, keysPersistent: vault.persistent,
       budget: user.budget, spentTodayUsd: committedUsd(user, utcDay(nowMs)), usageToday: user.ledger[utcDay(nowMs)] ? {calls: user.ledger[utcDay(nowMs)].calls, unpricedCalls: user.ledger[utcDay(nowMs)].unpricedCalls, uncertainCalls: user.ledger[utcDay(nowMs)].uncertainCalls} : {calls: 0, unpricedCalls: 0, uncertainCalls: 0},
-      votes: user.votes, totalChats: user.totalChats, codeRun: {enabled: verify.capabilities.enabled && verify.capabilities.permissionModel, network: verify.capabilities.network}, research: config.research, learning: user.learning.enabled,
+      votes: user.votes, totalChats: user.totalChats, codeRun: {enabled: verify.capabilities.enabled && verify.capabilities.permissionModel, network: verify.capabilities.network}, research: config.research, learning: user.learning.enabled, memory: {enabled: user.memory.enabled, projects: user.memory.projects},
     });
   });
   api.get('/evidence', (_req, res) => { res.json(evidenceSummary(store.get(res.locals.uid), now())); });
@@ -205,6 +206,17 @@ export function createApp({config, fetcher, now = Date.now, log = entry => conso
   api.get('/learning', (_req, res) => { res.json(learned.view(res.locals.uid)); });
   api.put('/learning', json, async (req, res) => { res.json(await learned.configure(res.locals.uid, req.body)); });
   api.delete('/learning', async (_req, res) => { res.json(await learned.reset(res.locals.uid)); });
+  api.get('/memory', (_req, res) => { res.json(memory.view(res.locals.uid)); });
+  api.put('/memory', json, async (req, res) => { res.json(await memory.configure(res.locals.uid, req.body)); });
+  api.post('/memory', json, async (req, res) => { res.json(await memory.add(res.locals.uid, req.body)); });
+  api.delete('/memory', async (req, res) => { res.json(await memory.clear(res.locals.uid, req.query.scope)); });
+  api.get('/memory/export', (_req, res) => { res.json(memory.export(res.locals.uid)); });
+  api.post('/memory/import', json, async (req, res) => { res.json(await memory.import(res.locals.uid, req.body)); });
+  api.post('/memory/summary', json, (req, res) => { res.json(memory.summary(req.body)); });
+  api.post('/memory/projects', json, async (req, res) => { res.json(await memory.addProject(res.locals.uid, req.body)); });
+  api.delete('/memory/projects/:id', async (req, res) => { res.json(await memory.removeProject(res.locals.uid, req.params.id)); });
+  api.put('/memory/notes/:id', json, async (req, res) => { res.json(await memory.change(res.locals.uid, req.params.id, req.body)); });
+  api.delete('/memory/notes/:id', async (req, res) => { res.json(await memory.remove(res.locals.uid, req.params.id)); });
   api.delete('/data', async (_req, res) => {
     const {uid} = res.locals;
     vault.forget(uid);
