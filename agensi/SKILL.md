@@ -46,6 +46,8 @@ Every file in `scripts/` is a standalone Node.js ES module that imports only Nod
 | `scripts/performance-monitor.mjs --record / --analyze` | Redacted operational measurements and dated performance windows | see `references/setup.md` |
 | `scripts/recovery-advice.mjs --plan` | Offline recovery alternatives, never automatic retry | see `references/setup.md` |
 | `scripts/workflow-plan.mjs --plan`, `scripts/workflow-session.mjs --plan` | Offline stage graph and handoff plans | see `references/setup.md` |
+| `scripts/claim-check.mjs [--assemble]` | Free, offline: recompute arithmetic in answers, find conflicting statements, check code syntax | see `references/assistant-features.md` |
+| `scripts/claim-review.mjs [--plan]` | One separately approved model call about claims the free check left open | see `references/assistant-features.md` |
 
 Provider IDs and environment variables are listed in `references/providers.md` and `references/setup.md`.
 

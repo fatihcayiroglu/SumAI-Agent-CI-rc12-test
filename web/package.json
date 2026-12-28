@@ -1,6 +1,6 @@
 {
   "name": "sumai-agent-web",
-  "version": "1.0.0-rc103",
+  "version": "1.0.0-rc104",
   "description": "Web app for SumAI Agent, running on the engine in ../package",
   "private": true,
   "main": "server.mjs",

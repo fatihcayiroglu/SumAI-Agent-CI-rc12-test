@@ -28,7 +28,7 @@ const PACKAGE=join(ROOT,'package');
 const SCRIPTS=join(PACKAGE,'scripts');
 
 // Buyer-facing commands shipped as standalone scripts. Each keeps its source CLI contract.
-export const ENTRIES=Object.freeze(['race','judge','combined','doctor','quickstart','benchmark','history','evaluate','accuracy-profile','quality-audit','judge-calibration','debate','acceptance','acceptance-batch','trace-export','resource-check','workflow-plan','workflow-session','recovery-advice','performance-monitor']);
+export const ENTRIES=Object.freeze(['race','judge','combined','doctor','quickstart','benchmark','history','evaluate','accuracy-profile','quality-audit','judge-calibration','debate','acceptance','acceptance-batch','trace-export','resource-check','workflow-plan','workflow-session','recovery-advice','performance-monitor','claim-check','claim-review']);
 // Package files deliberately NOT shipped, with the reason recorded in the build report.
 export const EXCLUDED_SCRIPTS=Object.freeze({
   'isolated-test':'runs candidate-supplied code in a child process; candidate-code execution stays disabled for marketplace buyers',
@@ -46,7 +46,7 @@ export const EXCLUDED_SCRIPTS=Object.freeze({
   'evidence-collect':'CI evidence tooling','evidence-matrix':'CI evidence tooling','evidence-pair':'CI evidence tooling','evidence-run':'CI evidence tooling',
   'memory-profile':'developer profiling tool'
 });
-export const REFERENCES=Object.freeze(['setup.md','providers.md','evaluation.md','evaluation-fixture.json','data-and-support.md']);
+export const REFERENCES=Object.freeze(['setup.md','providers.md','evaluation.md','evaluation-fixture.json','data-and-support.md','assistant-features.md']);
 
 // Line endings are normalized to LF before hashing and bundling, so a checkout that converts line
 // endings (for example Git on Windows) produces the same bytes. Source hashes refer to that text.

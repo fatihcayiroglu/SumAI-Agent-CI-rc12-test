@@ -189,6 +189,16 @@ pre code { padding: 0; background: none; white-space: pre; }
 .typing span:nth-child(2) { animation-delay: .2s; }
 .typing span:nth-child(3) { animation-delay: .4s; }
 @keyframes wait { 50% { opacity: .2; } }
+/* Checked claims, sources, agents */
+.claims { display: grid; gap: 6px; padding: 0; list-style: none; overflow-wrap: anywhere; }
+.opinion { padding-left: 10px; border-left: 2px solid var(--line); }
+.verdicts { display: flex; flex-wrap: wrap; gap: 6px 14px; }
+.conflicts { display: grid; gap: 8px; margin-top: 6px; }
+.conflict { display: grid; justify-items: start; gap: 4px; padding: 8px 10px; border-left: 3px solid var(--warn); background: var(--page); overflow-wrap: anywhere; }
+.inner { min-width: 0; }
+.inner > summary { padding: 6px 0; font-weight: 600; cursor: pointer; }
+.inner[open] > :not(summary) { margin-bottom: 8px; }
+.fold-body :is(h3, h4) { font-size: 13px; margin-bottom: 4px; }
 
 /* Composer */
 .composer { grid-row: 4; width: min(var(--column), 100%); margin: 0 auto; padding: 0 20px 14px; }

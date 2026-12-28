@@ -46,6 +46,37 @@ test('nothing leaves without consent; afterwards the answer shows cost, tokens, 
   await page.locator('#consentRemember').waitFor();
   assert.deepEqual([problems, outside], [[], []]);
 });
+test('RC104: checking an answer is free, shows conflicts and sources, and a second opinion asks first', async t => {
+  const says = {openai: "Türkiye'nin başkenti Ankara'dır. 2 + 2 = 5\n```js\nfunction add(a, b) { return a + b; }\n```", gemini: "Türkiye'nin başkenti İstanbul'dur. <b>Kalın</b> bir iddia daha."};
+  const {s, page, problems} = await open(t, {keys: ['openai', 'gemini', 'anthropic'], handler: x => reply(x.provider, says[x.provider] ?? (x.provider === 'anthropic'
+    ? JSON.stringify({claims: JSON.parse(x.body.messages.at(-1).content.split('DATA:\n')[1]).claims.map(c => ({id: c.id, verdict: 'disputed', reason: 'Emin değilim.'}))}) : 'Bilmiyorum.'))});
+  await ask(page, 'Başkent neresi?');
+  await allowCloud(page);
+  await answer(page);
+  const sent = s.calls.length, fold = page.locator('.verify-fold');
+  await fold.locator('summary').first().click();
+  await fold.locator('.conflict').first().waitFor();
+  assert.equal(s.calls.length, sent, 'the check itself contacts nobody');
+  const text = await fold.innerText();
+  assert.match(text, /Çelişkili/);
+  assert.match(text, /Doğrusu: 4/);
+  assert.match(text, /kanıt değildir/);
+  assert.equal(await fold.locator('b, script').count(), 0);
+  await fold.locator('summary', {hasText: 'Kodu örneklerle dene'}).click();
+  await fold.locator('textarea').fill('[1, 2] => 3\n[2, 2] => 5');
+  for (const box of await fold.locator('.inner input[type=checkbox]').all()) await box.check();
+  await fold.locator('button', {hasText: 'Çalıştır'}).click();
+  await fold.getByText('1/2 örnek geçti.').waitFor();
+  await fold.locator('.judge-row select').selectOption({label: await fold.locator('.judge-row option', {hasText: 'Claude'}).first().innerText()});
+  await fold.locator('button', {hasText: 'Açık iddiaları sor'}).click();
+  await page.locator('dialog [data-action=allow]').click();
+  await page.locator('dialog [data-action=yes]').waitFor();
+  assert.equal(s.calls.length, sent, 'nothing is sent before the price is accepted');
+  await page.locator('dialog [data-action=yes]').click();
+  await fold.locator('.opinion').first().waitFor();
+  assert.equal(s.calls.length, sent + 1);
+  assert.deepEqual(problems, []);
+});
 test('desktop: sidebar left, conversation beside it, message box at the bottom', async t => {
   const {page} = await open(t), box = id => page.locator(id).boundingBox(), {width, height} = page.viewportSize();
   const [side, chat, input] = [await box('#sidebar'), await box('.chat'), await box('.input-row')];

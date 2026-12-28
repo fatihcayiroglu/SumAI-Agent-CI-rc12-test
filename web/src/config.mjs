@@ -53,6 +53,8 @@ export function loadConfig(env = process.env) {
     customHosts,
     localModels: env.SUMAI_LOCAL_MODELS !== 'off',
     ollamaModel: env.OLLAMA_MODEL || null,
+    // Runs code from answers in a restricted child process. Off by default where people share the server.
+    codeRun: env.SUMAI_CODE_RUN ? env.SUMAI_CODE_RUN === 'on' : !users,
     operatorKeyUsers: env.SUMAI_OPERATOR_KEYS || 'all',
     /** @type {Record<string, string>} */
     operatorKeys: Object.fromEntries(['OPENAI_API_KEY', 'ANTHROPIC_API_KEY', 'GEMINI_API_KEY', 'DEEPSEEK_API_KEY',

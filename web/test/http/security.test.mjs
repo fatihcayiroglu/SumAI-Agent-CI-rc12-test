@@ -13,7 +13,7 @@ const vault = {SUMAI_VAULT_KEY: Buffer.alloc(32, 7).toString('base64')};
 
 test('every data route needs a valid access token', async t => {
   const s = await open(t), anon = s.client(null);
-  for (const [method, path] of [['GET', '/api/me'], ['GET', '/api/evidence'], ['POST', '/api/plan'], ['POST', '/api/chat'], ['POST', '/api/judge/plan'], ['POST', '/api/judge'], ['POST', '/api/image/plan'], ['POST', '/api/image'], ['POST', '/api/upload'], ['PUT', '/api/keys/openai'], ['DELETE', '/api/keys/openai'], ['PUT', '/api/settings'], ['POST', '/api/vote'], ['DELETE', '/api/data'], ['GET', '/api/stats?userId=ayse']]) {
+  for (const [method, path] of [['GET', '/api/me'], ['GET', '/api/evidence'], ['POST', '/api/verify'], ['POST', '/api/verify/review/plan'], ['POST', '/api/verify/review'], ['POST', '/api/verify/code'], ['POST', '/api/plan'], ['POST', '/api/chat'], ['POST', '/api/judge/plan'], ['POST', '/api/judge'], ['POST', '/api/image/plan'], ['POST', '/api/image'], ['POST', '/api/upload'], ['PUT', '/api/keys/openai'], ['DELETE', '/api/keys/openai'], ['PUT', '/api/settings'], ['POST', '/api/vote'], ['DELETE', '/api/data'], ['GET', '/api/stats?userId=ayse']]) {
     assert.equal((await anon.send(method, path, method === 'GET' || method === 'DELETE' ? undefined : {})).status, 401, `${method} ${path}`);
   }
   const good = token('a'), bad = {unknown: 'f'.repeat(64), short: 'abc', prefix: good.slice(0, 40), longer: good + '0', case: good.toUpperCase(), name: 'a', empty: ''};

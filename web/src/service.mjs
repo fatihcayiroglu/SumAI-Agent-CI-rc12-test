@@ -89,10 +89,23 @@ export function chatService({config, store, vault, plans, cache, incidents, fetc
       await store.save(uid).catch(() => console.error(JSON.stringify({event: 'store_write_failed'})));
     }
   }
+  /** Consent, key, price and budget for one call to one model; nothing is sent.
+   * @param {string} uid @param {any} chosen @param {{consent?: unknown, localOnly?: unknown, budgetUsd?: unknown}} body */
+  function single(uid, chosen, body) {
+    const nowMs = now(), user = store.get(uid), {provider, model} = checkedModel(chosen?.provider, chosen?.model);
+    if (!config.localModels && isLocalProvider(provider)) throw new AppError('local_models_disabled', 403);
+    const consent = consentFor(body.consent, [{provider}], body.localOnly === true), cloud = consent.allowCloud;
+    const env = engineEnv([{provider}], p => keyOf(uid, p)?.key ?? null, user, config);
+    const price = cloud ? priceOf(pricingFor(config, user), provider, model, nowMs) : null;
+    if (cloud && !price) throw new AppError('missing_price_estimate');
+    const limits = [user.budget.perRequestUsd, typeof body.budgetUsd === 'number' ? body.budgetUsd : null].filter(x => x !== null);
+    return {target: {provider, model}, env, day: utcDay(nowMs), nowMs, cloud, allowCloud: cloud, privacy: consent.privacy,
+      paid: price ? {estimatedBudgetUsd: limits.length ? Math.min(...limits) : 1000, rate: {inputUsdPerMillion: price.rates.inputUsdPerMillion, outputUsdPerMillion: price.rates.outputUsdPerMillion}} : {}};
+  }
   const sourceOf = (/** @type {string} */ uid, /** @type {string} */ provider) => isLocalProvider(provider) ? 'local' : keyOf(uid, provider)?.source ?? null;
 
   return {
-    keyOf,
+    keyOf, single, billed, fingerprint,
     /** Dry run: validates, prices and orders. Contacts nobody. @param {string} uid @param {any} body */
     plan(uid, body) {
       const p = prepare(uid, body), {planned} = p.built;
@@ -162,20 +175,14 @@ export function chatService({config, store, vault, plans, cache, incidents, fetc
     /** Advisory comparison by a model from a different provider. @param {string} uid @param {any} body */
     judgePrepare(uid, body) {
       if (body === null || typeof body !== 'object' || typeof body.question !== 'string' || !Array.isArray(body.candidates)) throw new AppError('invalid_judge_input');
-      const nowMs = now(), user = store.get(uid), {provider, model} = checkedModel(body.judge?.provider, body.judge?.model);
-      if (!config.localModels && isLocalProvider(provider)) throw new AppError('local_models_disabled', 403);
-      const consent = consentFor(body.consent, [{provider}], body.localOnly === true), cloud = consent.allowCloud;
-      const env = engineEnv([{provider}], p => keyOf(uid, p)?.key ?? null, user, config);
-      const price = cloud ? priceOf(pricingFor(config, user), provider, model, nowMs) : null;
-      if (cloud && !price) throw new AppError('missing_price_estimate');
-      const limits = [user.budget.perRequestUsd, typeof body.budgetUsd === 'number' ? body.budgetUsd : null].filter(x => x !== null);
+      const {target, env, day, allowCloud, privacy, paid} = single(uid, body.judge, body);
       const input = {
-        prompt: body.question, judge: {provider, model}, approveCandidateTransfer: true, allowCloud: cloud, maxTokens: 2048, timeoutMs: 90_000, privacy: consent.privacy,
+        prompt: body.question, judge: target, approveCandidateTransfer: true, allowCloud, maxTokens: 2048, timeoutMs: 90_000, privacy,
         candidates: body.candidates.slice(0, 7).map((/** @type {any} */ c, /** @type {number} */ i) => ({label: 'R' + (i + 1), text: c?.text, provider: c?.provider, model: c?.model})),
-        ...(price ? {estimatedBudgetUsd: limits.length ? Math.min(...limits) : 1000, rate: {inputUsdPerMillion: price.rates.inputUsdPerMillion, outputUsdPerMillion: price.rates.outputUsdPerMillion}} : {}),
+        ...paid,
       };
-      const {planned} = judgePlanDetails(input, env), day = utcDay(nowMs), plannedUsd = planned.plannedEstimatedUsd;
-      assertWithinDailyBudget(user, day, plannedUsd);
+      const {planned} = judgePlanDetails(input, env), plannedUsd = planned.plannedEstimatedUsd;
+      assertWithinDailyBudget(store.get(uid), day, plannedUsd);
       return {input, env, day, plannedUsd, approval: digest({kind: 'judge', uid, input, keys: fingerprint(env)})};
     },
     /** @param {string} uid @param {any} body */

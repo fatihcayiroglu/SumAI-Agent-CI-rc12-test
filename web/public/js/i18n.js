@@ -1,4 +1,5 @@
 // @ts-check
+import {texts} from './texts.js';
 /** @typedef {'tr' | 'en'} Lang */
 /** @type {Record<Lang, Record<string, string>>} */
 export const strings = {
@@ -147,6 +148,7 @@ export const strings = {
     'why.no_qualified_provider': 'no model meets the conditions', 'why.fresh_evidence_required': 'no recent accuracy measurement', 'why.performance_evidence_required': 'no performance data', 'why.qualified_cost_requires_difficulty': 'difficulty not chosen', 'why.custom_evidence_unsupported': 'custom endpoints not supported', 'why.meets_threshold': 'meets the threshold', 'why.below_threshold': 'below the threshold', 'why.insufficient_evidence': 'not enough data',
   },
 };
+for (const [key, [tr, en]] of Object.entries(texts)) { strings.tr[key] = tr; strings.en[key] = en; }
 /** @type {Lang} */
 let lang = 'tr';
 export const currentLang = () => lang;

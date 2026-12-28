@@ -15,6 +15,7 @@ import {incidentLog} from './incidents.mjs';
 import {keyVault} from './vault.mjs';
 import {UserStore} from './store.mjs';
 import {chatService} from './service.mjs';
+import {verification} from './verify.mjs';
 import {extractDocument, imageMime} from './documents.mjs';
 import {evidenceSummary} from './evidence.mjs';
 import {committedUsd, utcDay} from './ledger.mjs';
@@ -28,7 +29,8 @@ const CLIENT_CODES = new Set(['cloud_consent_required', 'estimated_budget_exceed
   'credential_in_input', 'duplicate_model', 'invalid_prompt', 'invalid_check', 'invalid_limits', 'invalid_providers', 'invalid_routing', 'invalid_qualification', 'invalid_cascade', 'invalid_retry', 'retry_budget_exceeded',
   'total_limit_exceeded', 'cloud_call_limit', 'custom_key_reuse', 'invalid_custom_endpoint', 'invalid_gemini_model', 'invalid_context_budget', 'required_context_exceeds_budget', 'invalid_accuracy_profile', 'evidence_day_changed',
   'performance_day_changed', 'invalid_judge_input', 'invalid_judge_candidates', 'duplicate_judge_model', 'judge_provider_not_distinct', 'judge_cloud_approval_and_budget_required', 'privacy_local_only_violation',
-  'privacy_provider_not_allowed']);
+  'privacy_provider_not_allowed', 'invalid_claim_check', 'invalid_claim_review', 'claim_review_not_needed', 'reviewer_provider_not_distinct', 'invalid_isolated_test', 'execution_authorization_required',
+  'isolation_unavailable', 'isolation_insufficient_network_unrestricted']);
 
 /** @param {{config: import('./config.mjs').Config}} deps @returns {import('express').RequestHandler} */
 function securityHeaders({config}) {
@@ -67,6 +69,7 @@ export function createApp({config, fetcher, now = Date.now, log = entry => conso
   const vault = keyVault({store, vaultKey: config.vaultKey, now});
   const plans = planStore({ttlMs: config.planTtlMs, now}), cache = responseCache({ttlMs: config.cacheTtlMs, now}), incidents = incidentLog({now});
   const service = chatService({config, store, vault, plans, cache, incidents, fetcher, now});
+  const verify = verification({config, store, plans, service, fetcher, now});
   const {limits} = config, build = buildId();
   const perIp = rateLimiter({perMinute: limits.ipPerMinute, now}), perUser = rateLimiter({perMinute: limits.userPerMinute, now});
   const perExecution = rateLimiter({perMinute: limits.executePerMinute, now}), perUpload = rateLimiter({perMinute: limits.uploadsPerMinute, now});
@@ -133,7 +136,7 @@ export function createApp({config, fetcher, now = Date.now, log = entry => conso
       models: modelCatalog(config).map((/** @type {any} */ m) => ({provider: m.provider, model: m.model, label: m.label, default: m.default === true, vision: m.vision === true, shutdownOn: m.shutdownOn ?? null, price: price(m)})),
       rates: user.rates, custom: user.custom, customHosts: config.customHosts, keysPersistent: vault.persistent,
       budget: user.budget, spentTodayUsd: committedUsd(user, utcDay(nowMs)), usageToday: user.ledger[utcDay(nowMs)] ? {calls: user.ledger[utcDay(nowMs)].calls, unpricedCalls: user.ledger[utcDay(nowMs)].unpricedCalls, uncertainCalls: user.ledger[utcDay(nowMs)].uncertainCalls} : {calls: 0, unpricedCalls: 0, uncertainCalls: 0},
-      votes: user.votes, totalChats: user.totalChats,
+      votes: user.votes, totalChats: user.totalChats, codeRun: {enabled: verify.capabilities.enabled && verify.capabilities.permissionModel, network: verify.capabilities.network},
     });
   });
   api.get('/evidence', (_req, res) => { res.json(evidenceSummary(store.get(res.locals.uid), now())); });
@@ -201,6 +204,11 @@ export function createApp({config, fetcher, now = Date.now, log = entry => conso
   api.post('/chat', json, (req, res) => execute(res, signal => service.execute({uid: res.locals.uid, body: req.body, signal})));
   api.post('/judge/plan', json, (req, res) => { res.json(service.judgePlan(res.locals.uid, req.body)); });
   api.post('/judge', json, (req, res) => execute(res, signal => service.judge({uid: res.locals.uid, body: req.body, signal})));
+
+  api.post('/verify', json, (req, res) => execute(res, async () => verify.check(req.body)));
+  api.post('/verify/review/plan', json, (req, res) => { res.json(verify.reviewPlan(res.locals.uid, req.body)); });
+  api.post('/verify/review', json, (req, res) => execute(res, signal => verify.review({uid: res.locals.uid, body: req.body, signal})));
+  api.post('/verify/code', json, (req, res) => execute(res, () => verify.runCode(req.body)));
 
   // Uploads stay in memory: no file with a user's content is ever left on the server's disk.
   const upload = multer({storage: multer.memoryStorage(), limits: {fileSize: UPLOAD_BYTES, files: 1, fields: 2, fieldSize: 64_000, parts: 4, headerPairs: 50}});

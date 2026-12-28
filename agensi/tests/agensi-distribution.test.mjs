@@ -155,6 +155,11 @@ const cases=[
   ['recovery-advice',['--plan'],recoveryFixture],
   ['recovery-advice',['--plan'],{...recoveryFixture,report:null}],
   ['recovery-advice',['--execute'],recoveryFixture],
+  ['claim-check',[],{question:'17*23?',answers:[{id:'a',text:'17*23 = 391. The capital is Ankara in this fixture.'},{id:'b',text:'17*23 = 381. The capital is Izmir in this fixture.'}]}],
+  ['claim-check',['--assemble'],{answers:[{id:'a',text:'2+2 = 5'}]}],
+  ['claim-check',[],{answers:[]}],
+  ['claim-review',['--plan'],{question:'Fixture?',claims:[{id:'c1',text:'A fixture claim.'}],reviewer:{provider:'ollama',model:'alpha'},authorProviders:['openai'],approveClaimTransfer:true,allowCloud:false}],
+  ['claim-review',['--plan'],{question:'Fixture?',claims:[],reviewer:{provider:'ollama',model:'alpha'},authorProviders:['openai'],approveClaimTransfer:true,allowCloud:false}],
   ['race',['--plan'],localPair],
   ['race',['--plan'],{...localPair,check:{kind:'exact-text',accepted:['42','forty-two']}}],
   ['race',['--plan'],{...localPair,mode:'fallback',routing:{policy:'local-first'}}],
@@ -199,7 +204,7 @@ const cases=[
 const covered=new Set(cases.map(c=>c[0]));
 // Cases that must succeed (not merely fail identically) in both builds; the rest are refusals
 // whose error codes and exit status must match.
-const OK=new Set(['race --plan 0','race --plan 1','race --plan 2','race --plan 3','race --plan 8','race --plan 9','performance-monitor --record 0','performance-monitor --analyze 0','workflow-plan --plan 0','workflow-session --plan 0','recovery-advice --plan 0','recovery-advice --plan 1','judge --plan 0','debate --plan 0','debate --synthesis-plan 0','combined --plan 0','doctor  0','quickstart --local fixture-local 0','benchmark  1','history  0','evaluate  1','judge-calibration --calibrate 0','acceptance --plan 1','acceptance-batch --plan 1','accuracy-profile  1','quality-audit  0','trace-export  1']);
+const OK=new Set(['claim-check  0','claim-check --assemble 0','claim-review --plan 0','race --plan 0','race --plan 1','race --plan 2','race --plan 3','race --plan 8','race --plan 9','performance-monitor --record 0','performance-monitor --analyze 0','workflow-plan --plan 0','workflow-session --plan 0','recovery-advice --plan 0','recovery-advice --plan 1','judge --plan 0','debate --plan 0','debate --synthesis-plan 0','combined --plan 0','doctor  0','quickstart --local fixture-local 0','benchmark  1','history  0','evaluate  1','judge-calibration --calibrate 0','acceptance --plan 1','acceptance-batch --plan 1','accuracy-profile  1','quality-audit  0','trace-export  1']);
 const caseIds=new Map();const counts=new Map();
 for(const c of cases){const k=`${c[0]} ${c[1].join(' ')}`;const n=counts.get(k)??0;counts.set(k,n+1);caseIds.set(c,`${k} ${n}`);}
 test('equivalence cases cover every shipped command except the timing fixture',()=>{

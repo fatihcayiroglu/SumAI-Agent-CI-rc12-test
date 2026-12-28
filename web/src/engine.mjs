@@ -20,3 +20,6 @@ export {failureCategory} from '../../package/scripts/review.mjs';
 export {isComplete, isTruncated} from '../../package/scripts/completion.mjs';
 export {assumedPromptTokens} from '../../package/scripts/context-budget.mjs';
 export {release} from '../../package/scripts/release-info.mjs';
+export {checkClaims, assemble} from '../../package/scripts/claim-check.mjs';
+export {claimsForReview, claimReview, claimReviewPlan} from '../../package/scripts/claim-review.mjs';
+export {runIsolatedTests, isolationCapabilities} from '../../package/scripts/isolated-test.mjs';

@@ -3,13 +3,14 @@ import {el, $, ask, copyText, icon} from './dom.js';
 import {t} from './i18n.js';
 import {api, explain} from './api.js';
 import {renderMarkdown} from './markdown.js';
-import {state, modelLabel, provider, selected, sameModel, keyOf, reliability, recordSession} from './state.js';
+import {state, modelLabel, provider, sameModel, keyOf, reliability, recordSession} from './state.js';
 import {usd, number, seconds, interval, failure, skipReason, reviewProblem} from './format.js';
+import {verifyBox, useVerifyHooks, outsiders} from './verify.js';
 
 const MAX_SHOWN = 120;
 /** @type {{quick: (text: string) => void, consentFor: (providers: string[]) => Promise<any>, refresh: () => Promise<void>, openSettings: (tab: string) => void}} */
 let hooks;
-export const useHooks = (/** @type {typeof hooks} */ h) => { hooks = h; };
+export const useHooks = (/** @type {typeof hooks} */ h) => { hooks = h; useVerifyHooks({...h, metrics}); };
 function wrap() {
   const box = $('messages');
   let inner = box.querySelector('.msg-wrap');
@@ -134,10 +135,7 @@ function why(out) {
 function judgeBox(out, question) {
   const answered = out.results.filter((/** @type {any} */ r) => r.completion === 'complete');
   if (answered.length < 2) return null;
-  const busy = new Set(answered.map((/** @type {any} */ r) => r.provider));
-  /** @type {import('./state.js').Model[]} */
-  const options = [];
-  for (const m of [...selected(), ...(state.prefs.models ?? []), ...state.me.models]) if (!busy.has(m.provider) && provider(m.provider).key !== 'missing' && !(state.prefs.localOnly && !provider(m.provider).local) && !options.some(o => sameModel(o, m))) options.push({provider: m.provider, model: m.model});
+  const options = outsiders(new Set(answered.map((/** @type {any} */ r) => r.provider)));
   const result = el('div', {role: 'status'}), box = el('div', {class: 'fold-body'}, el('h4', null, t('judge')), el('div', {class: 'hint'}, options.length ? t('judgeHint') : t('judgeNone')));
   if (options.length) {
     const pick = el('select', {'aria-label': t('judge')}, ...options.map((m, i) => el('option', {value: String(i)}, modelLabel(m))));
@@ -197,8 +195,8 @@ export const metaOf = out => {
   return {provider: out.answer.provider, model: out.answer.model, latencyMs: r.latencyMs, inputTokens: r.inputTokens, outputTokens: r.outputTokens, reasoningTokens: r.reasoningTokens ?? null, completion: r.completion, local: r.local ?? false,
     observedUsd: out.cost.observedUsd, estimatedUsd: out.cost.estimatedUsd, cached: out.cached === true, models: out.results?.filter((/** @type {any} */ x) => x.status !== 'not_called').length ?? 1, task: out.routing?.task ?? 'analysis', difficulty: out.routing?.difficulty ?? 'standard'};
 };
-/** @param {string} text @param {any} [meta] @param {{out: any, question: string, turn: import('./state.js').Turn}} [live] */
-export function showAnswer(text, meta, live) {
+/** @param {string} text @param {any} [meta] @param {{out: any, question: string, turn: import('./state.js').Turn}} [live] @param {string} [asked] the question of a saved answer */
+export function showAnswer(text, meta, live, asked = '') {
   const bubble = el('div', {class: 'bubble'}, renderMarkdown(text));
   if (!meta) return add('ai', bubble);
   let current = text;
@@ -227,6 +225,8 @@ export function showAnswer(text, meta, live) {
       bubble.scrollIntoView({block: 'nearest'});
     }));
   }
+  const all = live?.out.results?.filter((/** @type {any} */ r) => r.status === 'ok' && r.text?.trim());
+  parts.push(verifyBox(live?.question ?? asked, () => all?.length > 1 ? all : [{provider: meta.provider, model: meta.model, text: current}]));
   return add('ai', ...parts);
 }
 /** Every contacted model failed or stopped early. @param {any} out @param {string} question @param {(r: any) => void} choose */
@@ -241,6 +241,7 @@ export function showHistory(history) {
   $('messages').replaceChildren(el('div', {class: 'msg-wrap'}));
   mark(null);
   bulk = true;
-  try { for (const m of history.slice(-MAX_SHOWN)) if (m.role === 'user') showUser(m.content); else showAnswer(m.content, m.meta); } finally { bulk = false; }
+  let asked = '';
+  try { for (const m of history.slice(-MAX_SHOWN)) if (m.role === 'user') showUser(asked = m.content); else showAnswer(m.content, m.meta, undefined, asked); } finally { bulk = false; }
   $('messages').scrollTop = $('messages').scrollHeight;
 }
