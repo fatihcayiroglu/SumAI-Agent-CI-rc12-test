@@ -1,7 +1,7 @@
 // @ts-check
 // The only door between the web app and the SumAI Agent engine in ../package. Web code never
 // imports package/ anywhere else and never copies or patches it.
-export {race, planDetails} from '../../package/scripts/race.mjs';
+export {race, planDetails, keyRejected} from '../../package/scripts/race.mjs';
 export {judge, judgePlanDetails} from '../../package/scripts/judge.mjs';
 export {classifyDifficulty} from '../../package/scripts/route.mjs';
 export {performanceWindow, recordPerformance} from '../../package/scripts/performance-monitor.mjs';
@@ -16,6 +16,7 @@ export {cloudFetch} from '../../package/scripts/cloud-network.mjs';
 export {readResponseBytes} from '../../package/scripts/response-body.mjs';
 export {parseStrictJson} from '../../package/scripts/strict-json.mjs';
 export {containsCredential} from '../../package/scripts/credentials.mjs';
+export {failureCategory} from '../../package/scripts/review.mjs';
 export {isComplete, isTruncated} from '../../package/scripts/completion.mjs';
 export {assumedPromptTokens} from '../../package/scripts/context-budget.mjs';
 export {release} from '../../package/scripts/release-info.mjs';

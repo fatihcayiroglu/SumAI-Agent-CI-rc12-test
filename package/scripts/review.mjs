@@ -17,9 +17,12 @@ export function reviewPacket(results, check, shuffle = true) {
 }
 export function failureCategory(code){
   if(code==='http_429')return 'rate_limit_or_quota';
-  if(['http_401','http_403'].includes(code))return 'authentication_or_permission';
+  if(['http_401','http_403','api_key_rejected'].includes(code))return 'authentication_or_permission';
   if(code==='timeout')return 'timeout';
+  // Asking again with the same limit fails the same way, so this category is never retried.
+  if(code==='output_limit_before_text')return 'output_limit_reached';
   if(/^http_5\d\d$/.test(code))return 'provider_server_error';
+  if(code==='http_402')return 'insufficient_balance';
   if(/^http_4\d\d$/.test(code))return 'request_rejected';
   if(['credential_echo','unsafe_custom_address','unsafe_local_response','unsafe_cloud_response'].includes(code))return 'security_rejection';
   return 'transport_or_response_error';

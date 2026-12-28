@@ -17,7 +17,7 @@ import {isBuiltin} from 'node:module';
 import {parseStrictJson} from '../package/scripts/strict-json.mjs';
 
 const AGENSI='agensi_docs',SUMAI='sumai_policy';
-// Limits and lists as published on the Agensi packaging page (checked 2026-12-17).
+// Limits and lists as published on the Agensi packaging page (checked 2026-12-17, unchanged on 2026-12-28).
 export const AGENSI_RULES=Object.freeze({
   webUploadBytes:50*1024*1024,webUploadFiles:1000,
   agentUploadBytes:5*1024*1024,agentUploadFiles:100,

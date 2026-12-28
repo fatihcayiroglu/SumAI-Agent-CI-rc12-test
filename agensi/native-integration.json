@@ -2,6 +2,7 @@
   "schemaVersion": 1,
   "purpose": "Decision record for a native Agensi execution mode (model calls paid from the buyer's Agensi balance). Documentation and test input only; no shipped script reads it.",
   "checked": "2026-12-18",
+  "rechecked": "2026-12-28: the public comparison page still lists media and data tools only; no language-model tool",
   "decision": {
     "nativeAgensiMode": "not_implemented",
     "reason": "Agensi documents no general-purpose language-model tool. Its own comparison page says it does not route chat models and that the buyer's agent keeps using its own model.",

@@ -10,7 +10,11 @@ SumAI Agent'ı tarayıcıdan kullanmak için küçük bir sunucu ve sayfa. Motor
 
 İlk açılış paketleri kurar; sonra tarayıcı kendiliğinden açılır. macOS dosyayı engellerse sağ tıklayıp **Aç**'ı seç. Sayfada **Ayarlar → API anahtarları** bölümüne kendi anahtarını gir veya [Ollama](https://ollama.com) ile ücretsiz yerel model kullan. API çağrılarını sağlayıcı senin hesabına faturalar.
 
-İlk açılış, anahtarlarını şifreleyen gizli değeri `web/.env` dosyasına yazar; bu dosyayı ve `web/data` klasörünü paylaşma. Sunucuyu elle çalıştırmak için `npm ci && npm start` yeterlidir: `Open http://127.0.0.1:3000/#token=…` bağlantısını yazar. Diğer ayarlar `.env.example` dosyasındadır.
+İlk açılış, anahtarlarını şifreleyen gizli değeri `web/.env` dosyasına yazar; bu dosyayı ve `web/data` klasörünü paylaşma. Uygulama açıkken dosyaya yeniden çift tıklarsan ikinci bir kopya başlamaz, açık olan sayfa gelir. Yarım kalan kurulum bir sonraki açılışta tamamlanır.
+
+**Güncelleme:** Git ile indirdiysen `web` klasöründe `npm run update` çalıştır. ZIP ile indirdiysen yeni ZIP'i ayrı bir klasöre aç ve yeni `web` klasöründe `npm run update -- "ESKİ web KLASÖRÜ"` çalıştır; anahtarların, ayarların ve ölçümlerin kopyalanır, eski klasöre dokunulmaz. İkisinden önce uygulamayı kapat. Sohbetler tarayıcıda durur; adres ve port değişmedikçe kaybolmaz.
+
+Sunucuyu elle çalıştırmak için `npm ci && npm start` yeterlidir: `Open http://127.0.0.1:3000/#token=…` bağlantısını yazar. Diğer ayarlar `.env.example` dosyasındadır.
 
 ## Neler yapar
 
@@ -19,7 +23,7 @@ SumAI Agent'ı tarayıcıdan kullanmak için küçük bir sunucu ve sayfa. Motor
 - **Maliyet:** önce tahmin, sonra sağlayıcının bildirdiği token sayısından hesap; istek ve gün başına sınır. Hesap fatura değildir.
 - **İzin:** her çağrı 2 dakika geçerli, tek kullanımlık bir plana bağlıdır. Bulut izni sağlayıcı bazındadır; yalnızca yerel modunda bulut çağrısı yapılmaz.
 - **Anahtarlar:** tarayıcıya geri gönderilmez. `SUMAI_VAULT_KEY` varsa AES-256-GCM ile şifreli, yoksa en fazla 12 saat bellekte tutulur.
-- Karşılaştırma, bağımsız değerlendirme, PDF/DOCX/PPTX/TXT ve resim, Türkçe/İngilizce, koyu/açık tema, mobil görünüm. Sayfa kendi sunucusu dışında hiçbir adrese bağlanmaz.
+- Karşılaştırma, bağımsız değerlendirme, PDF/DOCX/PPTX/TXT ve resim, Türkçe/İngilizce, koyu/açık tema, 320 pikselden 8K'ya kadar ekranlar. Cevaplardaki tablo, liste, kod ve LaTeX formülleri ([KaTeX](https://katex.org), bu sunucudan) güvenli biçimde gösterilir; HTML hiçbir zaman çalıştırılmaz. Sayfa kendi sunucusu dışında hiçbir adrese bağlanmaz.
 
 ## Birden çok kullanıcı
 
@@ -31,13 +35,15 @@ SumAI Agent'ı tarayıcıdan kullanmak için küçük bir sunucu ve sayfa. Motor
 | --- | --- |
 | `npm run check` | motor bütünlüğü, lint, tipler, birim + HTTP + güvenlik testleri, üretim derlemesi |
 | `npm run test:engine` | `package/` regresyon testleri |
-| `npm run test:e2e` | gerçek tarayıcıda arayüz (`npx playwright install chromium` gerekir) |
-| `npm run test:memory` | web katmanı üzerinden 6000 model çağrısında bellek artışı |
+| `npm run test:e2e` | gerçek tarayıcıda arayüz, ekran boyutları ve erişilebilirlik (`npx playwright install chromium` gerekir; `SUMAI_E2E_BROWSER=firefox` veya `webkit` ile diğerleri) |
+| `npm run test:memory`, `test:memory:long` | web katmanı üzerinden 6000 ve 12000 model çağrısında bellek artışı |
+| `npm run test:launcher` | çift tıklama dosyasıyla ilk kurulum, ikinci açılış, yeniden başlatma ve güncelleme (ağ gerekir) |
 
-Testlerdeki sağlayıcı cevapları **sahtedir**; gerçek sağlayıcılarla çalıştığını kanıtlamaz.
+Testlerdeki sağlayıcı cevapları **sahtedir**; gerçek sağlayıcılarla çalıştığını kanıtlamaz. Gerçek sunucularla ayrıca elle denenenler ve denenmeyenler [`providers.md`](../package/references/providers.md) içindedir.
 
 ## Sınırlar
 
 - Resim analizi yalnızca Gemini ile yapılır, çünkü RC103 metin motorudur. Bütçe sınırı açıkken resim gönderilmez.
 - `config/pricing.json` içindeki fiyatlar 90 gün sonra “bilinmiyor” sayılır; dosyayı düzenli gözden geçir.
+- “Cevap başına en fazla token” en çok 2048 olabilir (motorun sınırı). Uzun düşünen modeller bu sınıra cevap yazmadan ulaşabilir; o durumda sayfa bunu söyler. xAI modellerinde düşünme bu sınıra girmez, bu yüzden gerçek maliyet tahmini aşabilir.
 - Ticari plan, lisans ve ödeme modülleri web'e bağlanmadı; web görev kotası uygulamaz.

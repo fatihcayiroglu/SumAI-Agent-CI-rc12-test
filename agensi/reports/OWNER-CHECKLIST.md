@@ -1,5 +1,7 @@
 # Remaining external acceptance and owner approvals
 
+> For RC103 the next step is updating the listing that is already live: see [RC103-UPDATE.md](RC103-UPDATE.md).
+
 Owner decisions of 2026-12-17: the existing prices and plans stay as they are. Agensi answered
 without further technical details, so engineering, packaging and acceptance testing follow the
 official Agensi documentation. The subscription listing is the primary launch option. Nothing is

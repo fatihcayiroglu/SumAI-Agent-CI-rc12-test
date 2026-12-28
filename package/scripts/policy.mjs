@@ -19,7 +19,7 @@ export function validateLimits(input,count,maxTokens){
 }
 export function breaker(threshold){
   const states=new Map();
-  const categories=new Set(['rate_limit_or_quota','authentication_or_permission','provider_server_error','timeout','transport_or_response_error','security_rejection']);
+  const categories=new Set(['rate_limit_or_quota','insufficient_balance','authentication_or_permission','provider_server_error','timeout','transport_or_response_error','security_rejection']);
   return {
     blocked:provider=>states.get(provider)?.open===true,
     record(r){
@@ -29,7 +29,7 @@ export function breaker(threshold){
       if(r.status==='error'&&categories.has(r.errorCategory)){
         s.failures++;
         // Security, authentication and rate-limit failures immediately stop queued calls.
-        if(['security_rejection','authentication_or_permission','rate_limit_or_quota'].includes(r.errorCategory)||s.failures>=threshold)s.open=true;
+        if(['security_rejection','authentication_or_permission','rate_limit_or_quota','insufficient_balance'].includes(r.errorCategory)||s.failures>=threshold)s.open=true;
         states.set(p,s);
       }
     },

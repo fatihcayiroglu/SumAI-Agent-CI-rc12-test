@@ -1,12 +1,17 @@
 // RC103's 6000-call retention gate, repeated through the web server: 1000 rounds of plan and
-// execute over real HTTP, six parallel targets each, several users. The provider transport is a
+// execute over real HTTP (2000 for 12000 calls), six parallel targets each, several users. The provider transport is a
 // fake. The limits are the ones package/scripts uses for its own gate.
 import assert from 'node:assert/strict';
 import {request, Agent} from 'node:http';
+import {readdirSync, statSync} from 'node:fs';
+import {join} from 'node:path';
 import {startServer, reply, token} from '../helpers/server.mjs';
 
 if (typeof globalThis.gc !== 'function') throw new Error('run with --expose-gc');
-const ROUNDS = 1000, WARMUP = 150, USERS = 8, MIB = 1024 * 1024, LIMIT = {heapUsed: 8 * MIB, arrayBuffers: 8 * MIB, external: 16 * MIB};
+// `node --expose-gc test/memory/web-retention.mjs 12000` runs twice as long under the same limits.
+const CALLS = Number(process.argv[2] ?? 6000);
+assert.ok(Number.isSafeInteger(CALLS) && CALLS >= 6000 && CALLS % 6 === 0, 'calls must be a multiple of 6 from 6000');
+const ROUNDS = CALLS / 6, WARMUP = 150, USERS = 8, MIB = 1024 * 1024, LIMIT = {heapUsed: 8 * MIB, arrayBuffers: 8 * MIB, external: 16 * MIB};
 const targets = [['openai', 'gpt-6-luna'], ['openai', 'gpt-6.2-sol'], ['gemini', 'gemini-3.5-flash-lite'], ['gemini', 'gemini-3.8-flash'], ['deepseek', 'deepseek-flash'], ['ollama', 'llama3']].map(([provider, model]) => ({provider, model}));
 const consent = {allowCloud: true, providers: ['openai', 'gemini', 'deepseek']};
 let calls = 0;
@@ -38,11 +43,11 @@ async function settled() {
 // Warm-up fills the bounded parts (caches, per-user evidence windows) so growth means a leak.
 await run(0, WARMUP);
 s.web.internals.cache.forgetAll?.();
-const first = await settled(), started = performance.now();
+const first = await settled(), started = performance.now(), cpu = process.cpuUsage(), files = () => readdirSync(join(s.dataDir, 'users')).reduce((n, f) => n + statSync(join(s.dataDir, 'users', f)).size, 0), disk = files();
 calls = 0;
 await run(WARMUP, ROUNDS);
-const last = await settled(), growth = Object.fromEntries(Object.keys(LIMIT).map(k => [k, last[k] - first[k]]));
-console.log(JSON.stringify({rounds: ROUNDS, providerCalls: calls, seconds: Math.round((performance.now() - started) / 1000), growthMiB: Object.fromEntries(Object.entries(growth).map(([k, v]) => [k, +(v / MIB).toFixed(2)])), rssMiB: Math.round(last.rss / MIB), openPlans: s.web.internals.plans.size()}));
+const seconds = (performance.now() - started) / 1000, used = process.cpuUsage(cpu), last = await settled(), growth = Object.fromEntries(Object.keys(LIMIT).map(k => [k, last[k] - first[k]]));
+console.log(JSON.stringify({rounds: ROUNDS, providerCalls: calls, seconds: Math.round(seconds), callsPerSecond: Math.round(calls / seconds), cpuMsPerCall: +((used.user + used.system) / 1000 / calls).toFixed(2), userFilesKiB: [disk, files()].map(n => Math.round(n / 1024)), growthMiB: Object.fromEntries(Object.entries(growth).map(([k, v]) => [k, +(v / MIB).toFixed(2)])), rssMiB: Math.round(last.rss / MIB), openPlans: s.web.internals.plans.size()}));
 assert.equal(calls, ROUNDS * 6);
 assert.equal(s.web.internals.plans.size(), 0);
 for (const [k, max] of Object.entries(LIMIT)) assert.ok(growth[k] <= max, `${k} grew by ${growth[k]} bytes`);

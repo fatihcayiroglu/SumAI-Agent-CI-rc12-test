@@ -5,7 +5,9 @@ export class ApiError extends Error {
   /** @param {string} code @param {number} status @param {Record<string, any>} [details] */
   constructor(code, status, details = {}) { super(code); this.code = code; this.status = status; this.details = details; }
 }
-let token = '';
+let token = '', expired = () => {};
+/** Called when the server no longer accepts the token of a signed-in page. @param {() => void} f */
+export const onExpired = f => { expired = f; };
 export const useToken = (/** @type {string} */ value) => { token = value; };
 
 /** @param {string} method @param {string} path @param {any} [body] @param {{signal?: AbortSignal}} [options] @returns {Promise<any>} */
@@ -21,6 +23,7 @@ export async function api(method, path, body, {signal} = {}) {
   }
   let data = null;
   try { data = await response.json(); } catch { if (signal?.aborted) throw new ApiError('cancelled', 0); }
+  if (response.status === 401 && token) expired();
   if (!response.ok) throw new ApiError(typeof data?.error === 'string' ? data.error : 'http_' + response.status, response.status, data?.details);
   if (data === null) throw new ApiError('network', 0);
   return data;

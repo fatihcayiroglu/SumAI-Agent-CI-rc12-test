@@ -172,23 +172,37 @@ function validateEnvelope(p,d){
     if(d.choices!==undefined&&(!Array.isArray(d.choices)||d.choices.length>1))bad();
     const c=d.choices?.[0];if(c!==undefined&&!record(c))bad();
     if(c?.message!==undefined&&!record(c.message))bad();role(c?.message,'assistant');tools(c?.message);
+    // Mistral reasoning models answer with a list of typed chunks instead of one string.
+    if(p.kind==='compatible'&&Array.isArray(c?.message?.content)&&c.message.content.some(x=>!record(x)||typeof x.type!=='string'||x.type==='text'&&typeof x.text!=='string'))bad();
   }
 }
+// Documented stop reasons that mean the same as one the rest of the engine already knows. Anything
+// else stays unknown, and an unknown reason is never treated as a complete answer.
+const FINISH_ALIASES={
+  gemini:{CONTINUATION:'MAX_TOKENS',UNEXPECTED_TOOL_CALL:'tool_calls',MALFORMED_FUNCTION_CALL:'tool_calls',TOO_MANY_TOOL_CALLS:'tool_calls',
+    ...Object.fromEntries(['SAFETY','RECITATION','LANGUAGE','BLOCKLIST','PROHIBITED_CONTENT','SPII','ESCALATION','PUP_LIMITED_DISABLED'].map(k=>[k,'blocked']))},
+  anthropic:{model_context_window_exceeded:'max_tokens',pause_turn:'incomplete'},
+  openai:{content_filter:'blocked'},
+  compatible:{content_filter:'blocked',model_length:'length',insufficient_system_resource:'incomplete',aborted:'incomplete'}
+};
+const alias=(kind,finish)=>{const known=FINISH_ALIASES[kind];return typeof finish==='string'&&known&&Object.hasOwn(known,finish)?known[finish]:finish;};
 // Normalize completion only against the protocol actually used. Never interpret a tool request as a finished text answer.
 function extract(p,d){
   if(p.kind==='gemini'){
     const c=d?.candidates?.[0],parts=c?.content?.parts;
     const blocked=Boolean(d?.promptFeedback?.blockReason&&d.promptFeedback.blockReason!=='BLOCK_REASON_UNSPECIFIED');
     const tool=Array.isArray(parts)&&parts.some(x=>x?.functionCall||x?.functionResponse||x?.executableCode||x?.codeExecutionResult);
-    return {text:Array.isArray(parts)?parts.filter(x=>x&&!x.thought&&typeof x.text==='string').map(x=>x.text).join('\n'):undefined,finish:blocked?'blocked':tool?'tool_calls':c?.finishReason,usage:d?.usageMetadata};
+    return {text:Array.isArray(parts)?parts.filter(x=>x&&!x.thought&&typeof x.text==='string').map(x=>x.text).join('\n'):undefined,finish:blocked?'blocked':tool?'tool_calls':alias(p.kind,c?.finishReason),usage:d?.usageMetadata};
   }
   if(p.kind==='anthropic'){
     const parts=d?.content,tool=Array.isArray(parts)&&parts.some(x=>['tool_use','server_tool_use'].includes(x?.type));
-    return {text:Array.isArray(parts)?parts.filter(x=>x?.type==='text'&&typeof x.text==='string').map(x=>x.text).join('\n'):undefined,finish:tool?'tool_calls':d?.stop_reason,usage:d?.usage};
+    return {text:Array.isArray(parts)?parts.filter(x=>x?.type==='text'&&typeof x.text==='string').map(x=>x.text).join('\n'):undefined,finish:tool?'tool_calls':alias(p.kind,d?.stop_reason),usage:d?.usage};
   }
   if(p.kind==='ollama')return {text:d?.message?.content,finish:d?.done!==true?'incomplete':d?.message?.tool_calls?.length?'tool_calls':d?.done_reason,usage:{input_tokens:d?.prompt_eval_count,output_tokens:d?.eval_count}};
   const c=d?.choices?.[0],m=c?.message;
-  return {text:m?.content,finish:m?.tool_calls?.length||m?.function_call?'tool_calls':m?.refusal?'refusal':c?.finish_reason,usage:d?.usage};
+  // Only the answer chunks are kept; thinking chunks are never shown as an answer.
+  const text=p.kind==='compatible'&&Array.isArray(m?.content)?m.content.filter(x=>x.type==='text').map(x=>x.text).join(''):m?.content;
+  return {text,finish:m?.tool_calls?.length||m?.function_call?'tool_calls':m?.refusal?'refusal':alias(p.kind,c?.finish_reason),usage:d?.usage};
 }
 const count=n=>Number.isSafeInteger(n)&&n>=0?n:null;
 // Only known two-rate text accounting is eligible for an observed estimate.
@@ -200,7 +214,11 @@ function textModalities(value,limit){
   if(value===undefined)return true;
   return Array.isArray(value)&&value.every(x=>record(x)&&x.modality==='TEXT'&&count(x.tokenCount)!==null&&Object.keys(x).every(k=>['modality','tokenCount'].includes(k)))&&value.length<=1&&limit!==null&&value.reduce((a,x)=>a+x.tokenCount,0)<=limit;
 }
-function safeUsage(u,kind){
+// Mistral, OpenRouter and Anthropic document null for an optional counter they do not report; vLLM 0.32 sends it.
+const NULL_MEANS_ABSENT=new Set(['mistral','openrouter','anthropic','vllm']);
+const withoutNulls=x=>record(x)?Object.fromEntries(Object.entries(x).filter(([,v])=>v!==null).map(([k,v])=>[k,k.endsWith('_details')||k==='cache_creation'?withoutNulls(v):v])):x;
+function safeUsage(u,kind,provider){
+  if(NULL_MEANS_ABSENT.has(provider))u=withoutNulls(u);
   if(kind==='gemini'){
     const inputTokens=count(u?.promptTokenCount),candidateTokens=count(u?.candidatesTokenCount),thoughtTokens=u?.thoughtsTokenCount===undefined?0:count(u.thoughtsTokenCount);
     const toolTokens=u?.toolUsePromptTokenCount===undefined?0:count(u.toolUsePromptTokenCount);
@@ -218,6 +236,8 @@ function safeUsage(u,kind){
     const inputTokens=count(u?.input_tokens),outputTokens=count(u?.output_tokens);
     const cacheCreationTokens=u?.cache_creation_input_tokens===undefined?0:count(u.cache_creation_input_tokens);
     const cacheReadTokens=u?.cache_read_input_tokens===undefined?0:count(u.cache_read_input_tokens);
+    // Thinking tokens are an informational part of output_tokens, never an extra charge.
+    const reported=count(u?.output_tokens_details?.thinking_tokens),thinking=reported!==null&&outputTokens!==null&&reported<=outputTokens?reported:null;
     // Cache classes have distinct prices, not represented by the two-rate estimate.
     const accountingComplete=inputTokens!==null&&outputTokens!==null&&cacheCreationTokens===0&&cacheReadTokens===0&&(u?.server_tool_use===undefined||u.server_tool_use===null||record(u.server_tool_use)&&Object.values(u.server_tool_use).every(v=>v===0))&&knownDetails(u?.cache_creation,[]);
     // RC87: cache reads and 5-minute cache writes are priced categories; 1-hour cache writes
@@ -225,21 +245,39 @@ function safeUsage(u,kind){
     const creation=u?.cache_creation;
     const fiveMinuteOnly=creation===undefined||record(creation)&&Object.entries(creation).every(([k,v])=>k==='ephemeral_5m_input_tokens'?count(v)!==null:v===0)&&(creation.ephemeral_5m_input_tokens===undefined||creation.ephemeral_5m_input_tokens===cacheCreationTokens);
     const categorized=inputTokens!==null&&outputTokens!==null&&cacheCreationTokens!==null&&cacheReadTokens!==null&&(u?.server_tool_use===undefined||u.server_tool_use===null||record(u.server_tool_use)&&Object.values(u.server_tool_use).every(v=>v===0))&&fiveMinuteOnly;
-    return {inputTokens,outputTokens,cacheCreationTokens,cacheReadTokens,accountingComplete,categories:categorized?{uncachedInput:inputTokens,cachedInput:cacheReadTokens,cacheWrite:cacheCreationTokens,output:outputTokens}:null,reasoningTokens:null};
+    return {inputTokens,outputTokens,cacheCreationTokens,cacheReadTokens,accountingComplete,categories:categorized?{uncachedInput:inputTokens,cachedInput:cacheReadTokens,cacheWrite:cacheCreationTokens,output:outputTokens}:null,reasoningTokens:thinking};
   }
-  const inputTokens=count(kind==='ollama'?u?.input_tokens:u?.prompt_tokens),outputTokens=count(kind==='ollama'?u?.output_tokens:u?.completion_tokens);
+  const inputTokens=count(kind==='ollama'?u?.input_tokens:u?.prompt_tokens),reportedOutput=count(kind==='ollama'?u?.output_tokens:u?.completion_tokens);
   const total=count(u?.total_tokens);
+  // xAI counts reasoning outside completion_tokens; its own total shows it, and it is billed as output.
+  const apart=provider==='xai'?count(u?.completion_tokens_details?.reasoning_tokens):null;
+  const outputTokens=apart&&reportedOutput!==null&&total===inputTokens+reportedOutput+apart?count(reportedOutput+apart):reportedOutput;
   const cachedTokens=u?.prompt_tokens_details?.cached_tokens===undefined?0:count(u.prompt_tokens_details.cached_tokens);
-  const consistent=inputTokens!==null&&outputTokens!==null&&(u?.total_tokens===undefined||(total!==null&&total===inputTokens+outputTokens))&&knownDetails(u?.prompt_tokens_details,['cached_tokens'])&&knownDetails(u?.completion_tokens_details,['reasoning_tokens'])&&(u?.completion_tokens_details?.reasoning_tokens===undefined||count(u.completion_tokens_details.reasoning_tokens)!==null&&outputTokens!==null&&u.completion_tokens_details.reasoning_tokens<=outputTokens);
-  const accountingComplete=consistent&&cachedTokens===0;
+  // text_tokens only repeats what is already counted. A cache write is part of the prompt with its own price.
+  const textOnly=(details,limit)=>details?.text_tokens===undefined||count(details.text_tokens)!==null&&limit!==null&&details.text_tokens<=limit;
+  const writtenTokens=u?.prompt_tokens_details?.cache_write_tokens===undefined?0:count(u.prompt_tokens_details.cache_write_tokens);
+  const consistent=textOnly(u?.prompt_tokens_details,inputTokens)&&textOnly(u?.completion_tokens_details,outputTokens)&&inputTokens!==null&&outputTokens!==null&&(u?.total_tokens===undefined||(total!==null&&total===inputTokens+outputTokens))&&knownDetails(u?.prompt_tokens_details,['cached_tokens','text_tokens','cache_write_tokens'])&&knownDetails(u?.completion_tokens_details,['reasoning_tokens','text_tokens'])&&(u?.completion_tokens_details?.reasoning_tokens===undefined||count(u.completion_tokens_details.reasoning_tokens)!==null&&outputTokens!==null&&u.completion_tokens_details.reasoning_tokens<=outputTokens);
+  const accountingComplete=consistent&&cachedTokens===0&&writtenTokens===0;
   // RC87: OpenAI-style cached_tokens are a priced subset of prompt_tokens. A vendor-specific
-  // cache-hit field without the standard detail is not interpreted.
-  const vendorCache=['prompt_cache_hit_tokens','prompt_cache_miss_tokens'].some(k=>u?.[k]!==undefined&&u[k]!==0);
-  const categories=consistent&&cachedTokens!==null&&cachedTokens<=inputTokens&&!vendorCache?{uncachedInput:inputTokens-cachedTokens,cachedInput:cachedTokens,cacheWrite:0,output:outputTokens}:null;
+  // cache-hit field without the standard detail is not interpreted. DeepSeek documents both, and
+  // they are accepted only when they repeat the standard figures exactly.
+  const hit=u?.prompt_cache_hit_tokens,miss=u?.prompt_cache_miss_tokens;
+  const repeated=provider==='deepseek'&&u?.prompt_tokens_details?.cached_tokens!==undefined&&hit===cachedTokens&&miss===inputTokens-cachedTokens;
+  const vendorCache=!repeated&&[hit,miss].some(v=>v!==undefined&&v!==0);
+  const categories=consistent&&cachedTokens!==null&&writtenTokens!==null&&cachedTokens+writtenTokens<=inputTokens&&!vendorCache?{uncachedInput:inputTokens-cachedTokens-writtenTokens,cachedInput:cachedTokens,cacheWrite:writtenTokens,output:outputTokens}:null;
   const reasoningTokens=u?.completion_tokens_details?.reasoning_tokens===undefined?null:count(u.completion_tokens_details.reasoning_tokens);
-  return {inputTokens,outputTokens,accountingComplete,categories,reasoningTokens};
+  // xAI's limit covers visible tokens only, so only those can be compared with it.
+  return {inputTokens,outputTokens,accountingComplete,categories,reasoningTokens,...(outputTokens!==reportedOutput?{visibleOutputTokens:reportedOutput}:{})};
 }
+const TRUNCATED=new Set(['length','max_tokens','MAX_TOKENS']);
 const FINISH_REASONS={gemini:['STOP','MAX_TOKENS'],anthropic:['end_turn','stop_sequence','max_tokens'],ollama:['stop','length'],openai:['stop','length'],compatible:['stop','length']};
+// Google and xAI answer an invalid key with 400 instead of 401. Only their documented marker is
+// looked for; the body itself is dropped and never reaches a report.
+export async function keyRejected(p,res,signal){
+  let d;try{d=await limitedJson(res,signal);}catch{return false;}
+  if(p.id==='xai')return typeof d?.error==='string'&&d.error.startsWith('Incorrect API key provided');
+  return Array.isArray(d?.error?.details)&&d.error.details.some(x=>record(x)&&x.reason==='API_KEY_INVALID');
+}
 async function limitedJson(res,signal){
   const bytes=await readResponseBytes(res,signal);
   try{return parseStrictJson(new TextDecoder('utf-8',{fatal:true}).decode(bytes));}catch{throw fail('invalid_json');}
@@ -280,7 +318,12 @@ async function call(p,config,fetcher,{timeoutMs=config.timeoutMs,signal:external
         retryHint=retryAfterSeconds(raw);
         retryAfterStatus=raw===null?'absent':retryHint===null?'unusable':'valid';
       }catch{retryAfterStatus='unusable';}
-      finally{dispose(r);}
+      if(status===400&&(p.id==='gemini'||p.id==='xai')){
+        // The deadline also covers this body; a broken one leaves the plain status in place.
+        const rejected=await Promise.race([keyRejected(p,r,signal),deadline]).catch(()=>false);
+        if(rejected)httpError='api_key_rejected';
+      }
+      dispose(r);
       checkDeadline();
       throw fail(httpError);
     }
@@ -288,13 +331,17 @@ async function call(p,config,fetcher,{timeoutMs=config.timeoutMs,signal:external
     checkDeadline();
     if(!data||typeof data!=='object'||Array.isArray(data)||Object.hasOwn(data,'error'))throw fail('invalid_json');
     validateEnvelope(p,data);
+    // A provider can fail after it already answered 200; partial text is then not an answer.
+    if(p.kind==='compatible'&&(data.choices?.[0]?.finish_reason==='error'||record(data.choices?.[0]?.error)))throw fail('provider_reported_error');
     const result=extract(p,data);
+    // Reasoning can use up the whole output limit before the first word of the answer.
+    if((typeof result.text!=='string'||!result.text.trim())&&TRUNCATED.has(result.finish))throw fail('output_limit_before_text');
     if(typeof result.text!=='string'||!result.text.trim())throw fail('no_text_response');
     if(result.text.length>100000)throw fail('response_too_large');
     // Reject responses echoing a configured credential rather than exposing it to the agent.
     if(containsCredential(result.text,config.knownKeys)||config.knownKeys.some(key=>typeof result.finish==='string'&&result.finish.includes(key)))throw fail('credential_echo');
-    const usage=safeUsage(result.usage,p.kind);
-    if(usage.outputTokens!==null&&usage.outputTokens>config.maxTokens)throw fail('reported_output_limit_exceeded');
+    const usage=safeUsage(result.usage,p.kind,p.id);
+    if((usage.visibleOutputTokens??usage.outputTokens)!==null&&(usage.visibleOutputTokens??usage.outputTokens)>config.maxTokens)throw fail('reported_output_limit_exceeded');
     const finish=FINISH_REASONS[p.kind].includes(result.finish)||['tool_calls','refusal','blocked','incomplete'].includes(result.finish)?result.finish:null;
     checkDeadline();
     return {provider:p.id,targetId:p.targetId,model:p.model,status:'ok',latencyMs:elapsed(),text:result.text,finish,usage};
@@ -303,7 +350,7 @@ async function call(p,config,fetcher,{timeoutMs=config.timeoutMs,signal:external
     let code;try{const d=e==null?null:Object.getOwnPropertyDescriptor(e,'code');if(d&&Object.hasOwn(d,'value')&&typeof d.value==='string')code=d.value;}catch{/* Untrusted exception metadata. */}
     // Recheck elapsed time even if the timer has not yet had an opportunity to run.
     try{checkDeadline();}catch{/* Classification below uses the signal. */}
-    const error=signal.aborted?(external?.aborted?'cancelled':'timeout'):httpError??(code&&/^(response_too_large|invalid_json|invalid_response_shape|reported_output_limit_exceeded|empty_body|no_text_response|credential_echo|unsafe_custom_address|unsafe_local_response|unsafe_cloud_response)$/.test(code)?code:'request_failed');
+    const error=signal.aborted?(external?.aborted?'cancelled':'timeout'):httpError??(code&&/^(response_too_large|invalid_json|invalid_response_shape|provider_reported_error|output_limit_before_text|reported_output_limit_exceeded|empty_body|no_text_response|credential_echo|unsafe_custom_address|unsafe_local_response|unsafe_cloud_response)$/.test(code)?code:'request_failed');
     return {provider:p.id,targetId:p.targetId,model:p.model,status:'error',latencyMs:elapsed(),error,errorCategory:failureCategory(error),retryAfterSeconds:error.startsWith('http_')?retryHint:null,...(error.startsWith('http_')?{retryAfterStatus}:{})};
   }
   finally{clearTimeout(timer);signal.removeEventListener('abort',abort);external?.removeEventListener('abort',onExternal);}

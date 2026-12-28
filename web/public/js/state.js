@@ -2,7 +2,7 @@
 // Browser-side state. Everything saved is kept per user.
 /** @typedef {{provider: string, model: string}} Model */
 /** @typedef {{role: 'user' | 'assistant', content: string, meta?: any}} Turn */
-/** @typedef {{title: string, time: string, history: Turn[]}} Session */
+/** @typedef {{id: string, title: string, time: string, history: Turn[]}} Session */
 
 export const keyOf = (/** @type {Model} */ m) => m.provider + ':' + m.model;
 export const sameModel = (/** @type {Model} */ a, /** @type {Model} */ b) => a.provider === b.provider && a.model === b.model;
@@ -23,6 +23,23 @@ function read(key) { try { return JSON.parse(localStorage.getItem(key) ?? 'null'
 /** @param {string} key @param {unknown} value */
 function write(key, value) { try { localStorage.setItem(key, JSON.stringify(value)); return true; } catch { return false; } }
 
+const newId = () => [...crypto.getRandomValues(new Uint8Array(12))].map(b => b.toString(16).padStart(2, '0')).join('');
+/** @param {string} uid @returns {Session[]} */
+function storedSessions(uid) {
+  const sessions = read('sumai_sessions_' + uid);
+  return !Array.isArray(sessions) ? [] : sessions.filter(s => Array.isArray(s?.history)).map((s, i) => ({
+    id: typeof s.id === 'string' ? s.id : 'old-' + i, title: String(s.title ?? ''), time: String(s.time ?? ''),
+    history: s.history.filter((/** @type {any} */ m) => ['user', 'assistant'].includes(m?.role) && typeof m.content === 'string'),
+  }));
+}
+/** Another tab saved its chats: take them over, so neither tab erases the other's.
+ * @returns {boolean} whether the open chat itself has grown there */
+export function syncSessions() {
+  const open = state.sessions[state.session]?.id;
+  state.sessions = storedSessions(state.uid);
+  state.session = open ? state.sessions.findIndex(s => s.id === open) : -1;
+  return state.session !== -1 && state.sessions[state.session].history.length > state.history.length;
+}
 /** Keeps stored values only when they have the expected shape. @param {string} uid */
 export function loadUser(uid) {
   state.uid = uid;
@@ -33,11 +50,7 @@ export function loadUser(uid) {
         : typeof saved[k] === typeof base[k]) base[k] = saved[k];
   }
   state.prefs = /** @type {Prefs} */ (base);
-  const sessions = read('sumai_sessions_' + uid);
-  state.sessions = !Array.isArray(sessions) ? [] : sessions.filter(s => Array.isArray(s?.history)).map(s => ({
-    title: String(s.title ?? ''), time: String(s.time ?? ''),
-    history: s.history.filter((/** @type {any} */ m) => ['user', 'assistant'].includes(m?.role) && typeof m.content === 'string'),
-  }));
+  state.sessions = storedSessions(uid);
   state.session = -1;
   state.history = [];
 }
@@ -52,10 +65,16 @@ export function saveSessions() {
 export function forgetBrowserData() {
   for (const key of ['sumai_sessions_', 'sumai_prefs_']) try { localStorage.removeItem(key + state.uid); } catch { /* storage blocked */ }
 }
+const DRAFT = 'sumai_draft';
+/** The unsent or unanswered question of this tab, so a reload does not lose it. @param {string} text */
+export function saveDraft(text) { try { if (text && state.uid) sessionStorage.setItem(DRAFT, JSON.stringify([state.uid, text])); else sessionStorage.removeItem(DRAFT); } catch { /* storage blocked */ } }
+export function readDraft() {
+  try { const [uid, text] = JSON.parse(sessionStorage.getItem(DRAFT) ?? '[]'); return uid === state.uid && typeof text === 'string' ? text : ''; } catch { return ''; }
+}
 /** @param {string} title */
 export function recordSession(title) {
   if (state.session === -1) {
-    state.sessions.unshift({title: title.slice(0, 35) + (title.length > 35 ? '…' : ''), time: new Date().toLocaleString([], {day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit'}), history: [...state.history]});
+    state.sessions.unshift({id: newId(), title: title.slice(0, 35) + (title.length > 35 ? '…' : ''), time: new Date().toISOString(), history: [...state.history]});
     state.sessions.length = Math.min(state.sessions.length, 30);
     state.session = 0;
   } else state.sessions[state.session].history = [...state.history];

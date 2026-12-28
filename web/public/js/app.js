@@ -1,11 +1,11 @@
 // @ts-check
-import {$, el, ask, toast} from './dom.js';
+import {$, el, ask, toast, icon} from './dom.js';
 import {t, useLang, currentLang, translate} from './i18n.js';
-import {api, ApiError, explain, useToken} from './api.js';
-import {state, loadUser, savePrefs, saveSessions, recordSession, provider, modelLabel, modelList, selected, sameModel, keyOf} from './state.js';
-import {usd} from './format.js';
-import {showWelcome, showUser, showTyping, showError, showAnswer, showNoAnswer, showStopped, showHistory, metaOf, useHooks} from './messages.js';
-import {openSettings, openAddModel, useSettingsHooks, choose} from './settings.js';
+import {api, ApiError, explain, useToken, onExpired} from './api.js';
+import {state, loadUser, savePrefs, saveSessions, recordSession, syncSessions, saveDraft, readDraft, provider, modelLabel, modelList, selected, sameModel, keyOf} from './state.js';
+import {usd, when} from './format.js';
+import {showWelcome, showUser, showTyping, showError, showAnswer, showNoAnswer, showStopped, showHistory, metaOf, useHooks, watchScroll} from './messages.js';
+import {openSettings, openAddModel, hasUnsaved, useSettingsHooks, choose} from './settings.js';
 
 const POLICIES = ['given-order', 'local-first', 'lowest-estimate', 'observed-performance', 'recent-performance', 'observed-accuracy', 'accuracy-cost', 'difficulty-adaptive', 'adaptive-cascade', 'qualified-cost'];
 const EVIDENCE_POLICIES = new Set(['observed-accuracy', 'accuracy-cost', 'difficulty-adaptive', 'adaptive-cascade', 'qualified-cost']);
@@ -16,26 +16,49 @@ const store = (/** @type {string} */ key, /** @type {string} */ value) => { try 
 // ── Appearance ─────────────────────────────────────
 function drawTheme() {
   const dark = document.documentElement.dataset.theme !== 'light';
-  $('themeIcon').textContent = dark ? '☀️' : '🌙';
+  $('themeIcon').setAttribute('href', dark ? '#i-sun' : '#i-moon');
   $('themeLabel').textContent = t(dark ? 'themeLight' : 'themeDark');
+  // Voice control needs the visible words in the name.
+  $('themeBtn').setAttribute('aria-label', `${t('switchTheme')}: ${t(dark ? 'themeLight' : 'themeDark')}`);
 }
 function setLanguage(/** @type {string} */ next) {
   useLang(next);
   document.documentElement.lang = currentLang();
   $('langLabel').textContent = currentLang().toUpperCase();
   translate(document);
+  $('langBtn').setAttribute('aria-label', `${currentLang().toUpperCase()} · ${t('switchLang')}`);
   drawTheme();
   if (!state.me) return;
   drawSidebar();
   if (!running) { if (state.history.length) showHistory(state.history); else showWelcome(); }
 }
-const menu = (/** @type {boolean} */ open) => { $('app').classList.toggle('menu-open', open); $('menuBtn').setAttribute('aria-expanded', String(open)); };
+function menu(/** @type {boolean} */ open) {
+  const was = $('app').classList.contains('menu-open');
+  $('app').classList.toggle('menu-open', open);
+  $('menuBtn').setAttribute('aria-expanded', String(open));
+  $('chat').inert = open; // the drawer covers it
+  if (open) $('newChatBtn').focus(); else if (was) $('menuBtn').focus();
+}
 function setStatus(/** @type {boolean} */ ok) {
   $('statusDot').classList.toggle('bad', !ok);
   $('statusText').textContent = t(ok ? 'online' : 'offline');
+  const label = `${t(ok ? 'online' : 'offline')}. ${t('statusRefresh')}`; // the text itself is hidden on small screens
+  $('statusBtn').title = label;
+  $('statusBtn').setAttribute('aria-label', label);
 }
+const DISMISSED = 'sumai_dismissed_version';
+const dismissed = () => { try { return localStorage.getItem(DISMISSED); } catch { return shut; } };
+let shut = '';
+let reachable = true;
+/** The last refresh after an answer failed; the next check of the server repeats it. */
+let stale = false;
 async function checkStatus() {
-  try { setStatus((await fetch('/healthz', {cache: 'no-store', signal: AbortSignal.timeout(5000)})).ok); } catch { setStatus(false); }
+  let ok = false;
+  try { ok = (await fetch('/healthz', {cache: 'no-store', signal: AbortSignal.timeout(5000)})).ok; } catch { /* offline */ }
+  const back = ok && (stale || !reachable);
+  setStatus(reachable = ok);
+  // The server may have restarted with other settings or a newer version in the meantime.
+  if (back && state.me && !running) await refresh().catch(() => {});
 }
 
 // ── Sidebar ────────────────────────────────────────
@@ -52,14 +75,14 @@ function drawModels() {
         savePrefs();
       }}), el('span', {class: 'provider-dot ' + m.provider}), el('span', {class: 'name'}, modelLabel(m))),
       p.key === 'missing' && el('button', {class: 'tag warn', type: 'button', onclick: () => openSettings('keys')}, t('keyMissing')), p.local && el('span', {class: 'tag'}, t('local')),
-      info?.shutdownOn && el('span', {class: 'tag warn', title: t('retiring', {date: info.shutdownOn})}, '⏳'),
+      info?.shutdownOn && el('span', {class: 'tag warn', title: t('retiring', {date: info.shutdownOn}), role: 'img', 'aria-label': t('retiring', {date: info.shutdownOn})}, icon('clock')),
       list.length > 1 && el('button', {class: 'icon-btn', type: 'button', 'aria-label': `${t('remove')}: ${modelLabel(m)}`, onclick: () => {
         const at = list.indexOf(m);
         if (m.on && list.filter(x => x.on).length <= 1) { toast(t('modelReq')); return; }
         list.splice(at, 1);
         savePrefs();
         drawModels();
-      }}, '✕'));
+      }}, icon('close')));
   }));
 }
 /** @param {string} id @param {{value: string, label: string}[]} options @param {'strategy' | 'policy' | 'difficulty' | 'task'} key */
@@ -89,7 +112,7 @@ function drawHistory() {
       showHistory(state.history);
       drawHistory();
       menu(false);
-    }}, el('div', {class: 'hist-title'}, s.title || t('untitled')), el('div', {class: 'hist-time'}, s.time)),
+    }}, el('div', {class: 'hist-title'}, s.title || t('untitled')), el('div', {class: 'hist-time'}, when(s.time))),
     el('button', {class: 'hist-del-btn', type: 'button', title: t('deleteChat'), 'aria-label': `${t('deleteChat')}: ${s.title}`, onclick: async () => {
       if (running || await ask({title: t('deleteChat'), body: [t('delConfirm')], actions: [{label: t('cancel'), value: ''}, {label: t('delete'), value: 'yes', kind: 'danger'}]}) !== 'yes') return;
       const at = state.sessions.indexOf(s);
@@ -98,7 +121,7 @@ function drawHistory() {
       saveSessions();
       if (at === state.session) newChat(); else if (at < state.session) state.session--;
       drawHistory();
-    }}, '🗑️'))) : [el('div', {class: 'hist-empty'}, t('noHistory'))]));
+    }}, icon('trash')))) : [el('div', {class: 'hist-empty'}, t('noHistory'))]));
 }
 function drawVotes() {
   const rows = Object.entries(state.me.votes).filter(([, v]) => v.up + v.down > 0);
@@ -106,21 +129,32 @@ function drawVotes() {
   $('statsRows').replaceChildren(...rows.slice(0, 6).map(([key, v]) => {
     const [p, ...rest] = key.split(':'), fill = el('div', {class: 'stats-bar-fill'});
     fill.style.width = Math.round(v.up / (v.up + v.down) * 100) + '%';
-    return el('div', {class: 'stats-row'}, el('div', {class: 'stats-model'}, el('span', {class: 'provider-dot ' + p}), el('span', null, modelLabel({provider: p, model: rest.join(':')}))), el('div', {class: 'stats-bar'}, fill), el('span', null, `👍${v.up} 👎${v.down}`));
+    return el('div', {class: 'stats-row'}, el('div', {class: 'stats-model'}, el('span', {class: 'provider-dot ' + p}), el('span', null, modelLabel({provider: p, model: rest.join(':')}))), el('div', {class: 'stats-bar'}, fill), el('span', {class: 'stats-votes'}, icon('up'), el('span', {class: 'sr-only'}, t('voteUp') + ':'), String(v.up), icon('down'), el('span', {class: 'sr-only'}, t('voteDown') + ':'), String(v.down)));
   }));
 }
 function drawSpend() {
-  const {spentTodayUsd, budget} = state.me;
-  $('spendTag').textContent = budget.dailyUsd === null ? t('spendToday', {v: usd(spentTodayUsd)}) : t('spendLimit', {v: usd(spentTodayUsd), max: usd(budget.dailyUsd)});
+  const {spentTodayUsd, budget, usageToday} = state.me;
+  // Calls without a known price are missing from the sum; say so instead of showing a smaller bill.
+  $('spendTag').textContent = (budget.dailyUsd === null ? t('spendToday', {v: usd(spentTodayUsd)}) : t('spendLimit', {v: usd(spentTodayUsd), max: usd(budget.dailyUsd)})) + (usageToday.unpricedCalls ? ' ' + t('spendUnpriced', {n: usageToday.unpricedCalls}) : '');
 }
 function drawSidebar() { drawModels(); drawRouting(); drawHistory(); drawVotes(); drawSpend(); }
 async function refresh() {
   const uid = state.uid, [me, evidence] = await Promise.all([api('GET', '/api/me'), api('GET', '/api/evidence')]);
   // The account may have changed while the request was on its way.
   if (state.uid !== uid) return;
-  Object.assign(state, {me, evidence});
+  if (me.build !== state.me.build && me.build !== shut && me.build !== dismissed()) { $('updateBar').hidden = false; $('updateClose').onclick = () => { store(DISMISSED, shut = me.build); $('updateBar').hidden = true; $('userInput').focus(); }; }
+  Object.assign(state, {me: {...me, build: state.me.build}, evidence});
+  stale = false;
   drawVotes();
   drawSpend();
+}
+/** After something that already worked: a lost connection shows at the status dot, which also catches up later. */
+async function catchUp() {
+  try { await refresh(); } catch (e) {
+    if (/** @type {any} */ (e)?.code !== 'network') { if (state.me) showError(e); return; }
+    stale = true;
+    await checkStatus();
+  }
 }
 
 // ── Consent and planning ───────────────────────────
@@ -190,6 +224,7 @@ async function send(preview = false) {
     showUser(question, image?.url);
     typing = showTyping();
     input.value = '';
+    saveDraft(typed); // until the answer is here
     resize();
   };
   try {
@@ -216,13 +251,14 @@ async function send(preview = false) {
       });
       if (!input.value) input.value = typed;
     }
-    await refresh();
+    saveDraft(input.value);
+    await catchUp();
   } catch (e) {
     if (state.uid !== uid) return;
     typing?.remove();
     if (!input.value) { input.value = typed; resize(); }
     if (e instanceof Declined) toast(t(asked ? 'stopped' : 'consentDenied'));
-    else if (e instanceof ApiError && e.code === 'cancelled') { showStopped(); refresh().catch(() => {}); } else showError(e);
+    else if (e instanceof ApiError && e.code === 'cancelled') { showStopped(); catchUp(); } else showError(e);
   } finally {
     running = null;
     busy(false);
@@ -255,7 +291,8 @@ async function sendImage(question, {file}, signal, preview, begin) {
     return api('POST', '/api/image', form, {signal});
   }});
 }
-function busy(/** @type {boolean} */ on) { $('sendBtn').hidden = on; $('stopBtn').hidden = !on; $('previewBtn').disabled = on; }
+function busy(/** @type {boolean} */ on) { $('sendBtn').hidden = on; $('stopBtn').hidden = !on; $('previewBtn').disabled = $('updateBtn').disabled = on; $('updateBtn').title = on ? t('reloadLater') : ''; }
+function draft() { resize(); saveDraft($('userInput').value); }
 function resize() { const x = $('userInput'); x.style.height = 'auto'; x.style.height = Math.min(x.scrollHeight, 130) + 'px'; }
 
 // ── Attachments ────────────────────────────────────
@@ -305,6 +342,7 @@ async function login(token) {
   useToken(token);
   const me = await api('GET', '/api/me');
   store(TOKEN_KEY, token);
+  clearLink();
   loadUser(me.user);
   Object.assign(state, {me, evidence: null});
   $('engineTag').textContent = me.engine;
@@ -313,30 +351,36 @@ async function login(token) {
   $('userBox').hidden = $('engineTag').hidden = false;
   showWelcome();
   drawSidebar();
-  try { await refresh(); } catch (e) { showError(e); }
+  // Something may have been typed while the server answered.
+  $('userInput').value ||= readDraft();
+  saveDraft($('userInput').value);
+  resize();
+  await catchUp();
 }
 /** A link from the server carries the token after #, which browsers never send anywhere. */
 function tokenFromLink() {
-  const found = /^#token=([A-Za-z0-9_-]+)$/.exec(location.hash)?.[1];
-  if (found) history.replaceState(null, '', location.pathname);
-  return found ?? null;
+  return /^#token=([A-Za-z0-9_-]+)$/.exec(location.hash)?.[1] ?? null;
 }
+/** Only once the token was used or refused: a reload before that would lose it. */
+const clearLink = () => { if (location.hash.startsWith('#token=')) history.replaceState(null, '', location.pathname); };
 async function enter(/** @type {string | null} */ token) {
   try {
     if (token) { await login(token); return; }
   } catch (e) {
     useToken('');
-    if (/** @type {any} */ (e)?.code === 'unauthenticated') forgetToken();
+    if (/** @type {any} */ (e)?.code === 'unauthenticated') { forgetToken(); clearLink(); }
     $('accessError').textContent = /** @type {any} */ (e)?.code === 'unauthenticated' ? t('accessWrong') : explain(e);
   }
   $('loginOverlay').hidden = false;
   $('accessInput').focus();
 }
 const forgetToken = () => { try { localStorage.removeItem(TOKEN_KEY); } catch { /* storage blocked */ } };
-function logout() {
+/** @param {boolean} [keepToken] Another tab already stored the next user's token. */
+function logout(keepToken = false) {
   running?.abort();
   useToken('');
-  forgetToken();
+  if (!keepToken) forgetToken();
+  saveDraft('');
   $('accessInput').value = $('accessError').textContent = '';
   // Nothing of this user may stay on screen for the next one.
   Object.assign(state, {uid: '', me: null, evidence: null, sessions: [], session: -1, history: []});
@@ -345,12 +389,25 @@ function logout() {
   $('userInput').value = '';
   for (const id of ['messages', 'histList', 'modelList', 'statsRows']) $(id).replaceChildren();
   for (const id of ['spendTag', 'userName']) $(id).textContent = '';
-  $('statsPanel').hidden = $('userBox').hidden = $('engineTag').hidden = true;
+  $('statsPanel').hidden = $('userBox').hidden = $('engineTag').hidden = $('updateBar').hidden = true;
   for (const d of document.querySelectorAll('dialog')) d.close();
   $('loginOverlay').hidden = false;
 }
 
+/** Phones lay the keyboard over the page; shrink the page to what is left. */
+function fitKeyboard() {
+  const view = window.visualViewport, root = document.documentElement;
+  if (!view) return;
+  const covered = view.scale < 1.05 && window.innerHeight - view.height > 100;
+  if (covered) root.style.setProperty('--view', Math.round(view.height) + 'px'); else root.style.removeProperty('--view');
+  root.classList.toggle('keyboard', covered);
+  if (covered) window.scrollTo(0, 0);
+  const at = document.activeElement;
+  if (at instanceof HTMLElement && at.matches('dialog :is(input, textarea)')) at.scrollIntoView({block: 'center'});
+}
 function listen() {
+  window.visualViewport?.addEventListener('resize', fitKeyboard);
+  watchScroll();
   $('themeBtn').addEventListener('click', () => {
     const next = document.documentElement.dataset.theme === 'light' ? 'dark' : 'light';
     document.documentElement.dataset.theme = next;
@@ -361,8 +418,31 @@ function listen() {
   $('settingsBtn').addEventListener('click', () => { if (state.me) openSettings(); });
   $('menuBtn').addEventListener('click', () => menu(!$('app').classList.contains('menu-open')));
   $('backdrop').addEventListener('click', () => menu(false));
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && $('app').classList.contains('menu-open') && !document.querySelector('dialog:modal')) menu(false); });
+  // A turned tablet can leave the drawer layout while the drawer is open.
+  window.matchMedia('(min-width: 821px)').addEventListener('change', e => { if (e.matches) menu(false); });
   $('statusBtn').addEventListener('click', checkStatus);
-  $('logoutBtn').addEventListener('click', logout);
+  $('logoutBtn').addEventListener('click', () => logout());
+  $('updateBtn').addEventListener('click', () => location.reload());
+  onExpired(() => { if (!state.me) return; logout(); $('accessError').textContent = t('accessExpired'); });
+  // Tabs of one browser share the sign-in and the saved chats.
+  window.addEventListener('storage', e => {
+    if ((e.key === TOKEN_KEY || e.key === null) && state.me) {
+      let next = null;
+      try { next = localStorage.getItem(TOKEN_KEY); } catch { /* storage blocked */ }
+      if (next === e.oldValue && e.key) return;
+      logout(true);
+      if (next) enter(next);
+    } else if (state.me && e.key === 'sumai_sessions_' + state.uid) {
+      const grown = syncSessions();
+      if (grown && !running) { state.history = [...state.sessions[state.session].history]; showHistory(state.history); }
+      drawHistory();
+    }
+  });
+  // An answer that is still on its way would be paid for and lost.
+  window.addEventListener('beforeunload', e => { if (running || hasUnsaved()) e.preventDefault(); });
+  for (const change of ['online', 'offline']) window.addEventListener(change, () => { checkStatus(); });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && state.me) checkStatus(); });
   $('accessForm').addEventListener('submit', (/** @type {SubmitEvent} */ e) => { e.preventDefault(); $('accessError').textContent = ''; enter($('accessInput').value.trim()); });
   window.addEventListener('hashchange', () => { const token = tokenFromLink(); if (token) { logout(); enter(token); } });
   $('newChatBtn').addEventListener('click', newChat);
@@ -376,7 +456,7 @@ function listen() {
   $('sendBtn').addEventListener('click', () => send());
   $('previewBtn').addEventListener('click', () => send(true));
   $('stopBtn').addEventListener('click', () => running?.abort());
-  $('userInput').addEventListener('input', resize);
+  $('userInput').addEventListener('input', draft);
   $('userInput').addEventListener('keydown', (/** @type {KeyboardEvent} */ e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); } });
   for (const [button, input, pick] of /** @type {const} */ ([['fileBtn', 'fileIn', pickDocument], ['imgBtn', 'imgIn', pickImage]])) {
     $(button).addEventListener('click', () => $(input).click());
@@ -386,7 +466,7 @@ function listen() {
   $('imgRemove').addEventListener('click', removeImage);
 }
 async function start() {
-  useHooks({quick: text => { $('userInput').value = text; $('userInput').focus(); resize(); }, consentFor, refresh, openSettings});
+  useHooks({quick: text => { $('userInput').value = text; $('userInput').focus(); draft(); }, consentFor, refresh, openSettings});
   useSettingsHooks({consentFor, refresh, changed: () => { if (state.me) drawSidebar(); }, erased: () => { loadUser(state.uid); newChat(); }});
   let lang = null;
   try { lang = localStorage.getItem('sumai_lang'); } catch { /* storage blocked */ }

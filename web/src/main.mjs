@@ -17,6 +17,7 @@ export async function start(env = process.env) {
   // The part after # stays in the browser: it is never sent in a request line or a Referer.
   if (web.localToken) console.log(`Open http://${config.host}:${address.port}/#token=${web.localToken}`);
   if (config.production && !config.vaultKey) log({event: 'warning', code: 'vault_key_missing', detail: 'User API keys are kept in memory only; set SUMAI_VAULT_KEY to store them encrypted'});
+  if (web.staleBuild) log({event: 'warning', code: 'stale_build', detail: 'dist/ belongs to another version and is not used; run npm run build'});
   let stopping = false;
   const stop = async () => {
     if (stopping) return;
