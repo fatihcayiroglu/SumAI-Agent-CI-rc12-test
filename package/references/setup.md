@@ -780,3 +780,62 @@ guarantee; no anti-rollback authority is available. The actual persistent
 filesystem and key-management behavior of the Agensi host have not been
 established, so this host-only module is deliberately excluded from
 the isolated marketplace ZIP; the RC96 session/plan commands remain.
+
+## RC98 — offline recovery advice
+
+Run `node scripts/recovery-advice.mjs --plan` with one JSON object on stdin.
+It accepts exactly these fields:
+
+- `originalRequest`: the exact previously approved race request, with explicit
+  target IDs, providers and models; `originalPlannedAtMs`: caller-retained
+  original UTC Unix milliseconds (not in the future). Current configuration
+  must still allow reconstructing that plan. No provider calls occur.
+- `report`: the original race JSON report, or `null` when dispatch/outcome
+  is unknown. The advisor compares ordered result identities, plan mode,
+  full output reservation, planned cloud calls and estimates. It recomputes
+  any local check from response text rather than trusting the report's
+  claimed winner or verification flag. Neither this consistency check
+  nor a timestamp authenticates the report. Keep it private.
+- `alternatives`: 1–6 mutually exclusive choices `{id,request}`. Each request
+  is an independently valid race with explicit targets, the same prompt,
+  exact packed outgoing context and caller check/privacy policy, no new
+  context recipients and no increased cloud consent. Capability requirements
+  and declared accuracy/cascade admission gates must remain intact.
+  Prior provider holds, earlier retries with unknown failure details,
+  already attempted provider/model pairs, automatic retry in the replacement,
+  new recovery holds, weaker circuit thresholds and custom endpoints are
+  excluded. A replacement's own fresh plan
+  (including prices, dated evidence and current environment) must be valid.
+- `limits`: aggregate `{maxCalls,maxCloudCalls,maxOutputTokens,estimatedBudgetUsd}`
+  (1–36 calls, 0–36 cloud calls, 1–73728 output tokens, finite USD 0–1000).
+  These include the **full original reservation**, including all fallback
+  positions, capability-filtered targets and approved retries, plus the full
+  cost of one alternative. Unknown estimates refuse; failed requests
+  are not refunded. The exact-decimal comparison uses the caller-supplied
+  rates and assumed input/output token budgets, not a verified charge.
+- `history`: 0–42 unique caller-supplied aggregates
+  `{provider,model,attempted,complete,p95LatencyMs}`. Models must be in one of
+  the declared requests; custom endpoints are excluded. Counts are 1–1000
+  attempts and 0–attempted complete; latency is 0–3600000 milliseconds.
+  `minSamples`: 1–1000. `ranking`: `reliability_first` or `cost_first`.
+  For each eligible replacement pool, compute the smallest 95% Wilson
+  lower bound for completion and largest p95 latency across targets, only
+  if all have enough supplied samples. Missing evidence stays unknown.
+  The ranking compares completion evidence and exact estimated cost in
+  the chosen priority order, then latency and declared order. These
+  measurements are neither authenticated nor factual-accuracy evidence.
+
+The output contains classified target findings, reservations, fixed reason
+codes, eligibility and ranked alternative IDs, not raw prompts, responses,
+references, context or credentials. A complete candidate means no recovery
+is needed. Security rejection, cancelled or uncertain dispatch, refusals
+and unsupported tool requests require manual review. A timeout or other
+provider-level failure excludes that provider from all choices, even if
+another target would have been filtered out. The advisor does not generate
+replacement requests, probe providers, execute, authorize, or update the
+durable journal. Even its first-ranked choice needs independent human
+review, a fresh plan and explicit approval; never run the full list.
+Reconcile unknown dispatch, retain reservations independently and do not
+override RC97's authenticated journal boundary with a caller-supplied
+report. No provider billing, truthful response, global quota, authenticated
+historical evidence or actual marketplace runtime guarantee is implied.

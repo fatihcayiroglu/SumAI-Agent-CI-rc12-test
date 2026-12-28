@@ -43,6 +43,7 @@ Every file in `scripts/` is a standalone Node.js ES module that imports only Nod
 | `scripts/trace-export.mjs [--save-new <path>]` | Opt-in redacted trace of one race report: no prompt, response text replaced by SHA-256 unless `includeText:true`, optional `hashModels:true` | `{"optIn":true,"report":{…}}` |
 | `scripts/quality-audit.mjs` | Offline reference-grounded model quality, incorrect exact agreement and sample coverage | see `references/evaluation.md` |
 | `scripts/resource-check.mjs` | Offline engine resource fixture; no model calls | none |
+| `scripts/recovery-advice.mjs --plan` | Offline recovery alternatives, never automatic retry | see `references/setup.md` |
 | `scripts/workflow-plan.mjs --plan`, `scripts/workflow-session.mjs --plan` | Offline stage graph and handoff plans | see `references/setup.md` |
 
 Provider IDs and environment variables are listed in `references/providers.md` and `references/setup.md`.
@@ -166,3 +167,15 @@ is deliberately not shipped as an isolated marketplace command. Do not
 claim that a new standalone invocation restores an old session's budget
 or safely retries a request with unknown provider outcome. The existing
 offline plan and explicitly approved session/race commands remain usable.
+
+### Offline recovery recommendations
+
+`scripts/recovery-advice.mjs --plan` compares caller-declared replacement
+race requests against a prior report, conservatively retaining all
+original reservations. It ranks only eligible alternatives with
+caller-supplied completion evidence and estimated cost. It does not
+execute, authorize, automatically retry, or restore an authenticated
+journal. Unknown dispatch, cancellation, security incidents and blocked
+or refusal responses require manual review. Never generate new consent
+or run all alternatives; obtain fresh approval for at most one after
+replanning. See references/setup.md.

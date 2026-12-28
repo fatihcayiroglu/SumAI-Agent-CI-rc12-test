@@ -6,7 +6,7 @@ const hard=new Set(['authentication_or_permission','security_rejection']);
 const soft=new Set(['rate_limit_or_quota','provider_server_error','timeout','transport_or_response_error']);
 export function validateRecovery(input,configs,now=Date.now()){
   if(input===undefined)return [];
-  if(!Array.isArray(input)||input.length>6||!hasDenseEntries(input))throw fail();
+  if(!Number.isSafeInteger(now)||now<0||now>253402300799999||!Array.isArray(input)||input.length>6||!hasDenseEntries(input))throw fail();
   input=snapshotRequest(input,'invalid_recovery');
   const seen=new Set();
   const fields=['provider','category','untilMs','allowProbe'];
