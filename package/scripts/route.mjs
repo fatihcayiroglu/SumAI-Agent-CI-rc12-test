@@ -7,7 +7,7 @@ import {PROVIDERS as PROVIDER_CATALOG,selectCapableTargets} from './providers.mj
 // User-configured capabilities, not inferred model intelligence or benchmarks.
 const fail=(code='invalid_routing')=>Object.assign(new Error(code),{code});
 const TASKS=['general','code','math','writing','analysis'];
-const POLICIES=['given-order','local-first','lowest-estimate','task-fit','observed-performance','observed-accuracy','accuracy-cost','difficulty-adaptive'];
+const POLICIES=['given-order','local-first','lowest-estimate','task-fit','observed-performance','observed-accuracy','accuracy-cost','difficulty-adaptive','adaptive-cascade'];
 // RC87: optional session stickiness. A caller that continues a conversation can name the
 // target it used last; if that target is still configured and eligible it is moved to the
 // front, so fallback keeps the same provider (and any provider-side prompt cache) instead of
@@ -20,19 +20,19 @@ function sticky(ordered,session){
   if(i<0)return {ordered,session:{previousTargetId:session.previousTargetId,kept:false,reason:'previous_target_unavailable',cacheContinuity:'switched'}};
   return {ordered:[ordered[i],...ordered.slice(0,i),...ordered.slice(i+1)],session:{previousTargetId:session.previousTargetId,kept:true,reason:i===0?'already_first':'promoted_previous_target',cacheContinuity:'same_target_first'}};
 }
-export function route(configs, costs, routing){
+export function route(configs, costs, routing, context={}){
   if(routing===undefined)return {ordered:configs,policy:'given-order',task:null};
-  routing=snapshotFields(routing,{policy:"invalid_routing",task:"invalid_routing",capabilities:"invalid_routing",history:"invalid_routing",minSamples:"invalid_routing",accuracyProfile:"invalid_routing",requirements:"invalid_routing",session:"invalid_routing",minAccuracyPercent:"invalid_routing",difficulty:"invalid_routing",difficultyProfiles:"invalid_routing"},"invalid_routing");
+  routing=snapshotFields(routing,{policy:"invalid_routing",task:"invalid_routing",capabilities:"invalid_routing",history:"invalid_routing",minSamples:"invalid_routing",accuracyProfile:"invalid_routing",requirements:"invalid_routing",session:"invalid_routing",minAccuracyPercent:"invalid_routing",difficulty:"invalid_routing",difficultyProfiles:"invalid_routing",cascade:"invalid_routing"},"invalid_routing");
   const {session,...rest}=routing;
   // Do not let cache continuity override an explicitly selected accuracy/cost policy.
-  if(['accuracy-cost','difficulty-adaptive'].includes(rest.policy)&&session!==undefined)throw fail();
-  const out=policyRoute(configs,costs,rest);
+  if(['accuracy-cost','difficulty-adaptive','adaptive-cascade'].includes(rest.policy)&&session!==undefined)throw fail();
+  const out=policyRoute(configs,costs,rest,context);
   if(session===undefined)return out;
   const s=sticky(out.ordered,session);
   return {...out,ordered:s.ordered,session:s.session};
 }
-function policyRoute(configs,costs,routing){
-  const {policy='given-order',task,capabilities={},history,minSamples,accuracyProfile,requirements,minAccuracyPercent,difficulty,difficultyProfiles}=routing;
+function policyRoute(configs,costs,routing,context){
+  const {policy='given-order',task,capabilities={},history,minSamples,accuracyProfile,requirements,minAccuracyPercent,difficulty,difficultyProfiles,cascade}=routing;
   if(!POLICIES.includes(policy)|| (task!==undefined&&!TASKS.includes(task))||!capabilities||typeof capabilities!=='object'||Array.isArray(capabilities))throw fail();
   if(policy==='task-fit'&&task===undefined)throw fail();
   for(const [id,tasks] of Object.entries(capabilities))if(!configs.some(p=>p.targetId===id)||!Array.isArray(tasks)||tasks.length>5||!hasDenseEntries(tasks)||tasks.some(t=>!TASKS.includes(t))||new Set(tasks).size!==tasks.length)throw fail();
@@ -46,6 +46,14 @@ function policyRoute(configs,costs,routing){
     const allowed=new Set(selected.eligible.map(t=>t.id));
     pool=configs.filter(c=>allowed.has(c.targetId));
   }
+  if(policy==='adaptive-cascade'){
+    if(history!==undefined||accuracyProfile!==undefined||Object.keys(capabilities).length!==0||task===undefined||!Number.isSafeInteger(minAccuracyPercent)||minAccuracyPercent<1||minAccuracyPercent>100||!(DIFFICULTIES.includes(difficulty)||difficulty==='auto'))throw fail();
+    if(context.mode!=='fallback'||context.retry||!cascade||typeof cascade!=='object'||Array.isArray(cascade)||Object.keys(cascade).length!==2||!['reference','qualified'].includes(cascade.acceptance)||!Number.isSafeInteger(cascade.maxTargets)||cascade.maxTargets<1||cascade.maxTargets>6)throw fail('invalid_cascade');
+    if(cascade.acceptance==='reference'&&!['number','exact-text'].includes(context.check?.kind))throw fail('cascade_reference_required');
+    const classification=difficulty==='auto'?classifyDifficulty(context.prompt,task):{difficulty,source:'caller_selected'};
+    return {...difficultyRoute(configs,pool,costs,difficultyProfiles,classification.difficulty,task,minSamples,minAccuracyPercent,{cascade,classification}),policy,task};
+  }
+  if(cascade!==undefined)throw fail();
   if(policy==='difficulty-adaptive'){
     if(history!==undefined||accuracyProfile!==undefined||Object.keys(capabilities).length!==0||task===undefined||!Number.isSafeInteger(minAccuracyPercent)||minAccuracyPercent<1||minAccuracyPercent>100||!DIFFICULTIES.includes(difficulty))throw fail();
     return {...difficultyRoute(configs,pool,costs,difficultyProfiles,difficulty,task,minSamples,minAccuracyPercent),policy,task};
@@ -75,10 +83,29 @@ function policyRoute(configs,costs,routing){
   return {ordered:pool.slice().sort((a,b)=>{const x=score(a),y=score(b);return x===y?0:x<y?-1:1}),policy,task:task??null};
 }
 
+// Local, deliberately limited shape heuristic. No model, language detection, model
+// response, or claimed confidence score; arbitrary short prose never becomes simple.
+// No raw prompt, excerpts or counts of private text are emitted in the plan.
+export function classifyDifficulty(prompt,task){
+  if(typeof prompt!=='string'||!prompt.trim()||prompt.length>24000||!TASKS.includes(task))throw fail();
+  const text=prompt.trim(),lines=text.split(/\r\n|\r|\n/u);
+  const signals=[];
+  if(task==='code'||task==='analysis')signals.push('technical_task');
+  if(text.length>1500)signals.push('long_input');
+  if(lines.length>=12)signals.push('many_lines');
+  if(text.includes('```')||text.includes('~~~'))signals.push('code_fence');
+  if(signals.length)return {difficulty:'complex',source:'local_shape_heuristic_v1',signals};
+  // Only a narrow, single arithmetic expression with small unsigned operands.
+  // Not evaluated here; its result must be verified separately when requested.
+  if(task==='math'&&/^\d{1,3}\s*[+*\-]\s*\d{1,3}\s*[=?]?$/u.test(text)&&lines.length===1&&text.length<=24)
+    return {difficulty:'simple',source:'local_shape_heuristic_v1',signals:['short_arithmetic_shape']};
+  return {difficulty:'standard',source:'local_shape_heuristic_v1',signals:['unclassified_shape']};
+}
+
 // Use only the caller's selected difficulty stratum. Never infer difficulty from
 // prompt length, merge buckets, or extrapolate from easier tasks. Validate every
 // supplied profile, including currently unused buckets, before selecting.
-function difficultyRoute(configs,pool,costs,profiles,difficulty,task,minSamples=10,minAccuracyPercent){
+function difficultyRoute(configs,pool,costs,profiles,difficulty,task,minSamples=10,minAccuracyPercent,adaptive){
   if(!profiles||typeof profiles!=='object'||Array.isArray(profiles)||!Object.hasOwn(profiles,difficulty)||Object.keys(profiles).some(k=>!DIFFICULTIES.includes(k)))throw fail();
   const evidence=new Map(Object.entries(profiles).map(([tier,profile])=>[tier,accuracyEvidence(configs,profile,task,minSamples)])).get(difficulty);
   const prices=new Map(configs.map((p,i)=>[p.targetId,costs[i]]));
@@ -94,6 +121,34 @@ function difficultyRoute(configs,pool,costs,profiles,difficulty,task,minSamples=
   rows.sort((a,b)=>a.tier-b.tier||(a.tier===0?
     compareCosts(a.price,b.price)||b.interval.lower-a.interval.lower:
     a.tier===1?b.interval.lower-a.interval.lower||compareCosts(a.price,b.price):0));
+  if(adaptive){
+    const {cascade,classification}=adaptive;
+    if(cascade.acceptance==='reference'){
+      // Budget-first probe among measured targets (unknown prices last). The
+      // remaining approved targets are ordered by strongest measured bound.
+      // Unsampled targets are never described as stronger, but may match a reference.
+      const measured=r=>r.tier!==2;
+      const strength=(a,b)=>Number(measured(b))-Number(measured(a))||(measured(a)&&measured(b)?b.interval.lower-a.interval.lower:0)||compareCosts(a.price,b.price);
+      const probe=rows.slice().sort((a,b)=>Number(measured(b))-Number(measured(a))||compareCosts(a.price,b.price)||strength(a,b))[0];
+      const remaining=rows.filter(r=>r!==probe).sort(strength);
+      rows.splice(0,rows.length,probe,...remaining);
+    }
+    const admissible=rows.filter(r=>cascade.acceptance==='reference'||r.tier===0);
+    if(admissible.length===0)throw fail('no_qualified_provider');
+    const allowed=admissible.slice(0,cascade.maxTargets).map(r=>r.p.targetId);
+    return {ordered:rows.map(r=>r.p),cascadeAllowed:allowed,decision:{
+      evidence:'caller_supplied_difficulty_labeled_cases',difficulty,difficultySource:classification.source,
+      ...(classification.signals?{difficultySignals:classification.signals}:{}),
+      thresholdBasis:'descriptive_wilson_lower_95',caseCount:evidence.caseCount,minSamples,minAccuracyPercent,
+      thresholdMet:rows.some(r=>r.tier===0),cascade:{acceptance:cascade.acceptance,maxTargets:cascade.maxTargets,
+        permittedTargetIds:allowed,maxProviderCalls:allowed.length,fullApprovedPoolReserved:true,
+        stopCondition:cascade.acceptance==='reference'?'complete_reference_match':'complete_qualified_target_and_requested_check'},
+      targets:rows.map(r=>({targetId:r.p.targetId,correct:r.correct,attempted:r.attempted,observedAccuracyInterval95:r.interval,
+        status:['meets_threshold','below_threshold','insufficient_evidence'][r.tier],priceKnown:r.price!==null,
+        permitted:allowed.includes(r.p.targetId)})),
+      disclaimer:'Difficulty heuristic, caller labels and descriptive bounds are not calibrated predictions. Only a supplied reference match or a complete evidence-qualified response satisfying any requested check stops the bounded cascade. No general truth guarantee.'
+    }};
+  }
   return {ordered:rows.map(r=>r.p),decision:{
     evidence:'caller_supplied_difficulty_labeled_cases',difficulty,difficultySource:'caller_selected',
     thresholdBasis:'descriptive_wilson_lower_95',caseCount:evidence.caseCount,minSamples,minAccuracyPercent,
