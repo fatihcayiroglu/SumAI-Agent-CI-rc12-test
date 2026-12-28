@@ -18,6 +18,7 @@ import {chatService} from './service.mjs';
 import {verification} from './verify.mjs';
 import {sourceResearch} from './sources.mjs';
 import {agentTeams} from './agents.mjs';
+import {learning} from './learning.mjs';
 import {extractDocument, imageMime} from './documents.mjs';
 import {evidenceSummary} from './evidence.mjs';
 import {committedUsd, utcDay} from './ledger.mjs';
@@ -73,6 +74,7 @@ export function createApp({config, fetcher, now = Date.now, log = entry => conso
   const plans = planStore({ttlMs: config.planTtlMs, now}), cache = responseCache({ttlMs: config.cacheTtlMs, now}), incidents = incidentLog({now});
   const service = chatService({config, store, vault, plans, cache, incidents, fetcher, now});
   const verify = verification({config, store, plans, service, fetcher, now}), sources = sourceResearch({config, store, plans, service, now, transport});
+  const learned = learning({store, now});
   const agents = agentTeams({config, store, plans, service, fetcher, now});
   const {limits} = config, build = buildId();
   const perIp = rateLimiter({perMinute: limits.ipPerMinute, now}), perUser = rateLimiter({perMinute: limits.userPerMinute, now});
@@ -157,7 +159,7 @@ export function createApp({config, fetcher, now = Date.now, log = entry => conso
       models: modelCatalog(config).map((/** @type {any} */ m) => ({provider: m.provider, model: m.model, label: m.label, default: m.default === true, vision: m.vision === true, shutdownOn: m.shutdownOn ?? null, price: price(m)})),
       rates: user.rates, custom: user.custom, customHosts: config.customHosts, keysPersistent: vault.persistent,
       budget: user.budget, spentTodayUsd: committedUsd(user, utcDay(nowMs)), usageToday: user.ledger[utcDay(nowMs)] ? {calls: user.ledger[utcDay(nowMs)].calls, unpricedCalls: user.ledger[utcDay(nowMs)].unpricedCalls, uncertainCalls: user.ledger[utcDay(nowMs)].uncertainCalls} : {calls: 0, unpricedCalls: 0, uncertainCalls: 0},
-      votes: user.votes, totalChats: user.totalChats, codeRun: {enabled: verify.capabilities.enabled && verify.capabilities.permissionModel, network: verify.capabilities.network}, research: config.research,
+      votes: user.votes, totalChats: user.totalChats, codeRun: {enabled: verify.capabilities.enabled && verify.capabilities.permissionModel, network: verify.capabilities.network}, research: config.research, learning: user.learning.enabled,
     });
   });
   api.get('/evidence', (_req, res) => { res.json(evidenceSummary(store.get(res.locals.uid), now())); });
@@ -199,18 +201,10 @@ export function createApp({config, fetcher, now = Date.now, log = entry => conso
     await store.save(uid);
     res.json({saved: true});
   });
-  api.post('/vote', json, async (req, res) => {
-    const {uid} = res.locals, m = checkedModel(req.body?.provider, req.body?.model), v = req.body?.vote, was = req.body?.previous ?? null;
-    if (![1, -1].includes(v) || ![1, -1, null].includes(was)) throw new AppError('invalid_vote');
-    const user = store.get(uid), key = modelKey(m.provider, m.model);
-    if (!Object.hasOwn(user.votes, key) && Object.keys(user.votes).length >= 200) throw new AppError('invalid_vote');
-    const row = user.votes[key] ??= {up: 0, down: 0};
-    if (was === 1 && row.up > 0) row.up--;
-    if (was === -1 && row.down > 0) row.down--;
-    if (v === 1) row.up++; else row.down++;
-    await store.save(uid);
-    res.json({votes: user.votes});
-  });
+  api.post('/vote', json, async (req, res) => { res.json(await learned.vote(res.locals.uid, req.body)); });
+  api.get('/learning', (_req, res) => { res.json(learned.view(res.locals.uid)); });
+  api.put('/learning', json, async (req, res) => { res.json(await learned.configure(res.locals.uid, req.body)); });
+  api.delete('/learning', async (_req, res) => { res.json(await learned.reset(res.locals.uid)); });
   api.delete('/data', async (_req, res) => {
     const {uid} = res.locals;
     vault.forget(uid);

@@ -191,6 +191,8 @@ pre code { padding: 0; background: none; white-space: pre; }
 @keyframes wait { 50% { opacity: .2; } }
 /* Workspace */
 .workspace-btn { width: 100%; margin-top: 8px; }
+#workspacePanel section > h4 { margin: 14px 0 6px; }
+#workspacePanel > section + .actions { margin-top: 14px; }
 .team-row { display: grid; gap: 6px; padding: 10px 0; border-top: 1px solid var(--line); min-width: 0; }
 .team-row:first-child { border-top: 0; }
 .team-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }

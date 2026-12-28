@@ -167,6 +167,8 @@ const cases=[
   ['research',[],{urls:['https://www.tuik.gov.tr/a']}],
   ['research',['--plan'],{urls:['https://127.0.0.1/']}],
   ['research',['--plan'],{urls:['https://www.tuik.gov.tr/a'],privacy:{localOnly:true}}],
+  ['preference-profile',[],{task:'general',asOf:'2026-06-30T12:00:00.000Z',votes:[{answer:'a1',at:'2026-06-29T12:00:00.000Z',task:'general',provider:'openai',model:'fixture',vote:1}],targets:[{id:'t1',provider:'openai',model:'fixture'}]}],
+  ['preference-profile',[],{task:'general',asOf:'2026-06-30',votes:[{text:'private'}]}],
   ['agent-run',['--draft'],{goal:'Compare three cities',difficulty:'complex',lang:'en'}],
   ['agent-run',['--plan'],agentFixture],
   ['agent-run',['--plan'],{...agentFixture,tasks:[{id:'a',role:'implementer',instruction:'x',after:['a']}]}],
@@ -216,7 +218,7 @@ const cases=[
 const covered=new Set(cases.map(c=>c[0]));
 // Cases that must succeed (not merely fail identically) in both builds; the rest are refusals
 // whose error codes and exit status must match.
-const OK=new Set(['agent-run --draft 0','agent-run --plan 0','source-check  0','source-check --prompt 0','research --plan 0','claim-check  0','claim-check --assemble 0','claim-review --plan 0','race --plan 0','race --plan 1','race --plan 2','race --plan 3','race --plan 8','race --plan 9','performance-monitor --record 0','performance-monitor --analyze 0','workflow-plan --plan 0','workflow-session --plan 0','recovery-advice --plan 0','recovery-advice --plan 1','judge --plan 0','debate --plan 0','debate --synthesis-plan 0','combined --plan 0','doctor  0','quickstart --local fixture-local 0','benchmark  1','history  0','evaluate  1','judge-calibration --calibrate 0','acceptance --plan 1','acceptance-batch --plan 1','accuracy-profile  1','quality-audit  0','trace-export  1']);
+const OK=new Set(['preference-profile  0','agent-run --draft 0','agent-run --plan 0','source-check  0','source-check --prompt 0','research --plan 0','claim-check  0','claim-check --assemble 0','claim-review --plan 0','race --plan 0','race --plan 1','race --plan 2','race --plan 3','race --plan 8','race --plan 9','performance-monitor --record 0','performance-monitor --analyze 0','workflow-plan --plan 0','workflow-session --plan 0','recovery-advice --plan 0','recovery-advice --plan 1','judge --plan 0','debate --plan 0','debate --synthesis-plan 0','combined --plan 0','doctor  0','quickstart --local fixture-local 0','benchmark  1','history  0','evaluate  1','judge-calibration --calibrate 0','acceptance --plan 1','acceptance-batch --plan 1','accuracy-profile  1','quality-audit  0','trace-export  1']);
 const caseIds=new Map();const counts=new Map();
 for(const c of cases){const k=`${c[0]} ${c[1].join(' ')}`;const n=counts.get(k)??0;counts.set(k,n+1);caseIds.set(c,`${k} ${n}`);}
 test('equivalence cases cover every shipped command except the timing fixture',()=>{

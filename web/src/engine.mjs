@@ -27,3 +27,4 @@ export {checkSources, checkGrounded, groundedPrompt, assessSource, citationsIn} 
 export {research, researchPlan} from '../../package/scripts/research.mjs';
 export {draftTasks, checkTasks, assignModels, plannerPrompt, parseTasks} from '../../package/scripts/agent-plan.mjs';
 export {agentPlan, agentRun} from '../../package/scripts/agent-run.mjs';
+export {preferenceProfile, PREFERENCE_RULES} from '../../package/scripts/preference-profile.mjs';

@@ -2,6 +2,7 @@
 // The workspace dialog: tools that go beyond one question and one answer.
 import {el, ask, dropDialog, icon} from './dom.js';
 import {t} from './i18n.js';
+import {learningTab} from './learning.js';
 import {teamTab, teamBusy, stopTeam, forgetTeam} from './team.js';
 
 /** @typedef {{consentFor: (providers: string[]) => Promise<any>, refresh: () => Promise<void>, addAnswer: (question: string, text: string, model: import('./state.js').Model) => boolean}} WorkspaceHooks */
@@ -14,6 +15,7 @@ export const forgetWorkspace = () => { forgetTeam(); };
 /** @type {Record<string, {label: string, draw: (context: {hooks: WorkspaceHooks, close: () => void, redraw: () => void}) => (Node | null | false)[] | Promise<(Node | null | false)[]>}>} */
 const TABS = {
   team: {label: 'tabTeam', draw: teamTab},
+  learning: {label: 'tabLearning', draw: learningTab},
 };
 /** @param {string} [first] */
 export async function openWorkspace(first = 'team') {

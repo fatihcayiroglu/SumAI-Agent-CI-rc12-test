@@ -100,3 +100,21 @@ output is only checked data that a person reviews. Edit the steps freely (at mos
 
 Steps receive the results of earlier steps shortened to about 12 KB in total. A critic or verifier is one more
 opinion, not proof.
+
+## RC107 — personal preferences
+
+`scripts/preference-profile.mjs` (*offline*) turns votes into a preference profile for one kind of task:
+
+```json
+{"task":"writing","asOf":"2026-06-30T12:00:00Z","votes":[{"answer":"a1","at":"2026-06-29T10:00:00Z","task":"writing","provider":"openai","model":"model-a","vote":1}],
+ "targets":[{"id":"t1","provider":"openai","model":"model-a"}],"accuracy":[{"provider":"openai","model":"model-a","lower":0.6,"upper":0.9}]}
+```
+
+- A vote holds no question and no answer text; unknown fields are refused. The skill stores nothing itself.
+- Fixed rules: one vote per answer, at most 5 votes' weight per model and day, half weight every 30 days, nothing after
+  180 days, and no interval before 5 weighted votes on 3 different days.
+- With `targets`, a model moves ahead only when the 95% intervals do not overlap, and never past a model whose
+  measured `accuracy` is clearly higher. Otherwise the given order stays and `reason` says why.
+- The result is `personal_preference_not_accuracy`. Evidence policies do not accept it as input.
+
+Ask before keeping a person's votes, and delete them when asked.

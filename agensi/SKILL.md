@@ -51,6 +51,7 @@ Every file in `scripts/` is a standalone Node.js ES module that imports only Nod
 | `scripts/research.mjs [--plan]` | Optional, free: read approved public pages and keyless indexes (Wikipedia, Crossref) | see `references/assistant-features.md` |
 | `scripts/source-check.mjs [--prompt]` | Offline: rate sources, tie claims to quotes, find invented links and citations | see `references/assistant-features.md` |
 | `scripts/agent-run.mjs [--draft\|--plan]` | A small team of models on one goal: draft steps offline, plan the full reservation, run after approval | see `references/assistant-features.md` |
+| `scripts/preference-profile.mjs` | Offline taste profile from up/down votes, kept apart from accuracy; optional `targets` reordering | see `references/assistant-features.md` |
 
 Provider IDs and environment variables are listed in `references/providers.md` and `references/setup.md`.
 

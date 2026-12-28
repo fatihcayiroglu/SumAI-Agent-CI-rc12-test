@@ -75,7 +75,7 @@ function votes(meta) {
   const send = async (/** @type {number} */ vote) => {
     if (meta.vote === vote) return;
     try {
-      const out = await api('POST', '/api/vote', {provider: meta.provider, model: meta.model, vote, previous: meta.vote ?? null});
+      const out = await api('POST', '/api/vote', {provider: meta.provider, model: meta.model, vote, previous: meta.vote ?? null, ...(meta.receipt ? {receipt: meta.receipt} : {})});
       meta.vote = vote;
       state.me.votes = out.votes;
       show();
@@ -120,6 +120,7 @@ function why(out) {
   line(t({fastest_complete: 'whyFastest', only_model: 'whyOnly', first_complete_in_order: 'whyOrder'}[/** @type {'only_model'} */ (out.selection)] ?? 'whyOrder', {model: winner}));
   if (routing.policy) line(t('whyPolicy', {policy: t('policy.' + routing.policy)}));
   line(t('whyDifficulty', {task: t('task.' + routing.task), diff: t('difficulty.' + routing.difficulty), src: t(routing.difficultySource === 'caller_selected' ? 'srcUser' : 'srcAuto')}));
+  if (routing.preference) line(t('taste.' + routing.preference.reason));
   if (routing.session?.kept) line(t('whySession'));
   if (routing.retryDisabled) line(t('whyRetryOff'));
   if (routing.skippedPolicies.length) body.append(el('div', null, t('whySkipped') + ':'), el('ul', {class: 'hint'}, ...routing.skippedPolicies.map((/** @type {any} */ s) => el('li', null, `${t('policy.' + s.policy)} — ${t('why.' + s.reason)}`))));
@@ -192,7 +193,7 @@ function compare(out, question, choose) {
 /** @param {any} out A finished /api/chat reply. */
 export const metaOf = out => {
   const r = out.results?.find((/** @type {any} */ x) => sameModel(x, out.answer)) ?? out;
-  return {provider: out.answer.provider, model: out.answer.model, latencyMs: r.latencyMs, inputTokens: r.inputTokens, outputTokens: r.outputTokens, reasoningTokens: r.reasoningTokens ?? null, completion: r.completion, local: r.local ?? false,
+  return {provider: out.answer.provider, model: out.answer.model, latencyMs: r.latencyMs, inputTokens: r.inputTokens, outputTokens: r.outputTokens, reasoningTokens: r.reasoningTokens ?? null, completion: r.completion, local: r.local ?? false, receipt: r.receipt ?? null,
     observedUsd: out.cost.observedUsd, estimatedUsd: out.cost.estimatedUsd, cached: out.cached === true, models: out.results?.filter((/** @type {any} */ x) => x.status !== 'not_called').length ?? 1, task: out.routing?.task ?? 'analysis', difficulty: out.routing?.difficulty ?? 'standard'};
 };
 /** @param {string} text @param {any} [meta] @param {{out: any, question: string, turn: import('./state.js').Turn}} [live] @param {string} [asked] the question of a saved answer */
@@ -218,7 +219,7 @@ export function showAnswer(text, meta, live, asked = '') {
     parts.push(why(out));
     if (out.results?.length > 1) parts.push(compare(out, question, r => {
       turn.content = current = r.text;
-      Object.assign(meta, {provider: r.provider, model: r.model, completion: r.completion, latencyMs: r.latencyMs, inputTokens: r.inputTokens, outputTokens: r.outputTokens, reasoningTokens: r.reasoningTokens, vote: undefined});
+      Object.assign(meta, {provider: r.provider, model: r.model, completion: r.completion, latencyMs: r.latencyMs, inputTokens: r.inputTokens, outputTokens: r.outputTokens, reasoningTokens: r.reasoningTokens, vote: undefined, receipt: r.receipt ?? null});
       bubble.replaceChildren(renderMarkdown(r.text));
       head();
       if (state.session !== -1) recordSession('');

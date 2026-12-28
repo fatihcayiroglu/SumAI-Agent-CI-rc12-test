@@ -2,6 +2,7 @@
 import {createHmac, randomBytes} from 'node:crypto';
 import {AppError} from './errors.mjs';
 import {race, keyRejected, failureCategory, judge, judgePlanDetails, cloudFetch, readResponseBytes, parseStrictJson, containsCredential, isComplete, isTruncated, isLocalProvider, sumEstimates, planDetails, EXECUTABLE_PROVIDER_IDS} from './engine.mjs';
+import {newSecret, receiptFor} from './learning.mjs';
 import {parseRequest, buildEngineRequest, engineEnv, consentFor} from './request.mjs';
 import {checkedModel, pricingFor, priceOf, providerInfo} from './catalog.mjs';
 import {assertWithinDailyBudget, reserve, settle, utcDay} from './ledger.mjs';
@@ -52,6 +53,7 @@ export function chatService({config, store, vault, plans, cache, incidents, fetc
       difficulty: decision?.difficulty ?? built.tier.difficulty, difficultySource: built.tier.source,
       order: built.planned.targets.map((/** @type {any} */ t) => ({provider: t.provider, model: t.model})),
       skippedPolicies: built.skipped, retryDisabled: built.retryDisabled, session: built.planned.session ? {kept: built.planned.session.kept} : null,
+      preference: built.taste ? {reason: built.taste.reason, keptBehindMoreAccurate: built.taste.keptBehindMoreAccurate.map((/** @type {any} */ x) => ({liked: model(x.liked.id), accurate: model(x.accurate.id)}))} : null,
       evidence: decision ? {thresholdMet: decision.thresholdMet ?? null, minAccuracyPercent: decision.minAccuracyPercent ?? null, minSamples: decision.minSamples ?? decision.policy?.minSamples ?? null,
         targets: decision.targets.map((/** @type {any} */ t) => ({...model(t.targetId), status: t.status ?? (t.qualified ? 'meets_threshold' : 'not_qualified'), correct: t.correct ?? null,
           cases: decision.caseCount ?? null, interval95: t.observedAccuracyInterval95 ?? null, reasons: t.reasons ?? [],
@@ -170,6 +172,8 @@ export function chatService({config, store, vault, plans, cache, incidents, fetc
       const labels = request.recordEvaluation && built.hash && !signal.aborted
         ? label(user, {task: request.task, difficulty: request.difficulty, hash: built.hash, prompt: request.question, reference: request.check, targets: request.targets, report, nowMs}) : null;
       user.totalChats++;
+      const learns = user.learning.enabled && !request.recordEvaluation;
+      if (learns) user.learning.secret ??= newSecret();
       await store.save(uid);
       const winner = report.results.find((/** @type {any} */ r) => r.targetId === report.provisionalTargetId) ?? null;
       const diagnostics = new Map(report.diagnostics.map((/** @type {any} */ d) => [d.targetId, d]));
@@ -182,7 +186,7 @@ export function chatService({config, store, vault, plans, cache, incidents, fetc
           const d = diagnostics.get(r.targetId), cost = report.budget.observedByTarget.find((/** @type {any} */ o) => o.targetId === r.targetId);
           const estimate = report.budget.perProviderEstimates.find((/** @type {any} */ e) => e.targetId === r.targetId);
           return {
-            provider: r.provider, model: r.model, status: r.status, text: r.text ?? null, latencyMs: r.latencyMs ?? null, attempts: r.attempts ?? (r.status === 'not_called' ? 0 : 1),
+            provider: r.provider, model: r.model, status: r.status, text: r.text ?? null, receipt: r.status === 'ok' && learns ? receiptFor(user, r, request.task) : null, latencyMs: r.latencyMs ?? null, attempts: r.attempts ?? (r.status === 'not_called' ? 0 : 1),
             completion: r.status === 'ok' ? (isComplete(r) ? 'complete' : isTruncated(r) ? 'truncated' : 'unknown') : null,
             reason: r.reason ?? null, error: r.error ?? null, errorCategory: r.errorCategory ?? null, retryAfterSeconds: r.retryAfterSeconds ?? null,
             verified: r.verification?.passed ?? null, inputTokens: r.usage?.inputTokens ?? null, outputTokens: r.usage?.outputTokens ?? null, reasoningTokens: r.usage?.reasoningTokens ?? r.usage?.thoughtTokens ?? null,

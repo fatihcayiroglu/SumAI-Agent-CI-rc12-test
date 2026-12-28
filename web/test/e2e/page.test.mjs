@@ -137,6 +137,33 @@ test('RC106: a team is drafted, edited, approved once, shown at work, continued 
   assert.equal(await page.locator('.message.user').count(), 1);
   assert.deepEqual(problems, []);
 });
+test('RC107: personalization is off at first, learns only from votes, and can be reset', async t => {
+  const {s, page, problems} = await open(t, {keys: ['openai', 'gemini']}), stored = () => s.web.store.get('local').learning;
+  await page.locator('#strategy').selectOption('sequential');
+  await page.locator('#policy').selectOption('personal-preference');
+  await page.locator('.link-btn', {hasText: 'Kişiselleştirme kapalı'}).click();
+  await page.locator('#learnOn').click();
+  await page.locator('#learnOn:checked').waitFor();
+  await page.keyboard.press('Escape');
+  await page.locator('.link-btn', {hasText: 'Kişiselleştirme kapalı'}).waitFor({state: 'detached'});
+  await ask(page, 'Merhaba');
+  await allowCloud(page);
+  await answer(page);
+  await page.locator('details.fold summary', {hasText: 'Neden bu model?'}).click();
+  assert.match(await page.locator('details.fold').first().innerText(), /Yeterli oy olmadığı için/);
+  await page.locator('.vote-btn').first().click();
+  await page.locator('.vote-btn.voted').waitFor();
+  assert.equal(stored().votes.length, 1);
+  await page.locator('#workspaceBtn').click();
+  await page.locator('[data-tab=learning]').click();
+  await page.locator('#learnReset').waitFor();
+  assert.match(await page.locator('#workspacePanel').innerText(), /1 beğeni, 0 eleştiri — henüz yetersiz/);
+  await page.locator('#learnReset').click();
+  await page.locator('dialog [data-action=yes]').click();
+  await page.getByText('Kayıtlı oy: 0').waitFor();
+  assert.equal(stored().votes.length, 0);
+  assert.deepEqual(problems, []);
+});
 test('desktop: sidebar left, conversation beside it, message box at the bottom', async t => {
   const {page} = await open(t), box = id => page.locator(id).boundingBox(), {width, height} = page.viewportSize();
   const [side, chat, input] = [await box('#sidebar'), await box('.chat'), await box('.input-row')];

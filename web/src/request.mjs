@@ -1,6 +1,7 @@
 // @ts-check
 // Turns an untrusted browser request into one RC103 engine request. Everything the engine
 // guards (consent, privacy, budget, capability, evidence rules) is passed to it, not redone here.
+import {profileOf} from './learning.mjs';
 import {AppError, safeCode} from './errors.mjs';
 import {planDetails, classifyDifficulty, isLocalProvider, freshEvidence, DIFFICULTIES} from './engine.mjs';
 import {checkedModel, contextWindow, pricingFor, providerInfo} from './catalog.mjs';
@@ -11,7 +12,7 @@ import {utcDay} from './ledger.mjs';
 const FIELDS = new Set(['question', 'history', 'document', 'mode', 'lang', 'targets', 'strategy', 'policy', 'task', 'difficulty', 'maxTokens', 'timeoutMs', 'budgetUsd',
   'retry', 'check', 'recordEvaluation', 'localOnly', 'consent', 'minAccuracyPercent', 'maxP95LatencyMs', 'maxTargets', 'previous', 'planId']);
 // Same rule as the engine: these policies only make sense when models are tried one by one.
-export const POLICIES = ['given-order', 'local-first', 'lowest-estimate', 'observed-performance', 'recent-performance', 'observed-accuracy', 'accuracy-cost', 'difficulty-adaptive', 'adaptive-cascade', 'qualified-cost'];
+export const POLICIES = ['given-order', 'local-first', 'lowest-estimate', 'observed-performance', 'recent-performance', 'observed-accuracy', 'accuracy-cost', 'difficulty-adaptive', 'adaptive-cascade', 'qualified-cost', 'personal-preference'];
 const EVIDENCE_POLICIES = new Set(['observed-performance', 'recent-performance', 'observed-accuracy', 'accuracy-cost', 'difficulty-adaptive', 'adaptive-cascade', 'qualified-cost']);
 const STICKY_POLICIES = new Set(['given-order', 'local-first', 'lowest-estimate', 'observed-performance', 'observed-accuracy']);
 const NO_RETRY_POLICIES = new Set(['adaptive-cascade', 'qualified-cost']);
@@ -150,12 +151,14 @@ export function buildEngineRequest(r, {config, user, uid, env, recovery, nowMs})
   if (hash) assertNewCase(user, r.task, r.difficulty, hash, nowMs);
   // The user's saved limit always applies; a request can only tighten it.
   const budgets = [r.budgetUsd, user.budget.perRequestUsd].filter(b => b !== null);
-  let context = contextBlocks(r, config), contextDropped = false;
+  let context = contextBlocks(r, config), contextDropped = false, ordered = r.targets;
+  /** @type {any} */
+  let taste = null;
   const pricing = pricingFor(config, user);
   const cloudCount = r.targets.filter(t => !isLocalProvider(t.provider)).length;
   /** @param {any} routing @param {boolean} retry */
   const input = (routing, retry) => ({
-    prompt, targets: r.targets, mode: r.strategy === 'parallel' ? 'parallel' : 'fallback', ...r.consent, maxTokens: r.maxTokens, timeoutMs: r.timeoutMs,
+    prompt, targets: ordered, mode: r.strategy === 'parallel' ? 'parallel' : 'fallback', ...r.consent, maxTokens: r.maxTokens, timeoutMs: r.timeoutMs,
     maxCloudCalls: Math.min(6, cloudCount * (retry ? 2 : 1)), circuitBreaker: {failureThreshold: 2}, pricing,
     ...(budgets.length ? {estimatedBudgetUsd: Math.min(...budgets)} : {}),
     ...(context ? {context} : {}), ...(r.check ? {check: r.check} : {}), ...(recovery.length ? {recovery} : {}),
@@ -187,6 +190,8 @@ export function buildEngineRequest(r, {config, user, uid, env, recovery, nowMs})
       if (['observed-accuracy', 'accuracy-cost', 'difficulty-adaptive', 'adaptive-cascade', 'qualified-cost'].includes(policy) && !timeline.batches.length) throw new AppError('fresh_evidence_required');
       if (['observed-performance', 'recent-performance', 'qualified-cost'].includes(policy) && !perf.runs.length) throw new AppError('performance_evidence_required');
     }
+    // Taste only sets the order given to the engine; evidence, budget and consent rules stay its own.
+    if (policy === 'personal-preference') return {policy: 'given-order', task: r.task};
     const base = {policy, task: r.task, ...(session && STICKY_POLICIES.has(policy) ? {session: {previousTargetId: session.id}} : {})};
     switch (policy) {
       case 'qualified-cost':
@@ -228,6 +233,11 @@ export function buildEngineRequest(r, {config, user, uid, env, recovery, nowMs})
   if (r.strategy === 'parallel') built = attempt(undefined);
   else if (r.strategy === 'sequential') {
     usedPolicy = r.policy;
+    if (r.policy === 'personal-preference') {
+      if (!user.learning.enabled) throw new AppError('learning_disabled');
+      taste = profileOf(user, r.task, nowMs, r.targets);
+      ordered = /** @type {any[]} */ (taste.order).map(o => /** @type {any} */ (r.targets.find(t => t.id === o.id)));
+    }
     if (r.retry && NO_RETRY_POLICIES.has(r.policy)) throw new AppError('retry_unsupported_for_policy');
     built = attempt(routingFor(r.policy));
   } else {
@@ -252,7 +262,7 @@ export function buildEngineRequest(r, {config, user, uid, env, recovery, nowMs})
     }
   }
   if (!built) throw new AppError('invalid_strategy');
-  return {...built, usedPolicy, skipped, retryDisabled, tier, hash, contextDropped, clippedDocument: Boolean(r.document && r.document.text.trim().length > DOC_CHUNK * DOC_CHUNKS)};
+  return {...built, taste, usedPolicy, skipped, retryDisabled, tier, hash, contextDropped, clippedDocument: Boolean(r.document && r.document.text.trim().length > DOC_CHUNK * DOC_CHUNKS)};
 }
 /** @typedef {ReturnType<typeof buildEngineRequest>} BuiltRequest */
 

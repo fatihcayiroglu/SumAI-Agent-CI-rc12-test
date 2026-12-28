@@ -8,7 +8,7 @@ import {showWelcome, showUser, showTyping, showError, showAnswer, showNoAnswer, 
 import {openWorkspace, useWorkspaceHooks, forgetWorkspace, workspaceBusy} from './workspace.js';
 import {openSettings, openAddModel, hasUnsaved, useSettingsHooks, choose} from './settings.js';
 
-const POLICIES = ['given-order', 'local-first', 'lowest-estimate', 'observed-performance', 'recent-performance', 'observed-accuracy', 'accuracy-cost', 'difficulty-adaptive', 'adaptive-cascade', 'qualified-cost'];
+const POLICIES = ['given-order', 'local-first', 'lowest-estimate', 'observed-performance', 'recent-performance', 'observed-accuracy', 'accuracy-cost', 'difficulty-adaptive', 'adaptive-cascade', 'qualified-cost', 'personal-preference'];
 const EVIDENCE_POLICIES = new Set(['observed-accuracy', 'accuracy-cost', 'difficulty-adaptive', 'adaptive-cascade', 'qualified-cost']);
 /** @type {AbortController | null} */
 let running = null;
@@ -98,10 +98,12 @@ function drawRouting() {
   control('difficulty', ['auto', 'simple', 'standard', 'complex'].map(v => ({value: v, label: t('difficulty.' + v)})), 'difficulty');
   control('task', ['auto', 'general', 'code', 'math', 'writing', 'analysis'].map(v => ({value: v, label: t('task.' + v)})), 'task');
   const {strategy, policy} = state.prefs;
+  $('policyField').dataset.learning = String(state.me.learning);
+  const personal = strategy === 'sequential' && policy === 'personal-preference' && !state.me.learning;
   $('policyField').hidden = strategy !== 'sequential';
   const measured = state.evidence?.accuracy.some((/** @type {any} */ a) => a.sufficient);
   $('strategyHint').replaceChildren(t({parallel: 'hintParallel', auto: 'hintAuto', sequential: 'hintSequential'}[/** @type {'auto'} */ (strategy)]),
-    ...(!measured && (strategy === 'auto' || strategy === 'sequential' && EVIDENCE_POLICIES.has(policy)) ? [' ', el('button', {class: 'link-btn', type: 'button', onclick: () => openSettings('evidence')}, t('noEvidence'))] : []));
+    ...(!measured && (strategy === 'auto' || strategy === 'sequential' && EVIDENCE_POLICIES.has(policy)) ? [' ', el('button', {class: 'link-btn', type: 'button', onclick: () => openSettings('evidence')}, t('noEvidence'))] : []), ...(personal ? [' ', el('button', {class: 'link-btn', type: 'button', onclick: () => openWorkspace('learning')}, t('learnOffHint'))] : []));
   $('localOnly').checked = state.prefs.localOnly;
 }
 function drawHistory() {
@@ -145,6 +147,7 @@ async function refresh() {
   if (state.uid !== uid) return;
   if (me.build !== state.me.build && me.build !== shut && me.build !== dismissed()) { $('updateBar').hidden = false; $('updateClose').onclick = () => { store(DISMISSED, shut = me.build); $('updateBar').hidden = true; $('userInput').focus(); }; }
   Object.assign(state, {me: {...me, build: state.me.build}, evidence});
+  if (String(me.learning) !== $('policyField').dataset.learning) drawRouting();
   stale = false;
   drawVotes();
   drawSpend();
