@@ -8,7 +8,7 @@ import {PROVIDERS as PROVIDER_CATALOG,selectCapableTargets} from './providers.mj
 // User-configured capabilities, not inferred model intelligence or benchmarks.
 const fail=(code='invalid_routing')=>Object.assign(new Error(code),{code});
 const TASKS=['general','code','math','writing','analysis'];
-const POLICIES=['given-order','local-first','lowest-estimate','task-fit','observed-performance','recent-performance','observed-accuracy','accuracy-cost','difficulty-adaptive','adaptive-cascade'];
+const POLICIES=['given-order','local-first','lowest-estimate','task-fit','observed-performance','recent-performance','observed-accuracy','accuracy-cost','difficulty-adaptive','adaptive-cascade','qualified-cost'];
 // RC87: optional session stickiness. A caller that continues a conversation can name the
 // target it used last; if that target is still configured and eligible it is moved to the
 // front, so fallback keeps the same provider (and any provider-side prompt cache) instead of
@@ -23,21 +23,21 @@ function sticky(ordered,session){
 }
 export function route(configs, costs, routing, context={}){
   if(routing===undefined)return {ordered:configs,policy:'given-order',task:null};
-  routing=snapshotFields(routing,{policy:"invalid_routing",task:"invalid_routing",capabilities:"invalid_routing",history:"invalid_routing",minSamples:"invalid_routing",accuracyProfile:"invalid_routing",requirements:"invalid_routing",session:"invalid_routing",minAccuracyPercent:"invalid_routing",difficulty:"invalid_routing",difficultyProfiles:"invalid_routing",cascade:"invalid_routing",evidenceTimeline:"invalid_routing",maxEvidenceAgeDays:"invalid_routing",evidenceAsOf:"invalid_routing",performanceEvidence:"invalid_routing",performancePolicy:"invalid_routing"},"invalid_routing");
+  routing=snapshotFields(routing,{policy:"invalid_routing",task:"invalid_routing",capabilities:"invalid_routing",history:"invalid_routing",minSamples:"invalid_routing",accuracyProfile:"invalid_routing",requirements:"invalid_routing",session:"invalid_routing",minAccuracyPercent:"invalid_routing",difficulty:"invalid_routing",difficultyProfiles:"invalid_routing",cascade:"invalid_routing",evidenceTimeline:"invalid_routing",maxEvidenceAgeDays:"invalid_routing",evidenceAsOf:"invalid_routing",performanceEvidence:"invalid_routing",performancePolicy:"invalid_routing",qualification:"invalid_routing"},"invalid_routing");
   const {session,...rest}=routing;
   // Do not let cache continuity override an explicitly selected accuracy/cost policy.
-  if(['accuracy-cost','difficulty-adaptive','adaptive-cascade','recent-performance'].includes(rest.policy)&&session!==undefined)throw fail();
+  if(['accuracy-cost','difficulty-adaptive','adaptive-cascade','recent-performance','qualified-cost'].includes(rest.policy)&&session!==undefined)throw fail();
   const out=policyRoute(configs,costs,rest,context);
   if(session===undefined)return out;
   const s=sticky(out.ordered,session);
   return {...out,ordered:s.ordered,session:s.session};
 }
 function policyRoute(configs,costs,routing,context){
-  const {policy='given-order',task,capabilities={},history,minSamples,accuracyProfile,requirements,minAccuracyPercent,difficulty,difficultyProfiles,cascade,evidenceTimeline,maxEvidenceAgeDays,evidenceAsOf,performanceEvidence,performancePolicy}=routing;
+  const {policy='given-order',task,capabilities={},history,minSamples,accuracyProfile,requirements,minAccuracyPercent,difficulty,difficultyProfiles,cascade,evidenceTimeline,maxEvidenceAgeDays,evidenceAsOf,performanceEvidence,performancePolicy,qualification}=routing;
   if(!POLICIES.includes(policy)|| (task!==undefined&&!TASKS.includes(task))||!capabilities||typeof capabilities!=='object'||Array.isArray(capabilities))throw fail();
   if(policy==='task-fit'&&task===undefined)throw fail();
-  if((performanceEvidence!==undefined||performancePolicy!==undefined)&&policy!=='recent-performance')throw fail();
-  if((evidenceTimeline!==undefined||maxEvidenceAgeDays!==undefined||evidenceAsOf!==undefined)&&!['adaptive-cascade','difficulty-adaptive'].includes(policy))throw fail();
+  if((performanceEvidence!==undefined||performancePolicy!==undefined)&&!['recent-performance','qualified-cost'].includes(policy))throw fail();
+  if((evidenceTimeline!==undefined||maxEvidenceAgeDays!==undefined||evidenceAsOf!==undefined)&&!['adaptive-cascade','difficulty-adaptive','qualified-cost'].includes(policy))throw fail();
   if((evidenceTimeline!==undefined||maxEvidenceAgeDays!==undefined||evidenceAsOf!==undefined)&&(difficultyProfiles!==undefined||evidenceTimeline===undefined||maxEvidenceAgeDays===undefined))throw fail();
   for(const [id,tasks] of Object.entries(capabilities))if(!configs.some(p=>p.targetId===id)||!Array.isArray(tasks)||tasks.length>5||!hasDenseEntries(tasks)||tasks.some(t=>!TASKS.includes(t))||new Set(tasks).size!==tasks.length)throw fail();
   // Optional provider capability requirements filter targets before any policy runs.
@@ -49,6 +49,16 @@ function policyRoute(configs,costs,routing,context){
     if(selected.eligible.length===0)throw fail('no_capable_provider');
     const allowed=new Set(selected.eligible.map(t=>t.id));
     pool=configs.filter(c=>allowed.has(c.targetId));
+  }
+  if(qualification!==undefined&&policy!=='qualified-cost')throw fail();
+  if(policy==='qualified-cost'){
+    if(history!==undefined||accuracyProfile!==undefined||difficultyProfiles!==undefined||cascade!==undefined||Object.keys(capabilities).length!==0||
+      task===undefined||!DIFFICULTIES.includes(difficulty)||!Number.isSafeInteger(minAccuracyPercent)||minAccuracyPercent<1||minAccuracyPercent>100||
+      evidenceTimeline===undefined||evidenceAsOf===undefined||maxEvidenceAgeDays===undefined||performanceEvidence===undefined||performancePolicy===undefined)throw fail();
+    if(context.mode!=='fallback'||context.retry||!qualification||typeof qualification!=='object'||Array.isArray(qualification)||Object.keys(qualification).length!==2||
+      !Number.isSafeInteger(qualification.maxP95LatencyMs)||qualification.maxP95LatencyMs<1||qualification.maxP95LatencyMs>3600000||
+      !Number.isSafeInteger(qualification.maxTargets)||qualification.maxTargets<1||qualification.maxTargets>6)throw fail('invalid_qualification');
+    return {...qualifiedCostRoute(configs,pool,costs,routing,context),policy,task};
   }
   if(policy==='adaptive-cascade'){
     if(history!==undefined||accuracyProfile!==undefined||Object.keys(capabilities).length!==0||task===undefined||!Number.isSafeInteger(minAccuracyPercent)||minAccuracyPercent<1||minAccuracyPercent>100||!(DIFFICULTIES.includes(difficulty)||difficulty==='auto'))throw fail();
@@ -214,5 +224,56 @@ function accuracyCostRoute(configs,pool,costs,profile,task,minSamples=10,minAccu
       status:['meets_threshold','below_threshold','insufficient_evidence'][r.tier],
       priceKnown:r.price!==null})),
     disclaimer:'Observed labeled accuracy is not a guarantee. Threshold is a routing preference; fallback may use other approved targets.'
+  }};
+}
+
+// Strict admission based on independently supplied accuracy and operational
+// windows. Neither a cheap estimate nor an absent alarm is proof of quality.
+// The shared cascade dispatcher enforces this allowlist, not just its ordering.
+function qualifiedCostRoute(configs,pool,costs,routing,context){
+  const {task,difficulty,minSamples=10,minAccuracyPercent,evidenceTimeline,maxEvidenceAgeDays,evidenceAsOf,performanceEvidence,performancePolicy,qualification}=routing;
+  const fresh=freshEvidence(configs,evidenceTimeline,task,difficulty,maxEvidenceAgeDays,context.nowMs,minSamples,evidenceAsOf);
+  const accuracy=accuracyEvidence(configs,fresh.profile,task,minSamples);
+  const monitor=performanceWindow({
+    targets:configs.map(p=>({id:p.targetId,provider:p.id,model:p.model})),task,evidence:performanceEvidence,policy:performancePolicy
+  },{}, {now:()=>context.nowMs,knownKeys:context.knownKeys??[]});
+  const prices=new Map(configs.map((p,i)=>[p.targetId,costs[i]]));
+  const operational=new Map(monitor.targets.map(t=>[t.targetId,t]));
+  const rows=pool.map(p=>{
+    const measured=accuracy.get(p),interval=measured?wilsonInterval95(measured.correct,accuracy.caseCount):null;
+    const perf=operational.get(p.targetId),price=prices.get(p.targetId),reasons=[];
+    if(!accuracy.eligible(p))reasons.push('insufficient_accuracy');
+    else if(interval.lower<minAccuracyPercent/100)reasons.push('accuracy_below_threshold');
+    if(!perf.recent.sufficient)reasons.push('insufficient_recent');
+    else if(perf.recent.completionInterval95.lower<performancePolicy.preferredCompletionPercent/100)reasons.push('completion_below_threshold');
+    if(!perf.baseline.sufficient)reasons.push('insufficient_baseline');
+    if(!perf.latencyComparisonAvailable)reasons.push('latency_comparison_unavailable');
+    if(perf.recent.p95LatencyMs!==null&&perf.recent.p95LatencyMs>qualification.maxP95LatencyMs)reasons.push('latency_above_limit');
+    if(perf.completionDropDetected)reasons.push('completion_drop');
+    if(perf.latencyIncreaseDetected)reasons.push('latency_increase');
+    if(price===null)reasons.push('unknown_price');
+    return {p,price,interval,perf,reasons,qualified:reasons.length===0,correct:measured?.correct??null};
+  });
+  // Only qualified rows enter the price ranking; ties are deterministic and
+  // preserve the caller's order when all metrics tie.
+  rows.sort((a,b)=>Number(b.qualified)-Number(a.qualified)||(a.qualified&&b.qualified?
+    compareCosts(a.price,b.price)||b.interval.lower-a.interval.lower||
+    b.perf.recent.completionInterval95.lower-a.perf.recent.completionInterval95.lower||
+    a.perf.recent.p95LatencyMs-b.perf.recent.p95LatencyMs:0));
+  const allowed=rows.filter(r=>r.qualified).slice(0,qualification.maxTargets).map(r=>r.p.targetId);
+  if(!allowed.length)throw fail('no_qualified_provider');
+  const ids=new Set(pool.map(p=>p.targetId));
+  return {ordered:rows.map(r=>r.p),cascadeAllowed:allowed,decision:{
+    evidence:'caller_supplied_fresh_accuracy_and_operational_windows',difficulty,difficultySource:'caller_selected',
+    thresholdBasis:'descriptive_wilson_lower_95',caseCount:accuracy.caseCount,minSamples,minAccuracyPercent,
+    freshness:{...fresh.freshness,trend:fresh.freshness.trend.filter(t=>ids.has(t.targetId))},
+    performance:{asOf:monitor.asOf,windows:monitor.windows,policy:monitor.policy},
+    qualification:{...qualification,permittedTargetIds:allowed,maxProviderCalls:allowed.length,fullApprovedPoolReserved:true,
+      stopCondition:'complete_qualified_target_and_requested_check'},
+    targets:rows.map(r=>({targetId:r.p.targetId,correct:r.correct,observedAccuracyInterval95:r.interval,
+      recent:r.perf.recent,baseline:r.perf.baseline,completionDropDetected:r.perf.completionDropDetected,
+      latencyIncreaseDetected:r.perf.latencyIncreaseDetected,priceKnown:r.price!==null,qualified:r.qualified,
+      permitted:allowed.includes(r.p.targetId),reasons:r.reasons})),
+    disclaimer:'Caller dates, cases, labels, prices and operational observations are unauthenticated. Descriptive bounds, sampled p95 and absence of detected deterioration do not guarantee future correctness, performance or billed cost. Completion is not accuracy. Only explicitly qualified approved targets may be called.'
   }};
 }

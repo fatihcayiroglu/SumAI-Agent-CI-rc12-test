@@ -194,3 +194,16 @@ using this evidence with a mandatory host-current UTC day pin. Review the
 exact plan before approval; do not bypass capability, privacy, budget,
 recovery or reference gates. Neither insufficient evidence nor degradation
 automatically removes a target or authorizes calls. See references/setup.md.
+
+### RC103 strict qualified-cost routing (optional)
+
+For fallback only, use `routing.policy:"qualified-cost"` with same-task current
+UTC-pinned dated accuracy and performance evidence, an explicit difficulty,
+accuracy and completion thresholds, and `qualification:{maxP95LatencyMs,maxTargets}`.
+Require sufficient recent and baseline operational samples, known p95 in both,
+no deterioration alarm, recent p95 within the bound, and a known estimate. Only
+qualified targets enter the bounded exact-cost ordering; never call an unqualified
+target after a failure. Review the plan, reserve the full approved pool, and ask
+for explicit approval before dispatch. No automatic calls, retries, sticky
+override or custom endpoints. Caller evidence cannot guarantee future accuracy,
+latency or real billing. Do not invent evidence.

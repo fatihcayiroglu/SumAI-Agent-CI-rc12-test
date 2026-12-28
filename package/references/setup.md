@@ -942,3 +942,39 @@ node --expose-gc scripts/memory-gate.mjs --extended-fetch-diagnostic
 ```
 
 Each explicitly selected mode runs 2,000 rounds / 12,000 requests, samples every 200 rounds, keeps the original heap/external/ArrayBuffer growth thresholds and reports RSS early, middle and late window medians, differences and last-sample span. RSS includes runtime allocator/transport state and remains informational. The distinct extended status and schedule cannot substitute for the standard evidence pair. These are synthetic identical-response fixtures, not live inference or a guarantee of leak absence, memory plateau or production performance; preserve raw measurements and rerun on the target platform. No forced GC is introduced into production requests. Save reports outside the package inventory.
+
+### RC103 — strict evidence-qualified cost routing (opt-in)
+
+For `mode: "fallback"`, choose `routing.policy: "qualified-cost"` with a declared
+`task`, explicit `difficulty` (simple, standard or complex), `minAccuracyPercent`,
+optional `minSamples` (default 10), dated `evidenceTimeline`, `maxEvidenceAgeDays`
+and required `evidenceAsOf` (current UTC date). Supply RC99's
+`performanceEvidence` and complete `performancePolicy` for that same task;
+its `asOf` must also match the current UTC date. Finally set
+`qualification: {maxP95LatencyMs: 2500, maxTargets: 2}` (caller-chosen limits,
+1–3,600,000 ms, 1–6 targets).
+
+Admission requires the accuracy Wilson lower bound to meet the threshold, the
+recent completion Wilson lower bound to meet `preferredCompletionPercent`, sufficient
+samples in both operational windows, fully observed p95 in both windows, recent
+p95 at most the explicit bound, no detected completion drop or latency increase,
+and a known planned price estimate (local targets use the existing zero API-cost
+estimate, not zero hardware/electricity cost). All supplied evidence is validated,
+including evidence for capability-filtered targets. No qualified target means
+`no_qualified_provider` before dispatch. Static profiles, history, session
+stickiness, auto classification, other cascade options and retries are incompatible.
+
+Among qualified targets, exact estimated cost wins, followed by stronger accuracy
+bound, completion bound, lower recent p95 and declared order. Only the first
+`maxTargets` qualified targets are permitted; an unspecified or failed requested
+check never expands the pool. Nonpermitted targets retain the shared dispatch
+reason `cascade_not_permitted`. The original full-pool call, token and price
+reservations, privacy, consent and recovery gates still apply. Recovery advice
+must preserve the policy and operational criteria and cannot loosen its thresholds,
+freshness, p95 bound or call cap. Review the aggregate qualification decision in
+the plan and obtain explicit approval before any actual call.
+
+Dates, labels, outcome counts and prices are caller supplied, not authenticated;
+sample coverage and window metrics are descriptive and may be biased. Neither
+completion nor absence of a detected deterioration establishes future accuracy,
+latency, stability, or billed cost. No background collection or automatic spending.

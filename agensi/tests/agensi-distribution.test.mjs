@@ -480,3 +480,36 @@ test('RC102 loopback: source and isolated bundle reject duplicate key after larg
     }
   }finally{await new Promise(r=>server.close(r));}
 });
+
+function qualifiedBundleRequest(){
+  const q=adaptiveBundleRequest();
+  const day=()=>new Date().toISOString().slice(0,10);
+  const baseline=new Date(Date.parse(day()+'T00:00:00Z')-4*86400000).toISOString().slice(0,10);
+  const runs=[baseline,day()].flatMap((observedOn,j)=>Array.from({length:20},(_,i)=>({
+    runId:'window-'+j+'-'+i,observedOn,results:q.targets.map(t=>({provider:t.provider,model:t.model,outcome:'complete',latencyMs:100}))
+  })));
+  q.routing={policy:'qualified-cost',task:'math',difficulty:'simple',minAccuracyPercent:80,minSamples:10,maxEvidenceAgeDays:7,evidenceAsOf:day(),
+    evidenceTimeline:{schemaVersion:1,task:'math',batches:[{difficulty:'simple',evaluatedOn:day(),profile:q.routing.difficultyProfiles.simple}]},
+    performanceEvidence:{schemaVersion:1,task:'math',runs},performancePolicy:{...performanceFixture.policy,asOf:day()},
+    qualification:{maxP95LatencyMs:200,maxTargets:1}};
+  return q;
+}
+test('RC103 qualified-cost source and isolated bundle share strict admission and failure',async()=>{
+  const q=qualifiedBundleRequest();
+  for(const min of [80,100]){
+    q.routing.minAccuracyPercent=min;
+    const options={stdin:JSON.stringify(q)};
+    const [a,b]=await Promise.all([runSource('race',['--plan'],options),runIsolated('race',['--plan'],options)]);
+    assert.equal(a.code,min===80?0:1,a.stdout);assert.equal(b.code,a.code,b.stdout);
+    const out=JSON.parse(b.stdout);assert.deepEqual(out,JSON.parse(a.stdout));
+    if(min===80)assert.deepEqual(out.routing.decision.qualification.permittedTargetIds,['b']);else assert.equal(out.error,'no_qualified_provider');
+  }
+});
+test('RC103 qualified-cost source and isolated bundle both exclude unknown baseline',async()=>{
+  const q=qualifiedBundleRequest();
+  q.routing.performanceEvidence.runs=q.routing.performanceEvidence.runs.filter(r=>r.observedOn===q.routing.evidenceAsOf);
+  const options={stdin:JSON.stringify(q)};
+  const [a,b]=await Promise.all([runSource('race',['--plan'],options),runIsolated('race',['--plan'],options)]);
+  assert.equal(a.code,1,a.stdout);assert.equal(b.code,1,b.stdout);
+  assert.deepEqual(JSON.parse(a.stdout),JSON.parse(b.stdout));assert.equal(JSON.parse(b.stdout).error,'no_qualified_provider');
+});
