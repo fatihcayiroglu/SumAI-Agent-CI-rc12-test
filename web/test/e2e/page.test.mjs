@@ -689,3 +689,16 @@ test('a question typed while the server still answers the sign-in is kept', asyn
   await page.locator('.quick-card').first().waitFor();
   assert.equal(await page.locator('#userInput').inputValue(), 'erken yazılan soru', 'and is saved as a draft');
 });
+test('a failed refresh in the background neither looks like a failed answer nor puts the question back', async t => {
+  const {page, s} = await open(t, {keys: ['openai']});
+  await ask(page, 'bir kez sorulan');
+  // The question arrives and is answered; only what follows fails.
+  await page.route('**/api/me', route => route.abort());
+  await allowCloud(page);
+  await answer(page);
+  await page.locator('#sendBtn').waitFor();
+  assert.deepEqual([await page.locator('#userInput').inputValue(), await page.locator('.messages [role=alert]').count(), s.calls.length], ['', 0, 2]);
+  await page.unroute('**/api/me');
+  await page.locator('#statusBtn').click();
+  await page.locator('#spendTag', {hasText: /\$0,0/}).waitFor();
+});

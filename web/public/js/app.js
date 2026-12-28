@@ -50,10 +50,12 @@ const DISMISSED = 'sumai_dismissed_version';
 const dismissed = () => { try { return localStorage.getItem(DISMISSED); } catch { return shut; } };
 let shut = '';
 let reachable = true;
+/** The last refresh after an answer failed; the next check of the server repeats it. */
+let stale = false;
 async function checkStatus() {
   let ok = false;
   try { ok = (await fetch('/healthz', {cache: 'no-store', signal: AbortSignal.timeout(5000)})).ok; } catch { /* offline */ }
-  const back = ok && !reachable;
+  const back = ok && (stale || !reachable);
   setStatus(reachable = ok);
   // The server may have restarted with other settings or a newer version in the meantime.
   if (back && state.me && !running) await refresh().catch(() => {});
@@ -142,8 +144,17 @@ async function refresh() {
   if (state.uid !== uid) return;
   if (me.build !== state.me.build && me.build !== shut && me.build !== dismissed()) { $('updateBar').hidden = false; $('updateClose').onclick = () => { store(DISMISSED, shut = me.build); $('updateBar').hidden = true; $('userInput').focus(); }; }
   Object.assign(state, {me: {...me, build: state.me.build}, evidence});
+  stale = false;
   drawVotes();
   drawSpend();
+}
+/** After something that already worked: a lost connection shows at the status dot, which also catches up later. */
+async function catchUp() {
+  try { await refresh(); } catch (e) {
+    if (/** @type {any} */ (e)?.code !== 'network') { if (state.me) showError(e); return; }
+    stale = true;
+    await checkStatus();
+  }
 }
 
 // ── Consent and planning ───────────────────────────
@@ -241,13 +252,13 @@ async function send(preview = false) {
       if (!input.value) input.value = typed;
     }
     saveDraft(input.value);
-    await refresh();
+    await catchUp();
   } catch (e) {
     if (state.uid !== uid) return;
     typing?.remove();
     if (!input.value) { input.value = typed; resize(); }
     if (e instanceof Declined) toast(t(asked ? 'stopped' : 'consentDenied'));
-    else if (e instanceof ApiError && e.code === 'cancelled') { showStopped(); refresh().catch(() => {}); } else showError(e);
+    else if (e instanceof ApiError && e.code === 'cancelled') { showStopped(); catchUp(); } else showError(e);
   } finally {
     running = null;
     busy(false);
@@ -344,7 +355,7 @@ async function login(token) {
   $('userInput').value ||= readDraft();
   saveDraft($('userInput').value);
   resize();
-  try { await refresh(); } catch (e) { showError(e); }
+  await catchUp();
 }
 /** A link from the server carries the token after #, which browsers never send anywhere. */
 function tokenFromLink() {
