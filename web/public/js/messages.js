@@ -3,13 +3,15 @@ import {el, $, ask, copyText, icon} from './dom.js';
 import {t} from './i18n.js';
 import {api, explain} from './api.js';
 import {renderMarkdown} from './markdown.js';
-import {state, modelLabel, provider, selected, sameModel, keyOf, reliability, recordSession} from './state.js';
-import {usd, number, seconds, interval, failure, skipReason, reviewProblem} from './format.js';
+import {state, modelLabel, provider, sameModel, keyOf, reliability, recordSession} from './state.js';
+import {offer} from './memory.js';
+import {when, usd, number, seconds, interval, failure, skipReason, reviewProblem} from './format.js';
+import {verifyBox, useVerifyHooks, outsiders} from './verify.js';
 
 const MAX_SHOWN = 120;
 /** @type {{quick: (text: string) => void, consentFor: (providers: string[]) => Promise<any>, refresh: () => Promise<void>, openSettings: (tab: string) => void}} */
 let hooks;
-export const useHooks = (/** @type {typeof hooks} */ h) => { hooks = h; };
+export const useHooks = (/** @type {typeof hooks} */ h) => { hooks = h; useVerifyHooks({...h, metrics}); };
 function wrap() {
   const box = $('messages');
   let inner = box.querySelector('.msg-wrap');
@@ -74,7 +76,7 @@ function votes(meta) {
   const send = async (/** @type {number} */ vote) => {
     if (meta.vote === vote) return;
     try {
-      const out = await api('POST', '/api/vote', {provider: meta.provider, model: meta.model, vote, previous: meta.vote ?? null});
+      const out = await api('POST', '/api/vote', {provider: meta.provider, model: meta.model, vote, previous: meta.vote ?? null, ...(meta.receipt ? {receipt: meta.receipt} : {})});
       meta.vote = vote;
       state.me.votes = out.votes;
       show();
@@ -119,6 +121,7 @@ function why(out) {
   line(t({fastest_complete: 'whyFastest', only_model: 'whyOnly', first_complete_in_order: 'whyOrder'}[/** @type {'only_model'} */ (out.selection)] ?? 'whyOrder', {model: winner}));
   if (routing.policy) line(t('whyPolicy', {policy: t('policy.' + routing.policy)}));
   line(t('whyDifficulty', {task: t('task.' + routing.task), diff: t('difficulty.' + routing.difficulty), src: t(routing.difficultySource === 'caller_selected' ? 'srcUser' : 'srcAuto')}));
+  if (routing.preference) line(t('taste.' + routing.preference.reason));
   if (routing.session?.kept) line(t('whySession'));
   if (routing.retryDisabled) line(t('whyRetryOff'));
   if (routing.skippedPolicies.length) body.append(el('div', null, t('whySkipped') + ':'), el('ul', {class: 'hint'}, ...routing.skippedPolicies.map((/** @type {any} */ s) => el('li', null, `${t('policy.' + s.policy)} — ${t('why.' + s.reason)}`))));
@@ -126,6 +129,9 @@ function why(out) {
     const i = e.interval95 && interval(e.interval95), reasons = e.reasons.length ? e.reasons : e.status.startsWith('meets') || e.status === 'insufficient_evidence' || e.status === 'below_threshold' ? [e.status] : [];
     return el('li', null, `${modelLabel(e)}${i ? ` · %95: ${i.lo}–${i.hi}%` : ''}${reasons.length ? ' — ' + reasons.map((/** @type {string} */ x) => t('why.' + (x === 'meets_preference' ? 'meets_threshold' : x))).join(', ') : ''}`);
   })));
+  if (context.summary) line(t('ctxSummary', {turns: context.summary.turns, n: context.summary.sentences}));
+  if (out.memory?.used.length) body.append(el('div', null, t('memUsed') + ':'), el('ul', {class: 'hint'}, ...out.memory.used.map((/** @type {any} */ x) => el('li', null, `${x.text} (${when(x.updatedAt)}${x.stale ? ', ' + t('memStale') : ''})`))));
+  if (out.memory?.withheld) line(t('memWithheld', {n: out.memory.withheld}));
   if (context.omittedTurns || context.omittedDocumentParts) line(context.dropped ? t('ctxDropped') : t('ctxOmitted', {turns: context.omittedTurns, docs: context.omittedDocumentParts}));
   if (context.documentClipped) line(t('ctxClipped'));
   return el('details', {class: 'fold'}, el('summary', null, t('why')), body);
@@ -134,10 +140,7 @@ function why(out) {
 function judgeBox(out, question) {
   const answered = out.results.filter((/** @type {any} */ r) => r.completion === 'complete');
   if (answered.length < 2) return null;
-  const busy = new Set(answered.map((/** @type {any} */ r) => r.provider));
-  /** @type {import('./state.js').Model[]} */
-  const options = [];
-  for (const m of [...selected(), ...(state.prefs.models ?? []), ...state.me.models]) if (!busy.has(m.provider) && provider(m.provider).key !== 'missing' && !(state.prefs.localOnly && !provider(m.provider).local) && !options.some(o => sameModel(o, m))) options.push({provider: m.provider, model: m.model});
+  const options = outsiders(new Set(answered.map((/** @type {any} */ r) => r.provider)));
   const result = el('div', {role: 'status'}), box = el('div', {class: 'fold-body'}, el('h4', null, t('judge')), el('div', {class: 'hint'}, options.length ? t('judgeHint') : t('judgeNone')));
   if (options.length) {
     const pick = el('select', {'aria-label': t('judge')}, ...options.map((m, i) => el('option', {value: String(i)}, modelLabel(m))));
@@ -194,11 +197,11 @@ function compare(out, question, choose) {
 /** @param {any} out A finished /api/chat reply. */
 export const metaOf = out => {
   const r = out.results?.find((/** @type {any} */ x) => sameModel(x, out.answer)) ?? out;
-  return {provider: out.answer.provider, model: out.answer.model, latencyMs: r.latencyMs, inputTokens: r.inputTokens, outputTokens: r.outputTokens, reasoningTokens: r.reasoningTokens ?? null, completion: r.completion, local: r.local ?? false,
+  return {provider: out.answer.provider, model: out.answer.model, latencyMs: r.latencyMs, inputTokens: r.inputTokens, outputTokens: r.outputTokens, reasoningTokens: r.reasoningTokens ?? null, completion: r.completion, local: r.local ?? false, receipt: r.receipt ?? null,
     observedUsd: out.cost.observedUsd, estimatedUsd: out.cost.estimatedUsd, cached: out.cached === true, models: out.results?.filter((/** @type {any} */ x) => x.status !== 'not_called').length ?? 1, task: out.routing?.task ?? 'analysis', difficulty: out.routing?.difficulty ?? 'standard'};
 };
-/** @param {string} text @param {any} [meta] @param {{out: any, question: string, turn: import('./state.js').Turn}} [live] */
-export function showAnswer(text, meta, live) {
+/** @param {string} text @param {any} [meta] @param {{out: any, question: string, turn: import('./state.js').Turn}} [live] @param {string} [asked] the question of a saved answer */
+export function showAnswer(text, meta, live, asked = '') {
   const bubble = el('div', {class: 'bubble'}, renderMarkdown(text));
   if (!meta) return add('ai', bubble);
   let current = text;
@@ -218,15 +221,18 @@ export function showAnswer(text, meta, live) {
     if (out.results?.length > 1) parts.push(el('div', {class: 'race-bar'}, ...out.results.filter((/** @type {any} */ r) => r.latencyMs !== null).map((/** @type {any} */ r) =>
       el('span', {class: 'race-item'}, el('span', {class: 'race-dot provider-dot ' + r.provider}), el('span', {class: sameModel(r, meta) ? 'race-winner' : ''}, `${modelLabel(r)} ${t('sec', {v: seconds(r.latencyMs)})}${r.status === 'error' ? ' · ' + ending(r) : ''}`)))));
     parts.push(why(out));
+    if (out.remember?.length) parts.push(offer(out.remember));
     if (out.results?.length > 1) parts.push(compare(out, question, r => {
       turn.content = current = r.text;
-      Object.assign(meta, {provider: r.provider, model: r.model, completion: r.completion, latencyMs: r.latencyMs, inputTokens: r.inputTokens, outputTokens: r.outputTokens, reasoningTokens: r.reasoningTokens, vote: undefined});
+      Object.assign(meta, {provider: r.provider, model: r.model, completion: r.completion, latencyMs: r.latencyMs, inputTokens: r.inputTokens, outputTokens: r.outputTokens, reasoningTokens: r.reasoningTokens, vote: undefined, receipt: r.receipt ?? null});
       bubble.replaceChildren(renderMarkdown(r.text));
       head();
       if (state.session !== -1) recordSession('');
       bubble.scrollIntoView({block: 'nearest'});
     }));
   }
+  const all = live?.out.results?.filter((/** @type {any} */ r) => r.status === 'ok' && r.text?.trim());
+  parts.push(verifyBox(live?.question ?? asked, () => all?.length > 1 ? all : [{provider: meta.provider, model: meta.model, text: current}]));
   return add('ai', ...parts);
 }
 /** Every contacted model failed or stopped early. @param {any} out @param {string} question @param {(r: any) => void} choose */
@@ -241,6 +247,7 @@ export function showHistory(history) {
   $('messages').replaceChildren(el('div', {class: 'msg-wrap'}));
   mark(null);
   bulk = true;
-  try { for (const m of history.slice(-MAX_SHOWN)) if (m.role === 'user') showUser(m.content); else showAnswer(m.content, m.meta); } finally { bulk = false; }
+  let asked = '';
+  try { for (const m of history.slice(-MAX_SHOWN)) if (m.role === 'user') showUser(asked = m.content); else showAnswer(m.content, m.meta, undefined, asked); } finally { bulk = false; }
   $('messages').scrollTop = $('messages').scrollHeight;
 }

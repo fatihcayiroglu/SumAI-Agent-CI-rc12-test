@@ -18,12 +18,16 @@ export async function start(env = process.env) {
   if (web.localToken) console.log(`Open http://${config.host}:${address.port}/#token=${web.localToken}`);
   if (config.production && !config.vaultKey) log({event: 'warning', code: 'vault_key_missing', detail: 'User API keys are kept in memory only; set SUMAI_VAULT_KEY to store them encrypted'});
   if (web.staleBuild) log({event: 'warning', code: 'stale_build', detail: 'dist/ belongs to another version and is not used; run npm run build'});
+  // Scheduled workflows run only while this server does.
+  const clock = setInterval(() => { web.tick().catch(e => log({event: 'schedule_failed', code: typeof e?.code === 'string' && /^[a-z_]{1,64}$/.test(e.code) ? e.code : 'unknown'})); }, 30_000);
+  clock.unref();
   let stopping = false;
   const stop = async () => {
     if (stopping) return;
     stopping = true;
     const force = setTimeout(() => process.exit(1), 10_000);
     force.unref();
+    clearInterval(clock);
     server.close();
     await web.close();
     server.closeIdleConnections();

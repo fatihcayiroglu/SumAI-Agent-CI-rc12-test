@@ -427,3 +427,22 @@ Full approved-pool budgets, privacy, user approval and recovery checks remain
 binding. No retries, sticky override, auto difficulty or custom endpoints.
 Evidence is unauthenticated and descriptive, not a future quality or billing
 guarantee. See setup for the complete schema and review the plan before dispatch.
+
+## RC104–RC110 — answer checks, sources, teams, preferences, memory and tools
+
+Details and input shapes are in references/assistant-features.md. All of these keep
+the consent, privacy, budget and call limits above.
+
+- `claim-check.mjs`, `claim-review.mjs`: free arithmetic, conflict and code-syntax checks
+  between answers; one separately approved second opinion. Agreement is never proof.
+- `research.mjs`, `source-check.mjs`: approved public pages only; claims tied to quotes,
+  invented links and citations, conflicting sources, instructions hidden in pages.
+- `agent-run.mjs`: a bounded task graph with roles, one approval, one shared budget and
+  token limit, cancel, timeout and continue. Steps cannot create steps.
+- `preference-profile.mjs`: votes give a decaying, sample-checked preference. It never
+  enters accuracy evidence or qualified routing.
+- `memory.mjs`: permitted notes with scope, source and date; sensitive data is refused.
+- `tools.mjs`, `automation.mjs`: offline text tools and fixed step lists. Anything with an
+  effect stops for an approval of its exact input.
+- `mcp-client.mjs` (library only): tool servers over HTTP, public addresses or this
+  computer, pinned descriptions, one approval per call. No local programs are started.

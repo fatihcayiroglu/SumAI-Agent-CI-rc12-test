@@ -15,6 +15,12 @@ import {incidentLog} from './incidents.mjs';
 import {keyVault} from './vault.mjs';
 import {UserStore} from './store.mjs';
 import {chatService} from './service.mjs';
+import {verification} from './verify.mjs';
+import {sourceResearch} from './sources.mjs';
+import {agentTeams} from './agents.mjs';
+import {learning} from './learning.mjs';
+import {toolbox} from './tools.mjs';
+import {memories} from './memory.mjs';
 import {extractDocument, imageMime} from './documents.mjs';
 import {evidenceSummary} from './evidence.mjs';
 import {committedUsd, utcDay} from './ledger.mjs';
@@ -28,7 +34,9 @@ const CLIENT_CODES = new Set(['cloud_consent_required', 'estimated_budget_exceed
   'credential_in_input', 'duplicate_model', 'invalid_prompt', 'invalid_check', 'invalid_limits', 'invalid_providers', 'invalid_routing', 'invalid_qualification', 'invalid_cascade', 'invalid_retry', 'retry_budget_exceeded',
   'total_limit_exceeded', 'cloud_call_limit', 'custom_key_reuse', 'invalid_custom_endpoint', 'invalid_gemini_model', 'invalid_context_budget', 'required_context_exceeds_budget', 'invalid_accuracy_profile', 'evidence_day_changed',
   'performance_day_changed', 'invalid_judge_input', 'invalid_judge_candidates', 'duplicate_judge_model', 'judge_provider_not_distinct', 'judge_cloud_approval_and_budget_required', 'privacy_local_only_violation',
-  'privacy_provider_not_allowed']);
+  'privacy_provider_not_allowed', 'invalid_claim_check', 'invalid_claim_review', 'claim_review_not_needed', 'reviewer_provider_not_distinct', 'invalid_isolated_test', 'execution_authorization_required',
+  'isolation_unavailable', 'isolation_insufficient_network_unrestricted', 'invalid_source_check', 'invalid_source_url', 'duplicate_source', 'invalid_research', 'invalid_search_query', 'invalid_search_engine',
+  'invalid_agent_run', 'invalid_agent_plan', 'agent_dependency_cycle', 'agent_limit_exceeded', 'agent_prompt_too_long', 'invalid_agent_resume']);
 
 /** @param {{config: import('./config.mjs').Config}} deps @returns {import('express').RequestHandler} */
 function securityHeaders({config}) {
@@ -60,13 +68,17 @@ function sameOrigin(config) {
 }
 
 /**
- * @param {{config: import('./config.mjs').Config, fetcher?: typeof fetch, now?: () => number, log?: (entry: Record<string, unknown>) => void}} options
+ * @param {{config: import('./config.mjs').Config, fetcher?: typeof fetch, now?: () => number, log?: (entry: Record<string, unknown>) => void, transport?: any}} options transport: tests replace the network that reads web pages
  */
-export function createApp({config, fetcher, now = Date.now, log = entry => console.log(JSON.stringify(entry))}) {
+export function createApp({config, fetcher, now = Date.now, log = entry => console.log(JSON.stringify(entry)), transport}) {
   const access = accessTokens(config), store = new UserStore({dir: config.dataDir});
   const vault = keyVault({store, vaultKey: config.vaultKey, now});
   const plans = planStore({ttlMs: config.planTtlMs, now}), cache = responseCache({ttlMs: config.cacheTtlMs, now}), incidents = incidentLog({now});
   const service = chatService({config, store, vault, plans, cache, incidents, fetcher, now});
+  const verify = verification({config, store, plans, service, fetcher, now}), sources = sourceResearch({config, store, plans, service, now, transport});
+  const learned = learning({store, now}), memory = memories({store, now});
+  const tools = toolbox({config, store, plans, service, fetcher, verify, now, transport, dataDir: config.dataDir});
+  const agents = agentTeams({config, store, plans, service, fetcher, now});
   const {limits} = config, build = buildId();
   const perIp = rateLimiter({perMinute: limits.ipPerMinute, now}), perUser = rateLimiter({perMinute: limits.userPerMinute, now});
   const perExecution = rateLimiter({perMinute: limits.executePerMinute, now}), perUpload = rateLimiter({perMinute: limits.uploadsPerMinute, now});
@@ -91,10 +103,22 @@ export function createApp({config, fetcher, now = Date.now, log = entry => conso
   api.use(sameOrigin(config));
   api.use(access.authenticate);
   api.use((_req, res, next) => { perUser(res.locals.uid); next(); });
-  const json = express.json({limit: '2mb', strict: true});
+  const json = express.json({limit: '2mb', strict: true}), large = express.json({limit: '4mb', strict: true});
 
+  /** What a browser may learn about an error. @param {any} error @param {import('express').Request} req @returns {{status: number, code: string, details?: Record<string, unknown>}} */
+  function failure(error, req) {
+    if (error instanceof AppError) return {status: error.status, code: error.code, details: error.details};
+    const type = typeof error?.type === 'string' ? error.type : '', engineCode = safeCode(error);
+    if (type === 'entity.too.large') return {status: 413, code: 'request_too_large'};
+    if (type.startsWith('entity.') || type.startsWith('encoding.') || type.startsWith('charset.') || error?.status === 400) return {status: 400, code: 'invalid_request'};
+    if (engineCode && (CLIENT_CODES.has(engineCode) || /^missing_or_invalid_(?:key|model)_[a-z]+$/.test(engineCode))) return {status: 400, code: engineCode};
+    // Unknown failures are logged by code and place only; messages may quote user text.
+    log({event: 'request_failed', method: req.method, path: req.route?.path ?? 'unmatched', code: engineCode ?? 'unknown', name: typeof error?.name === 'string' ? error.name.slice(0, 40) : 'unknown', at: String(error?.stack ?? '').split('\n').find(l => l.includes('/src/'))?.trim().replace(/^at .*\/src\//, 'src/').slice(0, 80) ?? null});
+    return {status: 500, code: 'internal_error'};
+  }
   /** Work stops when the browser goes away, on shutdown, or at the overall deadline.
-   * @template T @param {import('express').Response} res @param {(signal: AbortSignal) => Promise<T>} work */
+   * `emit` sends progress lines ahead of the result, for work that takes minutes.
+   * @template T @param {import('express').Response} res @param {(signal: AbortSignal, emit: (event: unknown) => void) => Promise<T>} work */
   async function execute(res, work) {
     const {uid} = res.locals;
     perExecution(uid);
@@ -105,9 +129,14 @@ export function createApp({config, fetcher, now = Date.now, log = entry => conso
     const deadline = setTimeout(() => gone.abort(), config.totalDeadlineMs);
     res.on('close', onClose);
     shutdown.signal.addEventListener('abort', onShutdown, {once: true});
+    const line = (/** @type {unknown} */ data) => { if (res.destroyed) return; if (!res.headersSent) res.type('application/x-ndjson'); res.write(JSON.stringify(data) + '\n'); };
     try {
-      const out = await work(gone.signal);
-      if (!res.destroyed) res.json(out);
+      const out = await work(gone.signal, event => line({event}));
+      if (res.headersSent) { line({done: out}); res.end(); } else if (!res.destroyed) res.json(out);
+    } catch (error) {
+      if (!res.headersSent) throw error;
+      line({error: failure(error, res.req).code});
+      res.end();
     } finally {
       clearTimeout(deadline);
       res.off('close', onClose);
@@ -133,7 +162,7 @@ export function createApp({config, fetcher, now = Date.now, log = entry => conso
       models: modelCatalog(config).map((/** @type {any} */ m) => ({provider: m.provider, model: m.model, label: m.label, default: m.default === true, vision: m.vision === true, shutdownOn: m.shutdownOn ?? null, price: price(m)})),
       rates: user.rates, custom: user.custom, customHosts: config.customHosts, keysPersistent: vault.persistent,
       budget: user.budget, spentTodayUsd: committedUsd(user, utcDay(nowMs)), usageToday: user.ledger[utcDay(nowMs)] ? {calls: user.ledger[utcDay(nowMs)].calls, unpricedCalls: user.ledger[utcDay(nowMs)].unpricedCalls, uncertainCalls: user.ledger[utcDay(nowMs)].uncertainCalls} : {calls: 0, unpricedCalls: 0, uncertainCalls: 0},
-      votes: user.votes, totalChats: user.totalChats,
+      votes: user.votes, totalChats: user.totalChats, codeRun: {enabled: verify.capabilities.enabled && verify.capabilities.permissionModel, network: verify.capabilities.network}, research: config.research, learning: user.learning.enabled, memory: {enabled: user.memory.enabled, projects: user.memory.projects},
     });
   });
   api.get('/evidence', (_req, res) => { res.json(evidenceSummary(store.get(res.locals.uid), now())); });
@@ -175,24 +204,48 @@ export function createApp({config, fetcher, now = Date.now, log = entry => conso
     await store.save(uid);
     res.json({saved: true});
   });
-  api.post('/vote', json, async (req, res) => {
-    const {uid} = res.locals, m = checkedModel(req.body?.provider, req.body?.model), v = req.body?.vote, was = req.body?.previous ?? null;
-    if (![1, -1].includes(v) || ![1, -1, null].includes(was)) throw new AppError('invalid_vote');
-    const user = store.get(uid), key = modelKey(m.provider, m.model);
-    if (!Object.hasOwn(user.votes, key) && Object.keys(user.votes).length >= 200) throw new AppError('invalid_vote');
-    const row = user.votes[key] ??= {up: 0, down: 0};
-    if (was === 1 && row.up > 0) row.up--;
-    if (was === -1 && row.down > 0) row.down--;
-    if (v === 1) row.up++; else row.down++;
-    await store.save(uid);
-    res.json({votes: user.votes});
-  });
+  api.post('/vote', json, async (req, res) => { res.json(await learned.vote(res.locals.uid, req.body)); });
+  api.get('/learning', (_req, res) => { res.json(learned.view(res.locals.uid)); });
+  api.put('/learning', json, async (req, res) => { res.json(await learned.configure(res.locals.uid, req.body)); });
+  api.delete('/learning', async (_req, res) => { res.json(await learned.reset(res.locals.uid)); });
+  api.get('/tools', (_req, res) => { res.json(tools.view(res.locals.uid)); });
+  api.put('/tools/policy', json, async (req, res) => { res.json(await tools.setPolicy(res.locals.uid, req.body)); });
+  api.post('/tools/plan', large, (req, res) => { res.json(tools.plan(res.locals.uid, req.body)); });
+  api.post('/tools/run', large, (req, res) => execute(res, (signal, emit) => tools.run({uid: res.locals.uid, body: req.body, signal, emit})));
+  api.delete('/tools/history', async (_req, res) => { res.json(await tools.clearHistory(res.locals.uid)); });
+  api.post('/tools/servers/plan', json, (req, res) => { res.json(tools.serverPlan(res.locals.uid, req.body)); });
+  api.post('/tools/servers', json, (req, res) => execute(res, (signal, emit) => tools.connect({uid: res.locals.uid, body: req.body, signal, emit})));
+  api.put('/tools/servers/:id', json, async (req, res) => { res.json(await tools.enable(res.locals.uid, req.params.id, req.body)); });
+  api.delete('/tools/servers/:id', async (req, res) => { res.json(await tools.disconnect(res.locals.uid, req.params.id)); });
+  api.post('/workflows', json, async (req, res) => { res.json(await tools.saveWorkflow(res.locals.uid, req.body)); });
+  api.put('/workflows/:id', json, async (req, res) => { res.json(await tools.saveWorkflow(res.locals.uid, req.body, req.params.id)); });
+  api.delete('/workflows/:id', async (req, res) => { res.json(await tools.removeWorkflow(res.locals.uid, req.params.id)); });
+  api.put('/workflows/:id/schedule', json, async (req, res) => { res.json(await tools.schedule(res.locals.uid, req.params.id, req.body)); });
+  api.post('/workflows/:id/runs', json, (req, res) => execute(res, (signal, emit) => tools.start({uid: res.locals.uid, workflowId: String(req.params.id), body: req.body, signal, emit})));
+  api.get('/runs/:id', (req, res) => { res.json(tools.show(res.locals.uid, req.params.id)); });
+  api.delete('/runs/:id', async (req, res) => { res.json(await tools.removeRun(res.locals.uid, req.params.id)); });
+  api.post('/runs/:id/approval', (req, res) => { res.json(tools.approval(res.locals.uid, req.params.id)); });
+  api.post('/runs/:id/approve', json, (req, res) => execute(res, (signal, emit) => tools.approve({uid: res.locals.uid, runId: String(req.params.id), body: req.body, signal, emit})));
+  api.post('/runs/:id/retry', (req, res) => execute(res, (signal, emit) => tools.retry({uid: res.locals.uid, runId: String(req.params.id), body: null, signal, emit})));
+  api.post('/runs/:id/stop', async (req, res) => { res.json(await tools.stop(res.locals.uid, req.params.id)); });
+  api.get('/memory', (_req, res) => { res.json(memory.view(res.locals.uid)); });
+  api.put('/memory', json, async (req, res) => { res.json(await memory.configure(res.locals.uid, req.body)); });
+  api.post('/memory', json, async (req, res) => { res.json(await memory.add(res.locals.uid, req.body)); });
+  api.delete('/memory', async (req, res) => { res.json(await memory.clear(res.locals.uid, req.query.scope)); });
+  api.get('/memory/export', (_req, res) => { res.json(memory.export(res.locals.uid)); });
+  api.post('/memory/import', json, async (req, res) => { res.json(await memory.import(res.locals.uid, req.body)); });
+  api.post('/memory/summary', json, (req, res) => { res.json(memory.summary(req.body)); });
+  api.post('/memory/projects', json, async (req, res) => { res.json(await memory.addProject(res.locals.uid, req.body)); });
+  api.delete('/memory/projects/:id', async (req, res) => { res.json(await memory.removeProject(res.locals.uid, req.params.id)); });
+  api.put('/memory/notes/:id', json, async (req, res) => { res.json(await memory.change(res.locals.uid, req.params.id, req.body)); });
+  api.delete('/memory/notes/:id', async (req, res) => { res.json(await memory.remove(res.locals.uid, req.params.id)); });
   api.delete('/data', async (_req, res) => {
     const {uid} = res.locals;
     vault.forget(uid);
     cache.forget(uid);
     plans.forget(uid);
     incidents.clear(uid);
+    await tools.erase(uid);
     await store.erase(uid);
     res.json({erased: true});
   });
@@ -201,6 +254,21 @@ export function createApp({config, fetcher, now = Date.now, log = entry => conso
   api.post('/chat', json, (req, res) => execute(res, signal => service.execute({uid: res.locals.uid, body: req.body, signal})));
   api.post('/judge/plan', json, (req, res) => { res.json(service.judgePlan(res.locals.uid, req.body)); });
   api.post('/judge', json, (req, res) => execute(res, signal => service.judge({uid: res.locals.uid, body: req.body, signal})));
+
+  api.post('/verify', json, (req, res) => execute(res, async () => verify.check(req.body)));
+  api.post('/verify/review/plan', json, (req, res) => { res.json(verify.reviewPlan(res.locals.uid, req.body)); });
+  api.post('/verify/review', json, (req, res) => execute(res, signal => verify.review({uid: res.locals.uid, body: req.body, signal})));
+  api.post('/verify/code', json, (req, res) => execute(res, () => verify.runCode(req.body)));
+  api.post('/agents/draft', json, (req, res) => { res.json(agents.draft(res.locals.uid, req.body)); });
+  api.post('/agents/planner/plan', json, (req, res) => { res.json(agents.plannerPlan(res.locals.uid, req.body)); });
+  api.post('/agents/planner', json, (req, res) => execute(res, signal => agents.plannerRun({uid: res.locals.uid, body: req.body, signal})));
+  api.post('/agents/plan', large, (req, res) => { res.json(agents.plan(res.locals.uid, req.body)); });
+  api.post('/agents', large, (req, res) => execute(res, (signal, emit) => agents.run({uid: res.locals.uid, body: req.body, signal, emit})));
+  api.post('/sources/plan', json, (req, res) => { res.json(sources.plan(res.locals.uid, req.body)); });
+  api.post('/sources', json, (req, res) => execute(res, signal => sources.fetch({uid: res.locals.uid, body: req.body, signal})));
+  api.post('/sources/check', large, (req, res) => execute(res, async () => sources.check(req.body)));
+  api.post('/sources/answer/plan', large, (req, res) => { res.json(sources.answerPlan(res.locals.uid, req.body)); });
+  api.post('/sources/answer', large, (req, res) => execute(res, signal => sources.answer({uid: res.locals.uid, body: req.body, signal})));
 
   // Uploads stay in memory: no file with a user's content is ever left on the server's disk.
   const upload = multer({storage: multer.memoryStorage(), limits: {fileSize: UPLOAD_BYTES, files: 1, fields: 2, fieldSize: 64_000, parts: 4, headerPairs: 50}});
@@ -251,20 +319,10 @@ export function createApp({config, fetcher, now = Date.now, log = entry => conso
   app.use(express.static(site, {index: 'index.html', dotfiles: 'deny', setHeaders: (res, path) => { res.set('Cache-Control', /-[A-Z0-9]{8}\.(?:js|css)$/.test(path) ? 'public, max-age=31536000, immutable' : 'no-cache'); }}));
   app.use((_req, res) => { res.status(404).json({error: 'not_found'}); });
 
-  /** @param {any} error @param {import('express').Request} req @param {import('express').Response} res @param {import('express').NextFunction} next @returns {void} */
-  const onError = (error, req, res, next) => {
+  /** @param {any} error @param {import('express').Request} _req @param {import('express').Response} res @param {import('express').NextFunction} next @returns {void} */
+  const onError = (error, _req, res, next) => {
     if (res.headersSent) { next(error); return; }
-    const type = typeof error?.type === 'string' ? error.type : '';
-    let status = 500, code = 'internal_error', details;
-    if (error instanceof AppError) ({status, code, details} = error);
-    else if (type === 'entity.too.large') { status = 413; code = 'request_too_large'; }
-    else if (type.startsWith('entity.') || type.startsWith('encoding.') || type.startsWith('charset.') || error?.status === 400) { status = 400; code = 'invalid_request'; }
-    else {
-      const engineCode = safeCode(error);
-      if (engineCode && (CLIENT_CODES.has(engineCode) || /^missing_or_invalid_(?:key|model)_[a-z]+$/.test(engineCode))) { status = 400; code = engineCode; }
-      // Unknown failures are logged by code and place only; messages may quote user text.
-      else log({event: 'request_failed', method: req.method, path: req.route?.path ?? 'unmatched', code: engineCode ?? 'unknown', name: typeof error?.name === 'string' ? error.name.slice(0, 40) : 'unknown', at: String(error?.stack ?? '').split('\n').find(l => l.includes('/src/'))?.trim().replace(/^at .*\/src\//, 'src/').slice(0, 80) ?? null});
-    }
+    const {status, code, details} = failure(error, res.req);
     if (details?.retryAfterSeconds) res.set('Retry-After', String(details.retryAfterSeconds));
     if (status === 401) res.set('WWW-Authenticate', 'Bearer');
     res.status(status).json({error: code, ...(details ? {details} : {})});
@@ -274,6 +332,8 @@ export function createApp({config, fetcher, now = Date.now, log = entry => conso
   return {
     app, store, localToken: access.single, staleBuild: config.production && ![null, build].includes(built()),
     internals: {plans, cache, running},
-    async close() { shutdown.abort(); await store.close(); },
+    async close() { shutdown.abort(); await tools.close(); await store.close(); },
+    /** Starts scheduled workflows that are due. */
+    tick: () => tools.tick(),
   };
 }

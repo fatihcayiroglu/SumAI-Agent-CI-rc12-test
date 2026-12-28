@@ -1,4 +1,4 @@
-# Updating the existing Agensi listing to RC103
+# Updating the existing Agensi listing to RC110
 
 Status on 2026-12-28: **prepared, not uploaded.** Uploading needs the owner's Agensi sign-in.
 
@@ -9,17 +9,27 @@ This updates the listing that already exists. Do not create a second one.
 | Listing | [SumAI Agent — Multi-Model AI Orchestrator](https://www.agensi.io/skills/sumai-agent-multi-model-ai-orchestrator) |
 | Live now (public page, 2026-12-28) | Version 1.0, free, scan passed 2026-12-18. Its files cannot be downloaded publicly, so they were not compared |
 | New file | `agensi/release/SumAI-Agent-Agensi.zip`; its SHA-256 is in the `.sha256` file beside it |
-| Version to enter | **1.1**. Agensi needs a number above the live 1.0; the `1.0-rc103` that the form reads from `SKILL.md` is the engine version |
+| Version to enter | **1.1**. Agensi needs a number above the live 1.0; the `1.0-rc110` that the form reads from `SKILL.md` is the engine version |
 | Price | Leave as it is. The subscription in `LISTING-DRAFT.md` is a separate owner decision |
 | Agensi tools | Leave empty; remove any the scan adds |
 
 ## Changelog text
 
-> Engine 1.0-rc103. New routing choices based on your own measured accuracy, cost and recent
-> performance. A wrong API key, an empty provider balance and an answer lost to a token limit are now
-> reported clearly. Cached and reasoning tokens are counted as each provider documents them. New
-> offline tools: quality audit, performance monitor, recovery advice, workflow plans and debate.
-> Requires Node.js 22 or newer and your own local models or API keys.
+> Engine 1.0-rc110. New free, offline checks: arithmetic, conflicting statements and code syntax in
+> answers, claims tied to quotes from sources, invented links. New: a bounded team of agents with one
+> approval and one budget, permitted notes, local preferences, exact text tools and workflow checks.
+> Also a wider set of routing choices based on your own measurements, and clearer reports for a wrong
+> key, an empty balance or a token limit. Requires Node.js 22 or newer and your own local models or
+> API keys.
+
+## What does not work inside Agensi
+
+The skill tells the agent the same in `references/assistant-features.md`:
+
+- The web page, saved workflows, timetables, tool servers (MCP), histories and stored memory. Scripts keep nothing between runs.
+- Running code from an answer. It stays disabled for buyers.
+- Reading pages when the host allows only a proxy, or no network. The offline checks still work.
+- Commercial plans, licences and quota. Agensi has no interface to connect them to a purchase.
 
 ## Steps
 
@@ -38,11 +48,11 @@ Limits on [Packaging](https://www.agensi.io/docs/packaging) and
 
 | Rule | Limit | This ZIP |
 |---|---|---|
-| Website upload | 50 MB, 1000 files | 0.94 MB, 27 files |
-| Agent upload | 5 MB, 100 files, text only | 0.94 MB, 27 text files |
-| Delivered to a buyer | `SKILL.md` + 200 files, 6 million characters | 26 files, 2.74 million characters |
-| Script runs alone from a temporary file | No other package file | 20 of 20 scripts |
-| Script logic | Guideline: under 20 KB | **18 of 20 are larger** |
+| Website upload | 50 MB, 1000 files | 1.29 MB, 37 files |
+| Agent upload | 5 MB, 100 files, text only | 1.29 MB, 37 text files |
+| Delivered to a buyer | `SKILL.md` + 200 files, 6 million characters | 36 files, 3.65 million characters |
+| Script runs alone from a temporary file | No other package file | 29 of 29 scripts |
+| Script logic | Guideline: under 20 KB | **27 of 29 are larger** (largest 257 KB) |
 
 ## Why the script size warning stays
 
@@ -50,7 +60,7 @@ Agensi gives two instructions that conflict for this product: split logic into s
 no script may read another file. Every command that calls a model needs the whole engine (consent,
 privacy, budgets, credential screening and 13 providers), about 180 KB of readable source.
 
-| Tried or considered | Result |
+| Tried or considered (measured with RC103) | Result |
 |---|---|
 | Leaving out whole functions a script never uses | Total 1.5 % smaller; 17 of 20 scripts still over |
 | Full tree shaking (Rollup, measured only) | `race` 186 → 169 KB; 17 of 20 still over |
@@ -63,7 +73,8 @@ agent does that without problems **is not known until step 5**.
 
 ## What was run
 
-- Three scripts were taken out of this ZIP, copied alone to an empty folder under other names and run
+- With RC103, three scripts were taken out of that ZIP, copied alone to an empty folder under other names and run
   with an empty environment. `race` answered with real local models (Ollama and llama.cpp),
   `--plan` planned, `local_only` refused a cloud target, `doctor` reported.
+- With RC110, every script is run alone from the ZIP and compared with the source by the automatic tests, without a real provider.
 - Not run: Agensi's own upload, scan, review, delivery or a buyer session.

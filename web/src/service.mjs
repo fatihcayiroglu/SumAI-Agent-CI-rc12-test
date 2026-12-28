@@ -1,7 +1,9 @@
 // @ts-check
 import {createHmac, randomBytes} from 'node:crypto';
 import {AppError} from './errors.mjs';
-import {race, keyRejected, failureCategory, judge, judgePlanDetails, cloudFetch, readResponseBytes, parseStrictJson, containsCredential, isComplete, isTruncated, isLocalProvider, sumEstimates} from './engine.mjs';
+import {race, keyRejected, failureCategory, judge, judgePlanDetails, cloudFetch, readResponseBytes, parseStrictJson, containsCredential, isComplete, isTruncated, isLocalProvider, sumEstimates, planDetails, EXECUTABLE_PROVIDER_IDS} from './engine.mjs';
+import {suggestions} from './memory.mjs';
+import {newSecret, receiptFor} from './learning.mjs';
 import {parseRequest, buildEngineRequest, engineEnv, consentFor} from './request.mjs';
 import {checkedModel, pricingFor, priceOf, providerInfo} from './catalog.mjs';
 import {assertWithinDailyBudget, reserve, settle, utcDay} from './ledger.mjs';
@@ -52,6 +54,7 @@ export function chatService({config, store, vault, plans, cache, incidents, fetc
       difficulty: decision?.difficulty ?? built.tier.difficulty, difficultySource: built.tier.source,
       order: built.planned.targets.map((/** @type {any} */ t) => ({provider: t.provider, model: t.model})),
       skippedPolicies: built.skipped, retryDisabled: built.retryDisabled, session: built.planned.session ? {kept: built.planned.session.kept} : null,
+      preference: built.taste ? {reason: built.taste.reason, keptBehindMoreAccurate: built.taste.keptBehindMoreAccurate.map((/** @type {any} */ x) => ({liked: model(x.liked.id), accurate: model(x.accurate.id)}))} : null,
       evidence: decision ? {thresholdMet: decision.thresholdMet ?? null, minAccuracyPercent: decision.minAccuracyPercent ?? null, minSamples: decision.minSamples ?? decision.policy?.minSamples ?? null,
         targets: decision.targets.map((/** @type {any} */ t) => ({...model(t.targetId), status: t.status ?? (t.qualified ? 'meets_threshold' : 'not_qualified'), correct: t.correct ?? null,
           cases: decision.caseCount ?? null, interval95: t.observedAccuracyInterval95 ?? null, reasons: t.reasons ?? [],
@@ -62,9 +65,11 @@ export function chatService({config, store, vault, plans, cache, incidents, fetc
   const contextView = ({built, request}) => {
     const c = built.planned.context;
     const omitted = c ? c.omittedBlocks.length : 0;
-    return {used: Boolean(c), omittedTurns: c ? c.omittedBlocks.filter((/** @type {any} */ b) => b.id.startsWith('turn')).length : built.contextDropped ? request.history.length : 0,
+    return {used: Boolean(c), summary: built.summary, omittedTurns: c ? c.omittedBlocks.filter((/** @type {any} */ b) => b.id.startsWith('turn')).length + built.olderTurns - (built.summary?.turns ?? 0) : built.contextDropped ? request.history.length : 0,
       omittedDocumentParts: c ? c.omittedBlocks.filter((/** @type {any} */ b) => b.id.startsWith('doc')).length : 0, dropped: built.contextDropped, documentClipped: built.clippedDocument, complete: !built.contextDropped && !built.clippedDocument && omitted === 0};
   };
+  /** Which saved notes go along, before and after sending. @param {ReturnType<typeof prepare>} p */
+  const memoryView = ({built}) => built.notes ? {used: built.notesSent ? built.notes.used : [], outdated: built.notes.outdated, withheld: built.notes.withheld} : null;
   /** Runs one billable operation: reserve, dispatch, settle, whatever happens in between.
    * @template T @param {string} uid @param {string} day @param {number | null} plannedUsd
    * @param {() => Promise<{value: T, calls: {observedUsd: number | null, reservedUsd: number | null}[]}>} work
@@ -89,10 +94,53 @@ export function chatService({config, store, vault, plans, cache, incidents, fetc
       await store.save(uid).catch(() => console.error(JSON.stringify({event: 'store_write_failed'})));
     }
   }
+  /** Consent, key, price and budget for one call to one model; nothing is sent.
+   * @param {string} uid @param {any} chosen @param {{consent?: unknown, localOnly?: unknown, budgetUsd?: unknown}} body */
+  function single(uid, chosen, body) {
+    const nowMs = now(), user = store.get(uid), {provider, model} = checkedModel(chosen?.provider, chosen?.model);
+    if (!config.localModels && isLocalProvider(provider)) throw new AppError('local_models_disabled', 403);
+    const consent = consentFor(body.consent, [{provider}], body.localOnly === true), cloud = consent.allowCloud;
+    const env = engineEnv([{provider}], p => keyOf(uid, p)?.key ?? null, user, config);
+    const price = cloud ? priceOf(pricingFor(config, user), provider, model, nowMs) : null;
+    if (cloud && !price) throw new AppError('missing_price_estimate');
+    const limits = [user.budget.perRequestUsd, typeof body.budgetUsd === 'number' ? body.budgetUsd : null].filter(x => x !== null);
+    return {target: {provider, model}, env, day: utcDay(nowMs), nowMs, cloud, allowCloud: cloud, privacy: consent.privacy,
+      paid: price ? {estimatedBudgetUsd: limits.length ? Math.min(...limits) : 1000, rate: {inputUsdPerMillion: price.rates.inputUsdPerMillion, outputUsdPerMillion: price.rates.outputUsdPerMillion}} : {}};
+  }
+  /** One planned call to one model with a prompt built on this server. Shared by features that need
+   * a single extra answer; same consent, price, budget and plan rules as every other call.
+   * @param {string} uid @param {any} chosen @param {any} body @param {{kind: string, prompt: string, maxTokens: number, json?: boolean}} o */
+  function once(uid, chosen, body, {kind, prompt, maxTokens, json = false}) {
+    const {target, env, day, allowCloud, privacy, paid} = single(uid, chosen, body);
+    if (containsCredential(prompt, Object.values(env))) throw new AppError('credential_in_input');
+    const input = {prompt, targets: [{id: 'one', ...target}], allowCloud, maxTokens, timeoutMs: 90_000, maxCloudCalls: allowCloud ? 1 : 0, maxTotalCalls: 1, privacy,
+      ...(json ? {check: {kind: 'json'}} : {}), ...(allowCloud ? {estimatedBudgetUsd: paid.estimatedBudgetUsd, rates: {one: paid.rate}} : {})};
+    const plannedUsd = planDetails(input, env).planned.plannedEstimatedUsd;
+    assertWithinDailyBudget(store.get(uid), day, plannedUsd);
+    const approval = digest({kind, uid, input, keys: fingerprint(env)});
+    return {
+      target, plannedUsd,
+      plan: () => ({...plans.issue(uid, approval), estimatedUsd: plannedUsd, cloudCalls: allowCloud ? 1 : 0}),
+      /** @param {unknown} planId @param {AbortSignal} signal */
+      async run(planId, signal) {
+        plans.redeem(uid, planId, approval);
+        const report = await billed(uid, day, plannedUsd, async () => {
+          /** @type {any} */
+          const value = await race(input, /** @type {any} */ ({env, fetcher, signal}));
+          return {value, calls: allowCloud ? [{observedUsd: value.budget.observedEstimatedUsd, reservedUsd: plannedUsd}] : []};
+        });
+        const [r] = report.results;
+        return {provider: target.provider, model: target.model, status: r.status, text: r.status === 'ok' && r.text?.trim() ? r.text : null, error: r.error ?? null, truncated: isTruncated(r), latencyMs: r.latencyMs ?? null,
+          inputTokens: r.usage?.inputTokens ?? null, outputTokens: r.usage?.outputTokens ?? null, cost: {estimatedUsd: plannedUsd, observedUsd: allowCloud ? report.budget.observedEstimatedUsd : 0}};
+      },
+    };
+  }
+  /** Every key this user has, so none of them can end up in a request elsewhere. @param {string} uid */
+  const secrets = uid => EXECUTABLE_PROVIDER_IDS.map(p => keyOf(uid, p)?.key).filter(k => typeof k === 'string');
   const sourceOf = (/** @type {string} */ uid, /** @type {string} */ provider) => isLocalProvider(provider) ? 'local' : keyOf(uid, provider)?.source ?? null;
 
   return {
-    keyOf,
+    keyOf, single, once, secrets, billed, fingerprint,
     /** Dry run: validates, prices and orders. Contacts nobody. @param {string} uid @param {any} body */
     plan(uid, body) {
       const p = prepare(uid, body), {planned} = p.built;
@@ -100,7 +148,7 @@ export function chatService({config, store, vault, plans, cache, incidents, fetc
         ...plans.issue(uid, p.approval), cached: !p.request.recordEvaluation && cache.get(uid, p.cacheKey) !== null,
         estimatedUsd: planned.plannedEstimatedUsd, cloudCalls: planned.plannedCloudCalls, reservedOutputTokens: planned.limits.reservedOutputTokens,
         targets: planned.targets.map((/** @type {any} */ t) => ({provider: t.provider, model: t.model, estimatedUsd: t.estimatedUsd, keySource: sourceOf(uid, t.provider)})),
-        routing: routingView(p), context: contextView(p),
+        routing: routingView(p), context: contextView(p), memory: memoryView(p),
       };
     },
     /** @param {Call} call */
@@ -127,6 +175,8 @@ export function chatService({config, store, vault, plans, cache, incidents, fetc
       const labels = request.recordEvaluation && built.hash && !signal.aborted
         ? label(user, {task: request.task, difficulty: request.difficulty, hash: built.hash, prompt: request.question, reference: request.check, targets: request.targets, report, nowMs}) : null;
       user.totalChats++;
+      const learns = user.learning.enabled && !request.recordEvaluation;
+      if (learns) user.learning.secret ??= newSecret();
       await store.save(uid);
       const winner = report.results.find((/** @type {any} */ r) => r.targetId === report.provisionalTargetId) ?? null;
       const diagnostics = new Map(report.diagnostics.map((/** @type {any} */ d) => [d.targetId, d]));
@@ -139,7 +189,7 @@ export function chatService({config, store, vault, plans, cache, incidents, fetc
           const d = diagnostics.get(r.targetId), cost = report.budget.observedByTarget.find((/** @type {any} */ o) => o.targetId === r.targetId);
           const estimate = report.budget.perProviderEstimates.find((/** @type {any} */ e) => e.targetId === r.targetId);
           return {
-            provider: r.provider, model: r.model, status: r.status, text: r.text ?? null, latencyMs: r.latencyMs ?? null, attempts: r.attempts ?? (r.status === 'not_called' ? 0 : 1),
+            provider: r.provider, model: r.model, status: r.status, text: r.text ?? null, receipt: r.status === 'ok' && learns ? receiptFor(user, r, request.task) : null, latencyMs: r.latencyMs ?? null, attempts: r.attempts ?? (r.status === 'not_called' ? 0 : 1),
             completion: r.status === 'ok' ? (isComplete(r) ? 'complete' : isTruncated(r) ? 'truncated' : 'unknown') : null,
             reason: r.reason ?? null, error: r.error ?? null, errorCategory: r.errorCategory ?? null, retryAfterSeconds: r.retryAfterSeconds ?? null,
             verified: r.verification?.passed ?? null, inputTokens: r.usage?.inputTokens ?? null, outputTokens: r.usage?.outputTokens ?? null, reasoningTokens: r.usage?.reasoningTokens ?? r.usage?.thoughtTokens ?? null,
@@ -153,7 +203,7 @@ export function chatService({config, store, vault, plans, cache, incidents, fetc
           };
         }),
         cost: {estimatedUsd: plannedUsd, observedUsd: report.budget.observedEstimatedUsd, cloudCalls: report.budget.attemptedCloudCalls},
-        routing: routingView(p), context: contextView(p), labels,
+        routing: routingView(p), context: contextView(p), memory: memoryView(p), remember: request.memory && !request.recordEvaluation ? suggestions(user, request.question) : [], labels,
       };
       if (winner && !request.recordEvaluation) cache.set(uid, p.cacheKey, out);
       return out;
@@ -162,20 +212,14 @@ export function chatService({config, store, vault, plans, cache, incidents, fetc
     /** Advisory comparison by a model from a different provider. @param {string} uid @param {any} body */
     judgePrepare(uid, body) {
       if (body === null || typeof body !== 'object' || typeof body.question !== 'string' || !Array.isArray(body.candidates)) throw new AppError('invalid_judge_input');
-      const nowMs = now(), user = store.get(uid), {provider, model} = checkedModel(body.judge?.provider, body.judge?.model);
-      if (!config.localModels && isLocalProvider(provider)) throw new AppError('local_models_disabled', 403);
-      const consent = consentFor(body.consent, [{provider}], body.localOnly === true), cloud = consent.allowCloud;
-      const env = engineEnv([{provider}], p => keyOf(uid, p)?.key ?? null, user, config);
-      const price = cloud ? priceOf(pricingFor(config, user), provider, model, nowMs) : null;
-      if (cloud && !price) throw new AppError('missing_price_estimate');
-      const limits = [user.budget.perRequestUsd, typeof body.budgetUsd === 'number' ? body.budgetUsd : null].filter(x => x !== null);
+      const {target, env, day, allowCloud, privacy, paid} = single(uid, body.judge, body);
       const input = {
-        prompt: body.question, judge: {provider, model}, approveCandidateTransfer: true, allowCloud: cloud, maxTokens: 2048, timeoutMs: 90_000, privacy: consent.privacy,
+        prompt: body.question, judge: target, approveCandidateTransfer: true, allowCloud, maxTokens: 2048, timeoutMs: 90_000, privacy,
         candidates: body.candidates.slice(0, 7).map((/** @type {any} */ c, /** @type {number} */ i) => ({label: 'R' + (i + 1), text: c?.text, provider: c?.provider, model: c?.model})),
-        ...(price ? {estimatedBudgetUsd: limits.length ? Math.min(...limits) : 1000, rate: {inputUsdPerMillion: price.rates.inputUsdPerMillion, outputUsdPerMillion: price.rates.outputUsdPerMillion}} : {}),
+        ...paid,
       };
-      const {planned} = judgePlanDetails(input, env), day = utcDay(nowMs), plannedUsd = planned.plannedEstimatedUsd;
-      assertWithinDailyBudget(user, day, plannedUsd);
+      const {planned} = judgePlanDetails(input, env), plannedUsd = planned.plannedEstimatedUsd;
+      assertWithinDailyBudget(store.get(uid), day, plannedUsd);
       return {input, env, day, plannedUsd, approval: digest({kind: 'judge', uid, input, keys: fingerprint(env)})};
     },
     /** @param {string} uid @param {any} body */

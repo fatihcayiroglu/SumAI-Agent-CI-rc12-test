@@ -46,6 +46,15 @@ Every file in `scripts/` is a standalone Node.js ES module that imports only Nod
 | `scripts/performance-monitor.mjs --record / --analyze` | Redacted operational measurements and dated performance windows | see `references/setup.md` |
 | `scripts/recovery-advice.mjs --plan` | Offline recovery alternatives, never automatic retry | see `references/setup.md` |
 | `scripts/workflow-plan.mjs --plan`, `scripts/workflow-session.mjs --plan` | Offline stage graph and handoff plans | see `references/setup.md` |
+| `scripts/claim-check.mjs [--assemble]` | Free, offline: recompute arithmetic in answers, find conflicting statements, check code syntax | see `references/assistant-features.md` |
+| `scripts/claim-review.mjs [--plan]` | One separately approved model call about claims the free check left open | see `references/assistant-features.md` |
+| `scripts/research.mjs [--plan]` | Optional, free: read approved public pages and keyless indexes (Wikipedia, Crossref) | see `references/assistant-features.md` |
+| `scripts/source-check.mjs [--prompt]` | Offline: rate sources, tie claims to quotes, find invented links and citations | see `references/assistant-features.md` |
+| `scripts/agent-run.mjs [--draft\|--plan]` | A small team of models on one goal: draft steps offline, plan the full reservation, run after approval | see `references/assistant-features.md` |
+| `scripts/preference-profile.mjs` | Offline taste profile from up/down votes, kept apart from accuracy; optional `targets` reordering | see `references/assistant-features.md` |
+| `scripts/memory.mjs` | Offline notes with scopes, dates and sources: `remember`, `recall`, `compress`, `suggest`, `export`, `import` | see `references/assistant-features.md` |
+| `scripts/tools.mjs` | Offline text tools: `calculate`, `table`, `json`, `text`, `compare`, `code_check` (`--list`) | see `references/assistant-features.md` |
+| `scripts/automation.mjs` | Fixed step lists of those tools; stops before any other step (`--check`, `--next`) | see `references/assistant-features.md` |
 
 Provider IDs and environment variables are listed in `references/providers.md` and `references/setup.md`.
 

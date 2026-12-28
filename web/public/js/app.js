@@ -2,12 +2,13 @@
 import {$, el, ask, toast, icon} from './dom.js';
 import {t, useLang, currentLang, translate} from './i18n.js';
 import {api, ApiError, explain, useToken, onExpired} from './api.js';
-import {state, loadUser, savePrefs, saveSessions, recordSession, syncSessions, saveDraft, readDraft, provider, modelLabel, modelList, selected, sameModel, keyOf} from './state.js';
+import {state, loadUser, savePrefs, saveSessions, recordSession, syncSessions, saveDraft, readDraft, provider, modelLabel, modelList, selected, sameModel, keyOf, freshChat} from './state.js';
 import {usd, when} from './format.js';
 import {showWelcome, showUser, showTyping, showError, showAnswer, showNoAnswer, showStopped, showHistory, metaOf, useHooks, watchScroll} from './messages.js';
+import {openWorkspace, useWorkspaceHooks, forgetWorkspace, workspaceBusy} from './workspace.js';
 import {openSettings, openAddModel, hasUnsaved, useSettingsHooks, choose} from './settings.js';
 
-const POLICIES = ['given-order', 'local-first', 'lowest-estimate', 'observed-performance', 'recent-performance', 'observed-accuracy', 'accuracy-cost', 'difficulty-adaptive', 'adaptive-cascade', 'qualified-cost'];
+const POLICIES = ['given-order', 'local-first', 'lowest-estimate', 'observed-performance', 'recent-performance', 'observed-accuracy', 'accuracy-cost', 'difficulty-adaptive', 'adaptive-cascade', 'qualified-cost', 'personal-preference'];
 const EVIDENCE_POLICIES = new Set(['observed-accuracy', 'accuracy-cost', 'difficulty-adaptive', 'adaptive-cascade', 'qualified-cost']);
 /** @type {AbortController | null} */
 let running = null;
@@ -97,10 +98,12 @@ function drawRouting() {
   control('difficulty', ['auto', 'simple', 'standard', 'complex'].map(v => ({value: v, label: t('difficulty.' + v)})), 'difficulty');
   control('task', ['auto', 'general', 'code', 'math', 'writing', 'analysis'].map(v => ({value: v, label: t('task.' + v)})), 'task');
   const {strategy, policy} = state.prefs;
+  $('policyField').dataset.learning = String(state.me.learning);
+  const personal = strategy === 'sequential' && policy === 'personal-preference' && !state.me.learning;
   $('policyField').hidden = strategy !== 'sequential';
   const measured = state.evidence?.accuracy.some((/** @type {any} */ a) => a.sufficient);
   $('strategyHint').replaceChildren(t({parallel: 'hintParallel', auto: 'hintAuto', sequential: 'hintSequential'}[/** @type {'auto'} */ (strategy)]),
-    ...(!measured && (strategy === 'auto' || strategy === 'sequential' && EVIDENCE_POLICIES.has(policy)) ? [' ', el('button', {class: 'link-btn', type: 'button', onclick: () => openSettings('evidence')}, t('noEvidence'))] : []));
+    ...(!measured && (strategy === 'auto' || strategy === 'sequential' && EVIDENCE_POLICIES.has(policy)) ? [' ', el('button', {class: 'link-btn', type: 'button', onclick: () => openSettings('evidence')}, t('noEvidence'))] : []), ...(personal ? [' ', el('button', {class: 'link-btn', type: 'button', onclick: () => openWorkspace('learning')}, t('learnOffHint'))] : []));
   $('localOnly').checked = state.prefs.localOnly;
 }
 function drawHistory() {
@@ -108,6 +111,8 @@ function drawHistory() {
     el('button', {class: 'hist-item' + (i === state.session ? ' active' : ''), type: 'button', onclick: () => {
       if (running) return;
       state.session = i;
+      state.chat = s.id;
+      state.project = s.project ?? null;
       state.history = [...s.history];
       showHistory(state.history);
       drawHistory();
@@ -117,6 +122,8 @@ function drawHistory() {
       if (running || await ask({title: t('deleteChat'), body: [t('delConfirm')], actions: [{label: t('cancel'), value: ''}, {label: t('delete'), value: 'yes', kind: 'danger'}]}) !== 'yes') return;
       const at = state.sessions.indexOf(s);
       if (at < 0) return;
+      // The notes of a chat end with it.
+      if (state.me.memory.enabled) try { await api('DELETE', '/api/memory?scope=chat:' + encodeURIComponent(s.id)); } catch (e) { showError(e); return; }
       state.sessions.splice(at, 1);
       saveSessions();
       if (at === state.session) newChat(); else if (at < state.session) state.session--;
@@ -144,6 +151,7 @@ async function refresh() {
   if (state.uid !== uid) return;
   if (me.build !== state.me.build && me.build !== shut && me.build !== dismissed()) { $('updateBar').hidden = false; $('updateClose').onclick = () => { store(DISMISSED, shut = me.build); $('updateBar').hidden = true; $('userInput').focus(); }; }
   Object.assign(state, {me: {...me, build: state.me.build}, evidence});
+  if (String(me.learning) !== $('policyField').dataset.learning) drawRouting();
   stale = false;
   drawVotes();
   drawSpend();
@@ -177,6 +185,7 @@ async function confirmPlan(plan) {
     el('div', {class: 'notice'}, `${t('planEstimate')}: ${usd(plan.cached ? 0 : plan.estimatedUsd)} · ${t('planCalls')}: ${plan.cached ? 0 : plan.cloudCalls}`),
     plan.cached && el('div', {class: 'hint'}, t('planCached')),
     ...(targets.length ? [el('div', null, `${t(plan.routing.policy ? 'planOrder' : 'modelsTitle')}:`), el('ol', {class: 'plan-list'}, ...targets.map((/** @type {any} */ x) => el('li', null, `${modelLabel(x)} — ${provider(x.provider).local ? t('free') : usd(x.estimatedUsd)}`)))] : []),
+    plan.memory?.used.length > 0 && el('div', {class: 'hint'}, t('memPlan', {n: plan.memory.used.length})),
     plan.routing?.policy && el('div', {class: 'hint'}, t('whyPolicy', {policy: t('policy.' + plan.routing.policy)})),
     ...(plan.routing?.skippedPolicies ?? []).map((/** @type {any} */ s) => el('div', {class: 'hint'}, `${t('policy.' + s.policy)}: ${t('why.' + s.reason)}`)),
     el('div', {class: 'hint'}, t('planNone')),
@@ -204,7 +213,8 @@ function chatRequest(question) {
     question, lang: currentLang(), mode: state.mode, targets: selected(), strategy: prefs.strategy, ...(prefs.strategy === 'sequential' ? {policy: prefs.policy} : {}),
     difficulty: prefs.difficulty, ...(prefs.task === 'auto' ? {} : {task: prefs.task}), localOnly: prefs.localOnly, retry: prefs.retry, maxTokens: prefs.maxTokens, timeoutMs: prefs.timeoutSec * 1000,
     minAccuracyPercent: prefs.minAccuracyPercent, maxP95LatencyMs: prefs.maxP95LatencyMs, maxTargets: prefs.maxTargets,
-    history: state.history.slice(-30).map(m => ({role: m.role, content: shorten(m.content)})), ...(state.document ? {document: state.document} : {}),
+    ...(state.me.memory.enabled ? {memory: {chat: state.chat, project: state.project}} : {}), compress: prefs.compress,
+    history: state.history.slice(-100).map((m, i, all) => ({role: m.role, content: i < all.length - 30 ? m.content.slice(0, 2000) : shorten(m.content)})), ...(state.document ? {document: state.document} : {}),
     ...(last ? {previous: {provider: last.meta.provider, model: last.meta.model}} : {}),
   };
 }
@@ -330,6 +340,7 @@ function newChat() {
   if (running) return;
   state.history = [];
   state.session = -1;
+  freshChat();
   removeDocument();
   removeImage();
   showWelcome();
@@ -383,6 +394,7 @@ function logout(keepToken = false) {
   saveDraft('');
   $('accessInput').value = $('accessError').textContent = '';
   // Nothing of this user may stay on screen for the next one.
+  forgetWorkspace();
   Object.assign(state, {uid: '', me: null, evidence: null, sessions: [], session: -1, history: []});
   removeDocument();
   removeImage();
@@ -440,12 +452,13 @@ function listen() {
     }
   });
   // An answer that is still on its way would be paid for and lost.
-  window.addEventListener('beforeunload', e => { if (running || hasUnsaved()) e.preventDefault(); });
+  window.addEventListener('beforeunload', e => { if (running || hasUnsaved() || workspaceBusy()) e.preventDefault(); });
   for (const change of ['online', 'offline']) window.addEventListener(change, () => { checkStatus(); });
   document.addEventListener('visibilitychange', () => { if (!document.hidden && state.me) checkStatus(); });
   $('accessForm').addEventListener('submit', (/** @type {SubmitEvent} */ e) => { e.preventDefault(); $('accessError').textContent = ''; enter($('accessInput').value.trim()); });
   window.addEventListener('hashchange', () => { const token = tokenFromLink(); if (token) { logout(); enter(token); } });
   $('newChatBtn').addEventListener('click', newChat);
+  $('workspaceBtn').addEventListener('click', () => { if (state.me) openWorkspace(); });
   $('addModelBtn').addEventListener('click', () => { if (state.me) openAddModel(); });
   $('localOnly').addEventListener('change', (/** @type {any} */ e) => { state.prefs.localOnly = e.target.checked; savePrefs(); });
   for (const b of document.querySelectorAll('[data-mode]')) b.addEventListener('click', () => {
@@ -468,6 +481,16 @@ function listen() {
 async function start() {
   useHooks({quick: text => { $('userInput').value = text; $('userInput').focus(); draft(); }, consentFor, refresh, openSettings});
   useSettingsHooks({consentFor, refresh, changed: () => { if (state.me) drawSidebar(); }, erased: () => { loadUser(state.uid); newChat(); }});
+  useWorkspaceHooks({consentFor, refresh, saveChats: saveSessions, addAnswer: (question, text, model) => {
+    if (running) { toast(t('waitAnswer')); return false; }
+    const meta = {provider: model.provider, model: model.model};
+    state.history.push({role: 'user', content: question}, {role: 'assistant', content: text, meta});
+    recordSession(question);
+    showHistory(state.history);
+    drawHistory();
+    menu(false);
+    return true;
+  }});
   let lang = null;
   try { lang = localStorage.getItem('sumai_lang'); } catch { /* storage blocked */ }
   listen();

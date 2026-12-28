@@ -1,6 +1,6 @@
 {
   "name": "sumai-agent-web",
-  "version": "1.0.0-rc103",
+  "version": "1.0.0-rc110",
   "description": "Web app for SumAI Agent, running on the engine in ../package",
   "private": true,
   "main": "server.mjs",
@@ -22,6 +22,8 @@
     "test:e2e": "node --test \"test/e2e/*.test.mjs\"",
     "test:memory": "node --expose-gc test/memory/web-retention.mjs",
     "test:memory:long": "node --expose-gc test/memory/web-retention.mjs 12000",
+    "test:memory:workspace": "node --expose-gc test/memory/workspace-retention.mjs",
+    "test:startup": "node test/performance/startup.mjs",
     "test:launcher": "node test/launcher/first-start.mjs",
     "audit:deps": "npm audit --audit-level=low",
     "check": "npm run engine:check && npm run lint && npm run typecheck && npm test && npm run build"

@@ -70,6 +70,8 @@ jobs:
           package-manager-cache: false
       - run: npm ci
       - run: npm run test:memory:long
+      - run: npm run test:memory -- 50004
+      - run: npm run test:memory:workspace
       - name: The engine alone, 12000 calls
         working-directory: package
         run: node --expose-gc scripts/memory-gate.mjs --extended-fetch-diagnostic

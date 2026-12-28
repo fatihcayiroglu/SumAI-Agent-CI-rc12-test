@@ -9,6 +9,7 @@ import {rateLimiter, concurrencyGate} from '../../src/limits.mjs';
 import {reserve, settle, committedUsd} from '../../src/ledger.mjs';
 import {incidentLog} from '../../src/incidents.mjs';
 import {strings} from '../../public/js/i18n.js';
+import {texts} from '../../public/js/texts.js';
 import {loadConfig} from '../../src/config.mjs';
 import {pricingFor, priceOf} from '../../src/catalog.mjs';
 
@@ -93,6 +94,9 @@ test('prices: dated entries switch on their day, old ones expire instead of misl
 test('Turkish and English have the same texts with the same placeholders, and every used key exists', () => {
   const holes = s => [...s.matchAll(/\{(\w+)\}/g)].map(m => m[1]).sort().join();
   assert.deepEqual(Object.keys(strings.tr).sort(), Object.keys(strings.en).sort());
+  // A later feature must not take over the name of an older text.
+  const older = readFileSync(new URL('../../public/js/i18n.js', import.meta.url), 'utf8');
+  for (const key of Object.keys(texts)) assert.doesNotMatch(older, new RegExp(`[,{\\s]'?${key.replace(/\./g, '\\.')}'?: ['"\`]`), 'text name used twice: ' + key);
   for (const [key, text] of Object.entries(strings.tr)) assert.equal(holes(text), holes(strings.en[key]), key);
   const root = new URL('../../public/', import.meta.url), html = readFileSync(new URL('index.html', root), 'utf8');
   const code = readdirSync(new URL('js/', root)).filter(f => f !== 'i18n.js').map(f => readFileSync(new URL('js/' + f, root), 'utf8')).join('\n');

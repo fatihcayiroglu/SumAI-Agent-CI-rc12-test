@@ -1,21 +1,23 @@
 // @ts-check
 // Turns an untrusted browser request into one RC103 engine request. Everything the engine
 // guards (consent, privacy, budget, capability, evidence rules) is passed to it, not redone here.
+import {profileOf} from './learning.mjs';
+import {memoryRequest, recalled} from './memory.mjs';
 import {AppError, safeCode} from './errors.mjs';
-import {planDetails, classifyDifficulty, isLocalProvider, freshEvidence, DIFFICULTIES} from './engine.mjs';
+import {compress, planDetails, classifyDifficulty, isLocalProvider, freshEvidence, DIFFICULTIES} from './engine.mjs';
 import {checkedModel, contextWindow, pricingFor, providerInfo} from './catalog.mjs';
 import {modePrompt, TASK_OF_MODE, ANSWER_ONLY} from './prompts.mjs';
 import {TASKS, MIN_SAMPLES, performanceEvidence, performancePolicy, evidenceTimeline, caseHash, assertNewCase} from './evidence.mjs';
 import {utcDay} from './ledger.mjs';
 
-const FIELDS = new Set(['question', 'history', 'document', 'mode', 'lang', 'targets', 'strategy', 'policy', 'task', 'difficulty', 'maxTokens', 'timeoutMs', 'budgetUsd',
+const FIELDS = new Set(['memory', 'compress', 'question', 'history', 'document', 'mode', 'lang', 'targets', 'strategy', 'policy', 'task', 'difficulty', 'maxTokens', 'timeoutMs', 'budgetUsd',
   'retry', 'check', 'recordEvaluation', 'localOnly', 'consent', 'minAccuracyPercent', 'maxP95LatencyMs', 'maxTargets', 'previous', 'planId']);
 // Same rule as the engine: these policies only make sense when models are tried one by one.
-export const POLICIES = ['given-order', 'local-first', 'lowest-estimate', 'observed-performance', 'recent-performance', 'observed-accuracy', 'accuracy-cost', 'difficulty-adaptive', 'adaptive-cascade', 'qualified-cost'];
+export const POLICIES = ['given-order', 'local-first', 'lowest-estimate', 'observed-performance', 'recent-performance', 'observed-accuracy', 'accuracy-cost', 'difficulty-adaptive', 'adaptive-cascade', 'qualified-cost', 'personal-preference'];
 const EVIDENCE_POLICIES = new Set(['observed-performance', 'recent-performance', 'observed-accuracy', 'accuracy-cost', 'difficulty-adaptive', 'adaptive-cascade', 'qualified-cost']);
 const STICKY_POLICIES = new Set(['given-order', 'local-first', 'lowest-estimate', 'observed-performance', 'observed-accuracy']);
 const NO_RETRY_POLICIES = new Set(['adaptive-cascade', 'qualified-cost']);
-const MESSAGE_LIMIT = 6000, DOC_CHUNK = 4000, DOC_CHUNKS = 8, HISTORY_BLOCKS = 15;
+const MESSAGE_LIMIT = 6000, DOC_CHUNK = 4000, DOC_CHUNKS = 8, HISTORY_BLOCKS = 15, SUMMARY_CHARS = 2500;
 
 /** @param {any} x */
 const object = x => x !== null && typeof x === 'object' && !Array.isArray(x);
@@ -102,6 +104,7 @@ export function parseRequest(body, {config}) {
     previous = checkedModel(body.previous.provider, body.previous.model);
   }
   return {
+    memory: memoryRequest(body.memory), compress: body.compress !== false,
     question: body.question.trim(), history, document, lang, mode, strategy, policy, difficulty, task, targets, localOnly, retry, check, recordEvaluation, previous, budgetUsd,
     consent: consentFor(body.consent, targets, localOnly),
     maxTokens: integer(body.maxTokens, 16, 2048, 1024, 'invalid_limits'),
@@ -114,8 +117,8 @@ export function parseRequest(body, {config}) {
 /** @typedef {ReturnType<typeof parseRequest>} ParsedRequest */
 
 /** History and document as engine context blocks: newest turns first, always a gapless run.
- * @param {ParsedRequest} r @param {import('./config.mjs').Config} config */
-function contextBlocks(r, config) {
+ * @param {ParsedRequest} r @param {import('./config.mjs').Config} config @param {string} notes @param {number} [keep] turns kept word for word */
+function contextBlocks(r, config, notes, keep = HISTORY_BLOCKS) {
   const ids = r.targets.map(t => t.id);
   /** @type {any[]} */
   const blocks = [];
@@ -127,14 +130,18 @@ function contextBlocks(r, config) {
       else break;
     }
   }
-  const recent = r.history.filter((/** @type {any} */ m) => m.content.trim()).slice(-HISTORY_BLOCKS);
+  if (notes) blocks.push({id: 'memory', text: notes, required: false, priority: 90, dependsOn: [], allowedTargetIds: ids});
+  const turns = r.history.filter((/** @type {any} */ m) => m.content.trim()), recent = turns.slice(-Math.min(keep, 23 - blocks.length));
+  // Turns that do not fit are not dropped silently: whole sentences of them are kept, chosen locally.
+  const older = turns.slice(0, turns.length - recent.length), short = r.compress && older.length ? compress(older.map((/** @type {any} */ m) => ({role: m.role, content: clip(m.content)})), {maxChars: SUMMARY_CHARS}) : null;
+  if (short?.text) blocks.push({id: 'summary', text: 'Selected sentences from earlier in this conversation:\n' + short.text, required: false, priority: 45, dependsOn: [], allowedTargetIds: ids});
   recent.forEach((/** @type {any} */ m, /** @type {number} */ i) => blocks.push({
     id: 'turn' + i, text: (m.role === 'user' ? 'User: ' : 'Assistant: ') + clip(m.content), required: false,
     priority: 50 - (recent.length - 1 - i), dependsOn: i < recent.length - 1 ? ['turn' + (i + 1)] : [], allowedTargetIds: ids,
   }));
   if (!blocks.length) return undefined;
-  return {approveTransfer: true, inputBudgetTokens: 100_000, blocks,
-    modelWindows: r.targets.map(t => ({targetId: t.id, contextTokens: contextWindow(config, t.provider, t.model)}))};
+  return {summary: short?.text ? {turns: older.length, sentences: short.keptSentences} : null, older: older.length, input: {approveTransfer: true, inputBudgetTokens: 100_000, blocks,
+    modelWindows: r.targets.map(t => ({targetId: t.id, contextTokens: contextWindow(config, t.provider, t.model)}))}};
 }
 
 /**
@@ -150,15 +157,18 @@ export function buildEngineRequest(r, {config, user, uid, env, recovery, nowMs})
   if (hash) assertNewCase(user, r.task, r.difficulty, hash, nowMs);
   // The user's saved limit always applies; a request can only tighten it.
   const budgets = [r.budgetUsd, user.budget.perRequestUsd].filter(b => b !== null);
-  let context = contextBlocks(r, config), contextDropped = false;
+  const notes = r.recordEvaluation ? null : recalled(user, r, nowMs);
+  let context = contextBlocks(r, config, notes?.text ?? ''), contextDropped = false, ordered = r.targets;
+  /** @type {any} */
+  let taste = null;
   const pricing = pricingFor(config, user);
   const cloudCount = r.targets.filter(t => !isLocalProvider(t.provider)).length;
   /** @param {any} routing @param {boolean} retry */
   const input = (routing, retry) => ({
-    prompt, targets: r.targets, mode: r.strategy === 'parallel' ? 'parallel' : 'fallback', ...r.consent, maxTokens: r.maxTokens, timeoutMs: r.timeoutMs,
+    prompt, targets: ordered, mode: r.strategy === 'parallel' ? 'parallel' : 'fallback', ...r.consent, maxTokens: r.maxTokens, timeoutMs: r.timeoutMs,
     maxCloudCalls: Math.min(6, cloudCount * (retry ? 2 : 1)), circuitBreaker: {failureThreshold: 2}, pricing,
     ...(budgets.length ? {estimatedBudgetUsd: Math.min(...budgets)} : {}),
-    ...(context ? {context} : {}), ...(r.check ? {check: r.check} : {}), ...(recovery.length ? {recovery} : {}),
+    ...(context ? {context: context.input} : {}), ...(r.check ? {check: r.check} : {}), ...(recovery.length ? {recovery} : {}),
     ...(retry ? {retry: {maxAttempts: 2, baseDelayMs: 400, maxDelayMs: 4000}} : {}), ...(routing ? {routing} : {}),
   });
   const attempt = (/** @type {any} */ routing, retry = r.retry) => {
@@ -166,7 +176,15 @@ export function buildEngineRequest(r, {config, user, uid, env, recovery, nowMs})
       const engineInput = input(routing, retry);
       return {engineInput, planned: planDetails(engineInput, env, {now: () => nowMs}).planned};
     };
-    try { return plan(); } catch (error) {
+    try {
+      const first = plan(), omitted = first.planned.context?.omittedBlocks.filter((/** @type {any} */ b) => b.id.startsWith('turn')).length ?? 0;
+      if (!omitted || !r.compress || !context) return first;
+      // The packer had no room for some turns: shorten those as well and pack once more.
+      const kept = /** @type {any} */ (first.planned.context).selectedBlockIds.filter((/** @type {string} */ b) => b.startsWith('turn')).length;
+      if (!kept) return first;
+      context = contextBlocks(r, config, notes?.text ?? '', kept);
+      return plan();
+    } catch (error) {
       // The question alone fills the budget: send it without history or document, and report that.
       if (!context || safeCode(error) !== 'required_context_exceeds_budget') throw error;
       context = undefined;
@@ -187,6 +205,8 @@ export function buildEngineRequest(r, {config, user, uid, env, recovery, nowMs})
       if (['observed-accuracy', 'accuracy-cost', 'difficulty-adaptive', 'adaptive-cascade', 'qualified-cost'].includes(policy) && !timeline.batches.length) throw new AppError('fresh_evidence_required');
       if (['observed-performance', 'recent-performance', 'qualified-cost'].includes(policy) && !perf.runs.length) throw new AppError('performance_evidence_required');
     }
+    // Taste only sets the order given to the engine; evidence, budget and consent rules stay its own.
+    if (policy === 'personal-preference') return {policy: 'given-order', task: r.task};
     const base = {policy, task: r.task, ...(session && STICKY_POLICIES.has(policy) ? {session: {previousTargetId: session.id}} : {})};
     switch (policy) {
       case 'qualified-cost':
@@ -228,6 +248,11 @@ export function buildEngineRequest(r, {config, user, uid, env, recovery, nowMs})
   if (r.strategy === 'parallel') built = attempt(undefined);
   else if (r.strategy === 'sequential') {
     usedPolicy = r.policy;
+    if (r.policy === 'personal-preference') {
+      if (!user.learning.enabled) throw new AppError('learning_disabled');
+      taste = profileOf(user, r.task, nowMs, r.targets);
+      ordered = /** @type {any[]} */ (taste.order).map(o => /** @type {any} */ (r.targets.find(t => t.id === o.id)));
+    }
     if (r.retry && NO_RETRY_POLICIES.has(r.policy)) throw new AppError('retry_unsupported_for_policy');
     built = attempt(routingFor(r.policy));
   } else {
@@ -252,7 +277,8 @@ export function buildEngineRequest(r, {config, user, uid, env, recovery, nowMs})
     }
   }
   if (!built) throw new AppError('invalid_strategy');
-  return {...built, usedPolicy, skipped, retryDisabled, tier, hash, contextDropped, clippedDocument: Boolean(r.document && r.document.text.trim().length > DOC_CHUNK * DOC_CHUNKS)};
+  return {...built, taste, notes, olderTurns: context?.older ?? 0, summary: built.planned.context?.selectedBlockIds.includes('summary') ? context?.summary ?? null : null,
+    notesSent: Boolean(notes?.used.length) && built.planned.context?.selectedBlockIds.includes('memory') === true, usedPolicy, skipped, retryDisabled, tier, hash, contextDropped, clippedDocument: Boolean(r.document && r.document.text.trim().length > DOC_CHUNK * DOC_CHUNKS)};
 }
 /** @typedef {ReturnType<typeof buildEngineRequest>} BuiltRequest */
 
