@@ -1,4 +1,4 @@
-# SumAI Agent — 1.0-rc105 release candidate
+# SumAI Agent — 1.0-rc106 release candidate
 
 SumAI Agent is a Node.js multi-model orchestration skill. The maintained engine is in
 `package/`; `agensi/` builds readable, isolated buyer-facing scripts from that same source.

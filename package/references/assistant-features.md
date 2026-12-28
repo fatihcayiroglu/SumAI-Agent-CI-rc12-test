@@ -72,3 +72,31 @@ source is rated `low`. This lowers the risk of prompt injection; it cannot recog
 
 `--prompt` prints a prompt for one separately planned `race.mjs` call that may use only the given sources and
 must cite them as `[S1]`. The web app then checks every citation against the text it names.
+
+## RC106 — a team of agents
+
+`scripts/agent-run.mjs --draft` (*offline*) turns a `goal` into 1, 3 or 6 steps by difficulty. Roles are
+`researcher`, `implementer`, `critic` and `verifier`; a `planner` model may propose the list instead, but its
+output is only checked data that a person reviews. Edit the steps freely (at most 8), then:
+
+```json
+{"goal":"Compare three cities","tasks":[{"id":"facts","role":"researcher","instruction":"Collect facts.","optional":true},{"id":"do","role":"implementer","instruction":"Write it.","after":["facts"]}],
+ "models":{"facts":{"provider":"ollama","model":"alpha"},"do":{"provider":"ollama","model":"beta","fallback":{"provider":"ollama","model":"alpha"}}},
+ "approveHandoff":true,"limits":{"maxCalls":3,"maxCloudCalls":0,"maxTokens":200000,"outputTokensPerTask":800,"maxParallel":2}}
+```
+
+`--plan` shows the reservation; without an option the approved graph runs. Cloud targets also need
+`allowCloud:true`, `limits.estimatedBudgetUsd` and `rates` keyed `provider:model`.
+
+- The graph is fixed before the first call. Steps whose inputs are ready run side by side up to `maxParallel`.
+- Each step runs once, plus once with its approved `fallback`. All of that is reserved in advance against one
+  shared limit for calls, tokens and cost. Nothing a model writes can add a step, a call or a target.
+- An `optional` step that fails is reported as a gap. A required one ends only the steps that need it.
+- `limits.taskTimeoutMs`, `limits.totalTimeoutMs` and Ctrl+C stop open calls and start no new ones.
+- To continue later, send finished steps back as `resume:[{"id","key","text"}]`. A step is reused only while its own
+  text and everything it was built on are unchanged, so it is not paid for twice.
+- The report lists for every agent its text, who used it, attempts, time, tokens and cost.
+- `sources` from `research.mjs` go to researchers only, after the same screening as in RC105.
+
+Steps receive the results of earlier steps shortened to about 12 KB in total. A critic or verifier is one more
+opinion, not proof.

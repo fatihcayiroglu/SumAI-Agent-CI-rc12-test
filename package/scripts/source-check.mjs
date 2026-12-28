@@ -140,7 +140,7 @@ if(isMainModule(import.meta.url)){
     const bytes=await readInputBytes(process.stdin,4000000,()=>fail('input_too_large'));
     let x;try{x=parseStrictJson(new TextDecoder('utf-8',{fatal:true}).decode(bytes));}catch{throw fail('invalid_json_input');}
     // --prompt prints the text for one separately planned model call that may use only these sources.
-    if(mode){if(typeof x?.question!=='string'||!x.question.trim())throw fail();checkSources({...x,answers:[{id:'-',text:'-'}]});console.log(JSON.stringify({status:'prompt_ready',prompt:groundedPrompt(x.question,x.sources.map(s=>assessSource(s,{query:x.question})),{lang:x.lang==='tr'?'tr':'en'})}));}
+    if(mode){if(typeof x?.question!=='string'||!x.question.trim())throw fail();checkSources({...x,answers:[{id:'a',text:'x'}]});console.log(JSON.stringify({status:'prompt_ready',prompt:groundedPrompt(x.question,x.sources.map(s=>assessSource(s,{query:x.question})),{lang:x.lang==='tr'?'tr':'en'})}));}
     else console.log(JSON.stringify(checkSources(x),null,2));
   }catch(e){console.log(JSON.stringify({status:'error',error:e?.code&&/^[a-z_]+$/.test(e.code)?e.code:'source_check_failed'}));process.exitCode=1;}
 }

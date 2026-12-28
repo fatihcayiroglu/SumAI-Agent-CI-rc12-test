@@ -50,7 +50,8 @@ export async function startServer({env = {}, handler = defaultHandler, now, sing
       const response = await fetch(base + path, {method, headers: {...(uid ? {Authorization: `Bearer ${single ? web.localToken : token(uid)}`} : {}), ...(body && !(body instanceof FormData) ? {'Content-Type': 'application/json'} : {}), ...headers},
         body: body instanceof FormData ? body : body && JSON.stringify(body)});
       const text = await response.text();
-      return {status: response.status, headers: response.headers, text, body: text.startsWith('{') ? JSON.parse(text) : null};
+      return {status: response.status, headers: response.headers, text, lines: response.headers.get('content-type')?.includes('ndjson') ? text.trim().split('\n').map(l => JSON.parse(l)) : null,
+        body: text.startsWith('{') && !response.headers.get('content-type')?.includes('ndjson') ? JSON.parse(text) : null};
     };
     return {
       get: (path, headers) => send('GET', path, undefined, headers), post: (path, body, headers) => send('POST', path, body, headers),

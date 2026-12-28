@@ -141,6 +141,7 @@ const keyEnv={OPENAI_API_KEY:'fixture-openai-key-not-real',ANTHROPIC_API_KEY:'fi
 const localPair={prompt:'What is 6*7? Reply with a number.',targets:[{id:'a',provider:'ollama',model:'alpha'},{id:'b',provider:'lmstudio',model:'beta'}],allowCloud:false,maxTokens:64,timeoutMs:5000};
 const packedPair={...localPair,context:{approveTransfer:true,inputBudgetTokens:1500,modelWindows:[{targetId:'a',contextTokens:4096},{targetId:'b',contextTokens:4096}],blocks:[{id:'required-data',text:'Fixture data',required:true,priority:100,dependsOn:[],allowedTargetIds:['a','b']},{id:'private-data',text:'Not shared with b',required:false,priority:10,dependsOn:[],allowedTargetIds:['a']}]}};
 const sessionWorkflow={stages:[{id:'review',dependsOn:['draft'],request:{...packedPair,targets:[localPair.targets[0]],context:{...packedPair.context,modelWindows:[packedPair.context.modelWindows[0]],blocks:[{id:'static',text:'Fixture',required:true,priority:1,dependsOn:[],allowedTargetIds:['a']}]} }},{id:'draft',dependsOn:[],request:{...localPair,targets:[localPair.targets[0]]}}],limits:{maxCalls:2,maxCloudCalls:0,maxOutputTokens:128,estimatedBudgetUsd:0},handoffs:[{from:'draft',to:'review',blockId:'derived',maxChars:100,allowedTargetIds:['a']}]};
+const agentFixture={goal:'Compare three cities',tasks:[{id:'facts',role:'researcher',instruction:'Collect facts.',optional:true},{id:'do',role:'implementer',instruction:'Write it.',after:['facts']}],models:{facts:{provider:'ollama',model:'alpha'},do:{provider:'ollama',model:'beta'}},approveHandoff:true,limits:{maxCalls:2,maxCloudCalls:0,maxTokens:100000,outputTokensPerTask:300}};
 const recoveryFixture={originalRequest:{...localPair,targets:[localPair.targets[0]]},originalPlannedAtMs:0,report:{
   mode:'parallel',results:[{provider:'ollama',targetId:'a',model:'alpha',status:'error',error:'timeout'}],
   limits:{reservedOutputTokens:64},budget:{plannedCloudCalls:0,assumedInputTokens:Buffer.byteLength(localPair.prompt)+128,plannedEstimatedUsd:0}},
@@ -166,6 +167,10 @@ const cases=[
   ['research',[],{urls:['https://www.tuik.gov.tr/a']}],
   ['research',['--plan'],{urls:['https://127.0.0.1/']}],
   ['research',['--plan'],{urls:['https://www.tuik.gov.tr/a'],privacy:{localOnly:true}}],
+  ['agent-run',['--draft'],{goal:'Compare three cities',difficulty:'complex',lang:'en'}],
+  ['agent-run',['--plan'],agentFixture],
+  ['agent-run',['--plan'],{...agentFixture,tasks:[{id:'a',role:'implementer',instruction:'x',after:['a']}]}],
+  ['agent-run',[],{...agentFixture,approveHandoff:false}],
   ['claim-review',['--plan'],{question:'Fixture?',claims:[],reviewer:{provider:'ollama',model:'alpha'},authorProviders:['openai'],approveClaimTransfer:true,allowCloud:false}],
   ['race',['--plan'],localPair],
   ['race',['--plan'],{...localPair,check:{kind:'exact-text',accepted:['42','forty-two']}}],
@@ -211,7 +216,7 @@ const cases=[
 const covered=new Set(cases.map(c=>c[0]));
 // Cases that must succeed (not merely fail identically) in both builds; the rest are refusals
 // whose error codes and exit status must match.
-const OK=new Set(['source-check  0','source-check --prompt 0','research --plan 0','claim-check  0','claim-check --assemble 0','claim-review --plan 0','race --plan 0','race --plan 1','race --plan 2','race --plan 3','race --plan 8','race --plan 9','performance-monitor --record 0','performance-monitor --analyze 0','workflow-plan --plan 0','workflow-session --plan 0','recovery-advice --plan 0','recovery-advice --plan 1','judge --plan 0','debate --plan 0','debate --synthesis-plan 0','combined --plan 0','doctor  0','quickstart --local fixture-local 0','benchmark  1','history  0','evaluate  1','judge-calibration --calibrate 0','acceptance --plan 1','acceptance-batch --plan 1','accuracy-profile  1','quality-audit  0','trace-export  1']);
+const OK=new Set(['agent-run --draft 0','agent-run --plan 0','source-check  0','source-check --prompt 0','research --plan 0','claim-check  0','claim-check --assemble 0','claim-review --plan 0','race --plan 0','race --plan 1','race --plan 2','race --plan 3','race --plan 8','race --plan 9','performance-monitor --record 0','performance-monitor --analyze 0','workflow-plan --plan 0','workflow-session --plan 0','recovery-advice --plan 0','recovery-advice --plan 1','judge --plan 0','debate --plan 0','debate --synthesis-plan 0','combined --plan 0','doctor  0','quickstart --local fixture-local 0','benchmark  1','history  0','evaluate  1','judge-calibration --calibrate 0','acceptance --plan 1','acceptance-batch --plan 1','accuracy-profile  1','quality-audit  0','trace-export  1']);
 const caseIds=new Map();const counts=new Map();
 for(const c of cases){const k=`${c[0]} ${c[1].join(' ')}`;const n=counts.get(k)??0;counts.set(k,n+1);caseIds.set(c,`${k} ${n}`);}
 test('equivalence cases cover every shipped command except the timing fixture',()=>{

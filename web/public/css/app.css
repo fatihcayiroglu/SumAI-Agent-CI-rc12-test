@@ -83,7 +83,7 @@ button:disabled { opacity: .5; cursor: not-allowed; }
 input[type="checkbox"] { flex: none; width: 16px; height: 16px; margin: 0; accent-color: var(--accent); }
 .check { display: flex; align-items: flex-start; gap: 8px; font-size: 13px; line-height: 1.4; cursor: pointer; }
 .field { display: grid; gap: 4px; font-size: 13px; color: var(--ink-2); }
-.field input, .field select, .field textarea, .row-form input, .row-form select, .judge-row select { width: 100%; min-width: 0; padding: 7px 9px; border: 1px solid var(--line); border-radius: 6px; background: var(--page); color: var(--ink); font-size: 14px; }
+.field input, .field select, .field textarea, .row-form input, .row-form select, .judge-row select, .team-head select { width: 100%; min-width: 0; padding: 7px 9px; border: 1px solid var(--line); border-radius: 6px; background: var(--page); color: var(--ink); font-size: 14px; }
 .field textarea { min-height: 120px; resize: vertical; font-family: var(--mono); font-size: 13px; }
 .mode-list { display: flex; flex-wrap: wrap; gap: 6px; }
 .mode-btn { padding: 5px 10px; border: 1px solid var(--line); border-radius: 99px; background: none; font-size: 13px; }
@@ -189,6 +189,14 @@ pre code { padding: 0; background: none; white-space: pre; }
 .typing span:nth-child(2) { animation-delay: .2s; }
 .typing span:nth-child(3) { animation-delay: .4s; }
 @keyframes wait { 50% { opacity: .2; } }
+/* Workspace */
+.workspace-btn { width: 100%; margin-top: 8px; }
+.team-row { display: grid; gap: 6px; padding: 10px 0; border-top: 1px solid var(--line); min-width: 0; }
+.team-row:first-child { border-top: 0; }
+.team-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.team-head select { flex: 1 1 200px; min-width: 0; }
+.team-row textarea { width: 100%; min-height: 60px; padding: 7px 9px; border: 1px solid var(--line); border-radius: 6px; background: var(--page); color: var(--ink); font-size: 14px; resize: vertical; }
+
 /* Checked claims, sources, agents */
 .claims { display: grid; gap: 6px; padding: 0; list-style: none; overflow-wrap: anywhere; }
 .opinion { padding-left: 10px; border-left: 2px solid var(--line); }
@@ -221,9 +229,9 @@ pre code { padding: 0; background: none; white-space: pre; }
 /* Dialogs */
 dialog { width: min(740px, calc(100vw / var(--zoom) - 24px)); max-width: none; max-height: calc(var(--view, 100dvh) / var(--zoom) - 24px); margin: auto; padding: 0; overflow: auto; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); color: var(--ink); }
 dialog.small { width: min(460px, calc(100vw / var(--zoom) - 24px)); }
-#settingsDialog { height: min(calc(var(--view, 100dvh) / var(--zoom) - 24px), 780px); max-height: none; overflow: hidden; }
-#settingsDialog[open] { display: grid; grid-template: auto auto minmax(0, 1fr) / minmax(0, 1fr); }
-#settingsDialog .dlg-body { align-content: start; gap: 0; overflow-y: auto; scroll-padding-bottom: 70px; }
+.tabbed { height: min(calc(var(--view, 100dvh) / var(--zoom) - 24px), 780px); max-height: none; overflow: hidden; }
+.tabbed[open] { display: grid; grid-template: auto auto minmax(0, 1fr) / minmax(0, 1fr); }
+.tabbed .dlg-body { align-content: start; gap: 0; overflow-y: auto; scroll-padding-bottom: 70px; }
 /* The buttons of a section stay in view while its fields are. */
 @media (min-height: 700px) { #settingsDialog .actions { position: sticky; bottom: 0; z-index: 1; padding-block: 8px; background: var(--panel); } }
 .field-error { color: var(--bad); }
@@ -283,7 +291,7 @@ th { font-weight: 600; color: var(--ink-2); }
   .input-hint { display: none; }
   .message.user { max-width: 92%; }
   .tab { flex: 1 0 auto; padding: 8px; font-size: 13px; }
-  .field :is(input, select, textarea), .row-form :is(input, select), .input-row textarea { font-size: 16px; }
+  .field :is(input, select, textarea), .row-form :is(input, select), .input-row textarea, .team-row :is(textarea, select) { font-size: 16px; }
   .hist-del-btn { opacity: 1; }
   .input-meta:has(> .update-bar:not([hidden])) { flex-wrap: wrap; }
   .grid2 { grid-template-columns: minmax(0, 1fr); }
@@ -291,20 +299,20 @@ th { font-weight: 600; color: var(--ink-2); }
 /* Small windows: settings take the whole screen. */
 @media (max-width: 600px), (max-height: 480px) {
   dialog.wide { width: 100vw; min-height: var(--view, 100dvh); max-height: var(--view, 100dvh); border: 0; border-radius: 0; }
-  #settingsDialog { width: 100vw; height: var(--view, 100dvh); max-height: none; padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); border: 0; border-radius: 0; }
-  #settingsDialog .dlg-head { padding-block: 6px; }
+  .tabbed { width: 100vw; height: var(--view, 100dvh); max-height: none; padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); border: 0; border-radius: 0; }
+  .tabbed .dlg-head { padding-block: 6px; }
 }
 /* Little height: the tabs share the line of the title, everything else scrolls. */
 @media (max-height: 480px) and (min-width: 560px) {
-  #settingsDialog[open] { grid-template: auto minmax(0, 1fr) / minmax(0, 1fr) auto; }
-  #settingsDialog .dlg-head { grid-area: 1 / 2; padding: 0 8px; border-bottom: 1px solid var(--line); }
-  #settingsDialog .dlg-head h2 { display: none; }
-  #settingsDialog .tabs { grid-area: 1 / 1; }
-  #settingsDialog .dlg-body { grid-area: 2 / 1 / 3 / 3; }
+  .tabbed[open] { grid-template: auto minmax(0, 1fr) / minmax(0, 1fr) auto; }
+  .tabbed .dlg-head { grid-area: 1 / 2; padding: 0 8px; border-bottom: 1px solid var(--line); }
+  .tabbed .dlg-head h2 { display: none; }
+  .tabbed .tabs { grid-area: 1 / 1; }
+  .tabbed .dlg-body { grid-area: 2 / 1 / 3 / 3; }
 }
 /* An open keyboard leaves little room. */
-@media (max-height: 260px) { .input-meta, .topbar, #settingsDialog .tabs { display: none; } }
-@media (max-height: 480px) { .keyboard :is(.topbar, #settingsDialog .tabs) { display: none; } }
+@media (max-height: 260px) { .input-meta, .topbar, .tabbed .tabs { display: none; } }
+@media (max-height: 480px) { .keyboard :is(.topbar, .tabbed .tabs) { display: none; } }
 @media (max-width: 600px) {
   .cards, .cards :is(tbody, tr, td) { display: block; }
   .cards thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
@@ -336,7 +344,7 @@ th { font-weight: 600; color: var(--ink-2); }
   :is(.btn, .link-btn, .hdr-btn, .tab, .mode-btn, .hist-item, .hist-del-btn, summary, button.tag) { min-height: 44px; }
   :is(.hdr-btn, .hist-del-btn, .tool-btn) { min-width: 40px; }
   .tool-btn { height: 44px; }
-  :is(.model-row, .check, .field select, .field input, .row-form input, .judge-row select) { min-height: 44px; }
+  :is(.model-row, .check, .field select, .field input, .row-form input, .judge-row select, .team-head select) { min-height: 44px; }
   .model-checkbox { min-height: 44px; }
   .check { align-items: center; }
   .fold > summary { padding-block: 13px; }

@@ -11,9 +11,9 @@ export const useSettingsHooks = (/** @type {typeof hooks} */ h) => { hooks = h; 
 const problem = (/** @type {unknown} */ e) => toast(explain(e, p => provider(p).label));
 /** Every tab is made of these, so all settings look and read alike.
  * @param {string} title @param {string | null} hint @param {...(Node | string | null | undefined | false)} children */
-const group = (title, hint, ...children) => el('section', {class: 'set-group'}, el('h3', null, title), hint && el('p', {class: 'hint'}, hint), ...children);
+export const group = (title, hint, ...children) => el('section', {class: 'set-group'}, el('h3', null, title), hint && el('p', {class: 'hint'}, hint), ...children);
 /** @param {string} label @param {Node} control @param {string} [hint] */
-const field = (label, control, hint) => el('label', {class: 'field'}, el('span', null, label), control, hint && el('span', {class: 'hint'}, hint), control instanceof HTMLInputElement && control.type === 'number' && el('span', {class: 'field-error', role: 'alert'}));
+export const field = (label, control, hint) => el('label', {class: 'field'}, el('span', null, label), control, hint && el('span', {class: 'hint'}, hint), control instanceof HTMLInputElement && control.type === 'number' && el('span', {class: 'field-error', role: 'alert'}));
 /** Says next to each number what is wrong with it, in the language of the page. @param {...HTMLInputElement} inputs @returns {boolean} all are usable */
 function valid(...inputs) {
   for (const input of inputs) {
@@ -115,7 +115,7 @@ const routingTab = () => [
 ];
 /** In a narrow window each row turns into a card with its headings beside the values; the roles keep it a table for screen readers.
  * @param {string[]} heads @param {(string | Node)[][]} rows @param {string} empty */
-const table = (heads, rows, empty) => rows.length ? el('div', {class: 'table-wrap', tabIndex: 0, role: 'group', 'aria-label': t('table')}, el('table', {class: 'cards', role: 'table'}, el('thead', {role: 'rowgroup'}, el('tr', {role: 'row'}, ...heads.map(h => el('th', {scope: 'col', role: 'columnheader'}, t(h))))), el('tbody', {role: 'rowgroup'}, ...rows.map(r => el('tr', {role: 'row'}, ...r.map((c, i) => el('td', {role: 'cell', dataset: {label: t(heads[i])}}, c))))))) : el('div', {class: 'notice'}, t(empty));
+export const table = (heads, rows, empty) => rows.length ? el('div', {class: 'table-wrap', tabIndex: 0, role: 'group', 'aria-label': t('table')}, el('table', {class: 'cards', role: 'table'}, el('thead', {role: 'rowgroup'}, el('tr', {role: 'row'}, ...heads.map(h => el('th', {scope: 'col', role: 'columnheader'}, t(h))))), el('tbody', {role: 'rowgroup'}, ...rows.map(r => el('tr', {role: 'row'}, ...r.map((c, i) => el('td', {role: 'cell', dataset: {label: t(heads[i])}}, c))))))) : el('div', {class: 'notice'}, t(empty));
 
 /** @param {string} text @returns {{question: string, answer: string}[]} */
 export function parseCases(text) {
@@ -204,7 +204,7 @@ const TABS = {keys: 'tabKeys', budget: 'tabBudget', routing: 'tabRouting', evide
 export async function openSettings(first = 'keys') {
   try { await hooks.refresh(); } catch (e) { problem(e); return; }
   let current = Object.hasOwn(TABS, first) ? first : 'keys';
-  const body = el('div', {class: 'dlg-body', role: 'tabpanel', id: 'settingsPanel', tabIndex: 0}), box = el('dialog', {id: 'settingsDialog', 'aria-label': t('settings')});
+  const body = el('div', {class: 'dlg-body', role: 'tabpanel', id: 'settingsPanel', tabIndex: 0}), box = el('dialog', {id: 'settingsDialog', class: 'tabbed', 'aria-label': t('settings')});
   /** @param {Element} saved */
   const draw = saved => {
     // Saving one thing must not lose what is typed next to it.

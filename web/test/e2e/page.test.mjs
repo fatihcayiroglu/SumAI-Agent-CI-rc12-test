@@ -105,6 +105,38 @@ test('RC105: sources are fetched after every site is shown, rated, quoted and us
   await fold.getByText('Olmayan kaynak').waitFor();
   assert.deepEqual(problems.filter(p => !/404/.test(p)), []);
 });
+test('RC106: a team is drafted, edited, approved once, shown at work, continued and added to the chat', async t => {
+  let broken = true;
+  const {s, page, problems} = await open(t, {keys: ['openai', 'gemini'], handler: x => broken && x.text.includes('Nihai sonucu ver') ? json({}, 500) : reply(x.provider, 'Adım **sonucu** <b>x</b>')});
+  await page.locator('#workspaceBtn').click();
+  const box = page.locator('#workspaceDialog');
+  await box.locator('#teamGoal').fill('Üç şehri nüfus, iklim ve ulaşım açısından karşılaştıran ayrıntılı bir rapor hazırla ve kaynak sorunlarını açıkla');
+  await box.locator('#teamSize').selectOption('complex');
+  await box.locator('button', {hasText: 'Adımları hazırla (ücretsiz)'}).click();
+  await box.locator('.team-row').nth(5).waitFor();
+  await box.locator('[data-step=options] button', {hasText: 'Adımı kaldır'}).click();
+  assert.equal(await box.locator('.team-row').count(), 5);
+  await box.getByText('Başarısız adımı bir kez').click();
+  assert.equal(s.calls.length, 0);
+  await box.locator('#teamRun').click();
+  await allowCloud(page);
+  await page.locator('dialog [data-action=yes]').waitFor();
+  assert.equal(s.calls.length, 0);
+  await page.locator('dialog [data-action=yes]').click();
+  await box.locator('#teamContinue').waitFor();
+  assert.match(await box.locator('.team-row[data-step=final]').innerText(), /Başarısız/);
+  const before = s.calls.length;
+  broken = false;
+  await box.locator('#teamContinue').click();
+  await page.locator('dialog [data-action=yes]').click();
+  await box.locator('#teamToChat').waitFor();
+  assert.equal(s.calls.length - before, 2, 'finished steps are not paid twice');
+  assert.equal(await box.locator('.bubble b').count(), 0);
+  await box.locator('#teamToChat').click();
+  await page.locator('.message.ai .bubble strong').waitFor();
+  assert.equal(await page.locator('.message.user').count(), 1);
+  assert.deepEqual(problems, []);
+});
 test('desktop: sidebar left, conversation beside it, message box at the bottom', async t => {
   const {page} = await open(t), box = id => page.locator(id).boundingBox(), {width, height} = page.viewportSize();
   const [side, chat, input] = [await box('#sidebar'), await box('.chat'), await box('.input-row')];

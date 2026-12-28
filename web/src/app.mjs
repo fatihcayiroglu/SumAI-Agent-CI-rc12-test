@@ -17,6 +17,7 @@ import {UserStore} from './store.mjs';
 import {chatService} from './service.mjs';
 import {verification} from './verify.mjs';
 import {sourceResearch} from './sources.mjs';
+import {agentTeams} from './agents.mjs';
 import {extractDocument, imageMime} from './documents.mjs';
 import {evidenceSummary} from './evidence.mjs';
 import {committedUsd, utcDay} from './ledger.mjs';
@@ -31,7 +32,8 @@ const CLIENT_CODES = new Set(['cloud_consent_required', 'estimated_budget_exceed
   'total_limit_exceeded', 'cloud_call_limit', 'custom_key_reuse', 'invalid_custom_endpoint', 'invalid_gemini_model', 'invalid_context_budget', 'required_context_exceeds_budget', 'invalid_accuracy_profile', 'evidence_day_changed',
   'performance_day_changed', 'invalid_judge_input', 'invalid_judge_candidates', 'duplicate_judge_model', 'judge_provider_not_distinct', 'judge_cloud_approval_and_budget_required', 'privacy_local_only_violation',
   'privacy_provider_not_allowed', 'invalid_claim_check', 'invalid_claim_review', 'claim_review_not_needed', 'reviewer_provider_not_distinct', 'invalid_isolated_test', 'execution_authorization_required',
-  'isolation_unavailable', 'isolation_insufficient_network_unrestricted', 'invalid_source_check', 'invalid_source_url', 'duplicate_source', 'invalid_research', 'invalid_search_query', 'invalid_search_engine']);
+  'isolation_unavailable', 'isolation_insufficient_network_unrestricted', 'invalid_source_check', 'invalid_source_url', 'duplicate_source', 'invalid_research', 'invalid_search_query', 'invalid_search_engine',
+  'invalid_agent_run', 'invalid_agent_plan', 'agent_dependency_cycle', 'agent_limit_exceeded', 'agent_prompt_too_long', 'invalid_agent_resume']);
 
 /** @param {{config: import('./config.mjs').Config}} deps @returns {import('express').RequestHandler} */
 function securityHeaders({config}) {
@@ -71,6 +73,7 @@ export function createApp({config, fetcher, now = Date.now, log = entry => conso
   const plans = planStore({ttlMs: config.planTtlMs, now}), cache = responseCache({ttlMs: config.cacheTtlMs, now}), incidents = incidentLog({now});
   const service = chatService({config, store, vault, plans, cache, incidents, fetcher, now});
   const verify = verification({config, store, plans, service, fetcher, now}), sources = sourceResearch({config, store, plans, service, now, transport});
+  const agents = agentTeams({config, store, plans, service, fetcher, now});
   const {limits} = config, build = buildId();
   const perIp = rateLimiter({perMinute: limits.ipPerMinute, now}), perUser = rateLimiter({perMinute: limits.userPerMinute, now});
   const perExecution = rateLimiter({perMinute: limits.executePerMinute, now}), perUpload = rateLimiter({perMinute: limits.uploadsPerMinute, now});
@@ -97,8 +100,20 @@ export function createApp({config, fetcher, now = Date.now, log = entry => conso
   api.use((_req, res, next) => { perUser(res.locals.uid); next(); });
   const json = express.json({limit: '2mb', strict: true}), large = express.json({limit: '4mb', strict: true});
 
+  /** What a browser may learn about an error. @param {any} error @param {import('express').Request} req @returns {{status: number, code: string, details?: Record<string, unknown>}} */
+  function failure(error, req) {
+    if (error instanceof AppError) return {status: error.status, code: error.code, details: error.details};
+    const type = typeof error?.type === 'string' ? error.type : '', engineCode = safeCode(error);
+    if (type === 'entity.too.large') return {status: 413, code: 'request_too_large'};
+    if (type.startsWith('entity.') || type.startsWith('encoding.') || type.startsWith('charset.') || error?.status === 400) return {status: 400, code: 'invalid_request'};
+    if (engineCode && (CLIENT_CODES.has(engineCode) || /^missing_or_invalid_(?:key|model)_[a-z]+$/.test(engineCode))) return {status: 400, code: engineCode};
+    // Unknown failures are logged by code and place only; messages may quote user text.
+    log({event: 'request_failed', method: req.method, path: req.route?.path ?? 'unmatched', code: engineCode ?? 'unknown', name: typeof error?.name === 'string' ? error.name.slice(0, 40) : 'unknown', at: String(error?.stack ?? '').split('\n').find(l => l.includes('/src/'))?.trim().replace(/^at .*\/src\//, 'src/').slice(0, 80) ?? null});
+    return {status: 500, code: 'internal_error'};
+  }
   /** Work stops when the browser goes away, on shutdown, or at the overall deadline.
-   * @template T @param {import('express').Response} res @param {(signal: AbortSignal) => Promise<T>} work */
+   * `emit` sends progress lines ahead of the result, for work that takes minutes.
+   * @template T @param {import('express').Response} res @param {(signal: AbortSignal, emit: (event: unknown) => void) => Promise<T>} work */
   async function execute(res, work) {
     const {uid} = res.locals;
     perExecution(uid);
@@ -109,9 +124,14 @@ export function createApp({config, fetcher, now = Date.now, log = entry => conso
     const deadline = setTimeout(() => gone.abort(), config.totalDeadlineMs);
     res.on('close', onClose);
     shutdown.signal.addEventListener('abort', onShutdown, {once: true});
+    const line = (/** @type {unknown} */ data) => { if (res.destroyed) return; if (!res.headersSent) res.type('application/x-ndjson'); res.write(JSON.stringify(data) + '\n'); };
     try {
-      const out = await work(gone.signal);
-      if (!res.destroyed) res.json(out);
+      const out = await work(gone.signal, event => line({event}));
+      if (res.headersSent) { line({done: out}); res.end(); } else if (!res.destroyed) res.json(out);
+    } catch (error) {
+      if (!res.headersSent) throw error;
+      line({error: failure(error, res.req).code});
+      res.end();
     } finally {
       clearTimeout(deadline);
       res.off('close', onClose);
@@ -210,6 +230,11 @@ export function createApp({config, fetcher, now = Date.now, log = entry => conso
   api.post('/verify/review/plan', json, (req, res) => { res.json(verify.reviewPlan(res.locals.uid, req.body)); });
   api.post('/verify/review', json, (req, res) => execute(res, signal => verify.review({uid: res.locals.uid, body: req.body, signal})));
   api.post('/verify/code', json, (req, res) => execute(res, () => verify.runCode(req.body)));
+  api.post('/agents/draft', json, (req, res) => { res.json(agents.draft(res.locals.uid, req.body)); });
+  api.post('/agents/planner/plan', json, (req, res) => { res.json(agents.plannerPlan(res.locals.uid, req.body)); });
+  api.post('/agents/planner', json, (req, res) => execute(res, signal => agents.plannerRun({uid: res.locals.uid, body: req.body, signal})));
+  api.post('/agents/plan', large, (req, res) => { res.json(agents.plan(res.locals.uid, req.body)); });
+  api.post('/agents', large, (req, res) => execute(res, (signal, emit) => agents.run({uid: res.locals.uid, body: req.body, signal, emit})));
   api.post('/sources/plan', json, (req, res) => { res.json(sources.plan(res.locals.uid, req.body)); });
   api.post('/sources', json, (req, res) => execute(res, signal => sources.fetch({uid: res.locals.uid, body: req.body, signal})));
   api.post('/sources/check', large, (req, res) => execute(res, async () => sources.check(req.body)));
@@ -265,20 +290,10 @@ export function createApp({config, fetcher, now = Date.now, log = entry => conso
   app.use(express.static(site, {index: 'index.html', dotfiles: 'deny', setHeaders: (res, path) => { res.set('Cache-Control', /-[A-Z0-9]{8}\.(?:js|css)$/.test(path) ? 'public, max-age=31536000, immutable' : 'no-cache'); }}));
   app.use((_req, res) => { res.status(404).json({error: 'not_found'}); });
 
-  /** @param {any} error @param {import('express').Request} req @param {import('express').Response} res @param {import('express').NextFunction} next @returns {void} */
-  const onError = (error, req, res, next) => {
+  /** @param {any} error @param {import('express').Request} _req @param {import('express').Response} res @param {import('express').NextFunction} next @returns {void} */
+  const onError = (error, _req, res, next) => {
     if (res.headersSent) { next(error); return; }
-    const type = typeof error?.type === 'string' ? error.type : '';
-    let status = 500, code = 'internal_error', details;
-    if (error instanceof AppError) ({status, code, details} = error);
-    else if (type === 'entity.too.large') { status = 413; code = 'request_too_large'; }
-    else if (type.startsWith('entity.') || type.startsWith('encoding.') || type.startsWith('charset.') || error?.status === 400) { status = 400; code = 'invalid_request'; }
-    else {
-      const engineCode = safeCode(error);
-      if (engineCode && (CLIENT_CODES.has(engineCode) || /^missing_or_invalid_(?:key|model)_[a-z]+$/.test(engineCode))) { status = 400; code = engineCode; }
-      // Unknown failures are logged by code and place only; messages may quote user text.
-      else log({event: 'request_failed', method: req.method, path: req.route?.path ?? 'unmatched', code: engineCode ?? 'unknown', name: typeof error?.name === 'string' ? error.name.slice(0, 40) : 'unknown', at: String(error?.stack ?? '').split('\n').find(l => l.includes('/src/'))?.trim().replace(/^at .*\/src\//, 'src/').slice(0, 80) ?? null});
-    }
+    const {status, code, details} = failure(error, res.req);
     if (details?.retryAfterSeconds) res.set('Retry-After', String(details.retryAfterSeconds));
     if (status === 401) res.set('WWW-Authenticate', 'Bearer');
     res.status(status).json({error: code, ...(details ? {details} : {})});

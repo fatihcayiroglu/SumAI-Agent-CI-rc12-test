@@ -5,6 +5,7 @@ import {api, ApiError, explain, useToken, onExpired} from './api.js';
 import {state, loadUser, savePrefs, saveSessions, recordSession, syncSessions, saveDraft, readDraft, provider, modelLabel, modelList, selected, sameModel, keyOf} from './state.js';
 import {usd, when} from './format.js';
 import {showWelcome, showUser, showTyping, showError, showAnswer, showNoAnswer, showStopped, showHistory, metaOf, useHooks, watchScroll} from './messages.js';
+import {openWorkspace, useWorkspaceHooks, forgetWorkspace, workspaceBusy} from './workspace.js';
 import {openSettings, openAddModel, hasUnsaved, useSettingsHooks, choose} from './settings.js';
 
 const POLICIES = ['given-order', 'local-first', 'lowest-estimate', 'observed-performance', 'recent-performance', 'observed-accuracy', 'accuracy-cost', 'difficulty-adaptive', 'adaptive-cascade', 'qualified-cost'];
@@ -383,6 +384,7 @@ function logout(keepToken = false) {
   saveDraft('');
   $('accessInput').value = $('accessError').textContent = '';
   // Nothing of this user may stay on screen for the next one.
+  forgetWorkspace();
   Object.assign(state, {uid: '', me: null, evidence: null, sessions: [], session: -1, history: []});
   removeDocument();
   removeImage();
@@ -440,12 +442,13 @@ function listen() {
     }
   });
   // An answer that is still on its way would be paid for and lost.
-  window.addEventListener('beforeunload', e => { if (running || hasUnsaved()) e.preventDefault(); });
+  window.addEventListener('beforeunload', e => { if (running || hasUnsaved() || workspaceBusy()) e.preventDefault(); });
   for (const change of ['online', 'offline']) window.addEventListener(change, () => { checkStatus(); });
   document.addEventListener('visibilitychange', () => { if (!document.hidden && state.me) checkStatus(); });
   $('accessForm').addEventListener('submit', (/** @type {SubmitEvent} */ e) => { e.preventDefault(); $('accessError').textContent = ''; enter($('accessInput').value.trim()); });
   window.addEventListener('hashchange', () => { const token = tokenFromLink(); if (token) { logout(); enter(token); } });
   $('newChatBtn').addEventListener('click', newChat);
+  $('workspaceBtn').addEventListener('click', () => { if (state.me) openWorkspace(); });
   $('addModelBtn').addEventListener('click', () => { if (state.me) openAddModel(); });
   $('localOnly').addEventListener('change', (/** @type {any} */ e) => { state.prefs.localOnly = e.target.checked; savePrefs(); });
   for (const b of document.querySelectorAll('[data-mode]')) b.addEventListener('click', () => {
@@ -468,6 +471,16 @@ function listen() {
 async function start() {
   useHooks({quick: text => { $('userInput').value = text; $('userInput').focus(); draft(); }, consentFor, refresh, openSettings});
   useSettingsHooks({consentFor, refresh, changed: () => { if (state.me) drawSidebar(); }, erased: () => { loadUser(state.uid); newChat(); }});
+  useWorkspaceHooks({consentFor, refresh, addAnswer: (question, text, model) => {
+    if (running) { toast(t('waitAnswer')); return false; }
+    const meta = {provider: model.provider, model: model.model};
+    state.history.push({role: 'user', content: question}, {role: 'assistant', content: text, meta});
+    recordSession(question);
+    showHistory(state.history);
+    drawHistory();
+    menu(false);
+    return true;
+  }});
   let lang = null;
   try { lang = localStorage.getItem('sumai_lang'); } catch { /* storage blocked */ }
   listen();

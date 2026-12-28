@@ -21,7 +21,7 @@ test('npm start prints a working link, serves the site in production mode and st
   child.stdout.on('data', d => { out += d; });
   while (!out.includes('#token=')) { assert.equal(child.exitCode, null, errors); await new Promise(r => setTimeout(r, 20)); }
   const {url} = JSON.parse(out.split('\n').find(l => l.includes('"started"')));
-  assert.deepEqual(await (await fetch(url + '/healthz')).json(), {status: 'ok', engine: '1.0-rc105'});
+  assert.deepEqual(await (await fetch(url + '/healthz')).json(), {status: 'ok', engine: '1.0-rc106'});
   assert.match(await (await fetch(url + '/')).text(), /SumAI/);
   assert.equal((await fetch(url + '/api/me')).status, 401);
   const link = /Open (http:\S+)\/#token=(\S+)/.exec(out);
