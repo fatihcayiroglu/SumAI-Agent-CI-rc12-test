@@ -1,4 +1,4 @@
-# SumAI Agent — 1.0-rc100 release candidate
+# SumAI Agent — 1.0-rc101 release candidate
 
 SumAI Agent is a Node.js multi-model orchestration skill. The maintained engine is in
 `package/`; `agensi/` builds readable, isolated buyer-facing scripts from that same source.
@@ -31,7 +31,7 @@ readable source, not obfuscated or packed executable payloads.
 
 ## Release boundaries
 
-- RC99's nine-environment GitHub matrix passed. RC100 is a separate release candidate;
+- RC100's nine-environment GitHub matrix passed. RC101 is a separate release candidate;
   consult its own GitHub checks before treating cross-platform validation as complete.
 - The artifact audit checks the package manifest, exact committed ZIP versus source rebuild,
   checksum, independent bounded ZIP parser, and submission rules. It does not substitute

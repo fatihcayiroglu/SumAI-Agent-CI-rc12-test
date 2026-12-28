@@ -16,7 +16,7 @@ export async function localFetch(url,options,{send=request}={}){
   // Do not inherit global HTTP agents, fetch dispatchers, or proxy configuration.
   const agent=new Agent({keepAlive:false,maxSockets:1});
   try{return await new Promise((resolve,rejectPromise)=>{
-    const req=send(new URL(url),{method:'POST',headers:{...options.headers,'Accept-Encoding':'identity'},agent,family:4,signal:options.signal},incoming=>{
+    const req=send(new URL(url),{method:'POST',joinDuplicateHeaders:true,headers:{...options.headers,'Accept-Encoding':'identity'},agent,family:4,signal:options.signal},incoming=>{
       incoming.once('close',()=>agent.destroy());
       const status=incoming.statusCode;
       if(!Number.isInteger(status)||status<200||status>599||status>=300&&status<400||incoming.headers['content-encoding']&&incoming.headers['content-encoding']!=='identity'){

@@ -36,7 +36,7 @@ export async function customFetch(url,options,{resolve=lookup,send=request}={}){
   options.signal?.throwIfAborted();
   return new Promise((res,rej)=>{
     // The hostname stays intact for TLS certificate checks and SNI; lookup never re-resolves it.
-    const req=send(endpoint,{method:'POST',headers:{...options.headers,'Accept-Encoding':'identity'},agent:false,family:4,autoSelectFamily:false,rejectUnauthorized:true,minVersion:'TLSv1.2',signal:options.signal,lookup:(hostname,opts,callback)=>{
+    const req=send(endpoint,{method:'POST',joinDuplicateHeaders:true,headers:{...options.headers,'Accept-Encoding':'identity'},agent:false,family:4,autoSelectFamily:false,rejectUnauthorized:true,minVersion:'TLSv1.2',signal:options.signal,lookup:(hostname,opts,callback)=>{
       if(hostname!==endpoint.hostname)return callback(reject());
       if(opts?.all)return callback(null,[{address,family:4}]);
       callback(null,address,4);

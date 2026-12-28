@@ -44,7 +44,7 @@ A file is compressed only when the compressed bytes are smaller; otherwise it is
 Entries are sorted, carry the fixed timestamp 1980-01-01 00:00, and source line endings are
 normalized to LF before hashing and bundling. No native compressor version, clock, host name
 or git state affects the bytes. The exact committed ZIP is checked against a fresh build in
-each CI environment; consult the RC100 matrix result for actual cross-platform evidence.
+each CI environment; consult the current release matrix result for actual cross-platform evidence.
 The standalone files remain identical readable generated source before and after compression.
 
 After changing any file under `package/scripts` or `package/references`, or `agensi/SKILL.md`,

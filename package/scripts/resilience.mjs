@@ -45,7 +45,7 @@ export function retryDelayMs(policy,completedAttempt,{random=Math.random}={}){
   return Math.max(0,Math.min(policy.maxDelayMs,value));
 }
 export function retryableResult(result,policy){
-  if(!policy||!result||result.status!=='error'||result.error==='cancelled')return false;
+  if(!policy||!result||result.status!=='error'||result.error==='cancelled'||result.retryAfterStatus==='unusable')return false;
   return typeof result.errorCategory==='string'&&policy.categories.includes(result.errorCategory);
 }
 export function sleep(ms,{signal}={}){
@@ -59,19 +59,20 @@ export function sleep(ms,{signal}={}){
     signal?.addEventListener('abort',abort,{once:true});
   });
 }
-export async function executeWithRetry({attempt,policy,deadlineAt=Infinity,now=Date.now,random=Math.random,sleepFn=sleep,signal}={}){
+export async function executeWithRetry({attempt,policy,deadlineAt=Infinity,now=Date.now,random=Math.random,sleepFn=sleep,signal,canAttempt=()=>true}={}){
   if(typeof attempt!=='function'||!policy)throw fail('invalid_retry');
   let last=null,attempts=0,totalDelayMs=0;
   for(let n=1;n<=policy.maxAttempts;n++){
     if(signal?.aborted)return {result:last,attempts,totalDelayMs,reason:'cancelled'};
     const remaining=deadlineAt-now();
-    if(n>1&&remaining<=0)break;
+    if(!Number.isFinite(remaining)&&remaining!==Infinity||remaining<=0)return {result:last,attempts,totalDelayMs,reason:'deadline_exceeded'};
+    if(!canAttempt())return {result:last,attempts,totalDelayMs,reason:'circuit_open'};
     attempts=n;
     const result=await attempt(n,{attempt:n,remainingMs:remaining});
     last=result;
     if(signal?.aborted)break;
     if(!result||result.status==='ok')break;
-    if(!retryableResult(result,policy))break;
+    if(!retryableResult(result,policy)||!canAttempt())break;
     if(n>=policy.maxAttempts)break;
     let delay=retryDelayMs(policy,n,{random});
     const hint=result.retryAfterSeconds;

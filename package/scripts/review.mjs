@@ -20,7 +20,7 @@ export function failureCategory(code){
   return 'transport_or_response_error';
 }
 export function retryAfterSeconds(value, now=Date.now()){
-  if(typeof value!=='string'||value.length>128)return null;
+  if(typeof value!=='string'||value.length>128||!Number.isFinite(now))return null;
   if(/^\d+$/.test(value)){const n=Number(value);return Number.isSafeInteger(n)&&n<=604800?n:null;}
   // Only IMF-fixdate, not permissive Date.parse on arbitrary strings.
   if(!/^(Mon|Tue|Wed|Thu|Fri|Sat|Sun), \d{2} (Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) \d{4} \d{2}:\d{2}:\d{2} GMT$/.test(value))return null;
