@@ -73,7 +73,7 @@ export function validate(input, env=process.env, {now=Date.now}={}) {
   if(new Set(configs.map(p=>JSON.stringify([p.id,p.model]))).size!==configs.length) throw fail('duplicate_model');
   // RC87: privacy admission covers every approved target before routing, so fallback order,
   // retries and recovery can only ever reach admitted targets.
-  const nowMs=input.privacy!==undefined||input.pricing!==undefined?now():null;
+  const nowMs=input.privacy!==undefined||input.pricing!==undefined||input.routing?.evidenceTimeline!==undefined?now():null;
   const privacy=admitTargets(validatePrivacyPolicy(input.privacy),configs.map(p=>({targetId:p.targetId,provider:p.id})),nowMs);
   const mode=(input.mode===undefined?'parallel':input.mode);
   if(!['parallel','fallback'].includes(mode)) throw fail('invalid_mode');
@@ -124,7 +124,7 @@ export function validate(input, env=process.env, {now=Date.now}={}) {
   const total=amounts===null?null:sumCosts(amounts,budget);
   const plannedUsd=total?.value??null;
   if(budget!==undefined&&(total===null||total.exceeds)) throw fail(plannedUsd===null?'missing_price_estimate':'estimated_budget_exceeded');
-  const routing=route(configs,costs,input.routing,{prompt:input.prompt,mode,check,retry});
+  const routing=route(configs,costs,input.routing,{prompt:input.prompt,mode,check,retry,nowMs});
   const recovery=validateRecovery(input.recovery,configs);
   const maxConcurrency=(input.maxConcurrency===undefined?configs.length:input.maxConcurrency);
   if(!int(maxConcurrency,1,6))throw fail('invalid_concurrency');

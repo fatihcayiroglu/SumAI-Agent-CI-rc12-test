@@ -330,3 +330,26 @@ test('adaptive-cascade standalone loopback stops after a complete reference matc
   assert.equal(out.results.find(x=>x.targetId==='a').reason,'fallback_complete');
   assert.ok(!JSON.stringify(seen[0].body).includes('difficultyProfiles'));
 }));
+
+test('dated profile timeline builder and fresh adaptive plan agree across standalone and source',async()=>{
+  const targets=[{id:'a',provider:'ollama',model:'alpha'},{id:'b',provider:'lmstudio',model:'beta'}];
+  const date=offset=>new Date(Date.now()-offset*86400000).toISOString().slice(0,10);
+  const evaluation=(label,strong)=>({targets,cases:Array.from({length:20},(_,i)=>({id:'q'+i,prompt:label+' fixture '+i,reference:{kind:'number',expected:42}})),runs:Array.from({length:20},(_,i)=>({caseId:'q'+i,report:{results:targets.map(t=>({targetId:t.id,provider:t.provider,model:t.model,status:'ok',finish:'stop',text:t.id===strong?'42':'41'})),provisionalTargetId:strong}}))});
+  const input={task:'math',batches:[{difficulty:'simple',evaluatedOn:date(60),evaluation:evaluation('old','a')},{difficulty:'simple',evaluatedOn:date(2),evaluation:evaluation('recent','b')}]};
+  const options={stdin:JSON.stringify(input)};
+  const [a,b]=await Promise.all([runSource('accuracy-profile',['--timeline'],options),runIsolated('accuracy-profile',['--timeline'],options)]);
+  assert.equal(a.code,0,a.stdout);assert.equal(b.code,0,b.stdout);assert.deepEqual(JSON.parse(a.stdout),JSON.parse(b.stdout));
+  const request={prompt:'6*7',targets,mode:'fallback',routing:{policy:'adaptive-cascade',task:'math',difficulty:'auto',evidenceTimeline:JSON.parse(b.stdout),maxEvidenceAgeDays:30,minAccuracyPercent:80,cascade:{acceptance:'qualified',maxTargets:1}}};
+  const p={stdin:JSON.stringify(request)};
+  const [c,d]=await Promise.all([runSource('race',['--plan'],p),runIsolated('race',['--plan'],p)]);
+  assert.equal(c.code,0,c.stdout);assert.equal(d.code,0,d.stdout);assert.deepEqual(JSON.parse(c.stdout),JSON.parse(d.stdout));
+  const decision=JSON.parse(d.stdout).routing.decision;
+  assert.deepEqual(decision.cascade.permittedTargetIds,['b']);assert.equal(decision.freshness.expiredBatches,1);
+});
+test('dated evidence standalone refuses an expired selected tier without dispatch',async()=>{
+  const t={schemaVersion:1,task:'math',batches:[{difficulty:'simple',evaluatedOn:new Date(Date.now()-10*86400000).toISOString().slice(0,10),profile:{schemaVersion:1,task:'math',caseCount:100,models:[{provider:'ollama',model:'alpha',correct:100,incorrect:0,incomplete:0,error:0,notCalled:0,missing:0}]}}]};
+  const request={...localPair,mode:'fallback',routing:{policy:'difficulty-adaptive',task:'math',difficulty:'simple',evidenceTimeline:t,maxEvidenceAgeDays:1,minAccuracyPercent:80}};
+  const options={stdin:JSON.stringify(request)};
+  const [a,b]=await Promise.all([runSource('race',['--plan'],options),runIsolated('race',['--plan'],options)]);
+  assert.equal(a.code,1,a.stdout);assert.equal(b.code,1,b.stdout);assert.deepEqual(JSON.parse(a.stdout),JSON.parse(b.stdout));assert.equal(JSON.parse(b.stdout).error,'fresh_evidence_required');
+});

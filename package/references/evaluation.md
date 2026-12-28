@@ -56,3 +56,30 @@ A supplied label is not a verified measure of difficulty. Keep the selected buck
 using the new routing policy described in setup.md; never fill missing samples with model votes or
 synthetic test results. Wilson intervals describe uncertainty in the supplied scores, not
 guaranteed real-world accuracy.
+
+## RC94 — dated evidence timeline
+
+Build a fresh aggregate timeline from an archive of independently labeled evaluations:
+
+```sh
+node scripts/accuracy-profile.mjs --timeline < labeled-batches.json
+```
+
+Input includes exactly `task` and `batches` (1–24). Each batch has `difficulty`
+(`simple|standard|complex`), `evaluatedOn` (UTC calendar date YYYY-MM-DD, actual
+evaluation date), and `evaluation` in the existing labeled input format (1–200 cases).
+Use at most one consolidated batch per difficulty and date. Use the same configured
+model identities and comparable task populations. Dates and labels are operator-supplied.
+The builder validates each dataset, rejects duplicates of normalized prompts across
+the entire archive, and emits a deterministic `{schemaVersion:1,task,batches:[{difficulty,evaluatedOn,profile}]}`.
+Only aggregate counts are emitted; raw prompts, references, answers and hashes
+remain in the caller's separately controlled archive. Rebuild after adding newly
+labeled batches; the engine does not collect feedback, run a hidden benchmark,
+persist raw samples or update itself. Respect the existing input-size limits.
+
+Aggregate timelines supplied directly to the planner cannot be authenticated, and
+the consumer cannot prove that their cases are disjoint or representative. Renamed,
+retired or changed model identities require an updated explicit timeline. Never
+invent evaluation dates or treat user satisfaction, model votes or synthetic
+fixtures as independently labeled correctness. Use later measurements to revisit
+model choice, not to claim general truth or provider improvement.
