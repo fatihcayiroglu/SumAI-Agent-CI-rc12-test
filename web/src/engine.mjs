@@ -23,3 +23,5 @@ export {release} from '../../package/scripts/release-info.mjs';
 export {checkClaims, assemble} from '../../package/scripts/claim-check.mjs';
 export {claimsForReview, claimReview, claimReviewPlan} from '../../package/scripts/claim-review.mjs';
 export {runIsolatedTests, isolationCapabilities} from '../../package/scripts/isolated-test.mjs';
+export {checkSources, checkGrounded, groundedPrompt, assessSource, citationsIn} from '../../package/scripts/source-check.mjs';
+export {research, researchPlan} from '../../package/scripts/research.mjs';

@@ -116,7 +116,7 @@ function finalNumber(text,reference){
 
 // Turkish adds endings to words; their first five letters are a usual, simple common form.
 const stem=w=>w.length>5?w.slice(0,5):w;
-function terms(text){
+export function terms(text){
   const out=new Set();
   for(const w of lower(text).normalize('NFKC').match(/\p{L}[\p{L}\p{M}]+/gu)??[])if(!STOP.has(w))out.add(stem(w));
   return out;
@@ -127,7 +127,7 @@ function names(text){
   for(const m of text.matchAll(/\p{L}[\p{L}\p{M}]*/gu)){const w=m[0];if(!first&&/^\p{Lu}/u.test(w)&&w.length>2&&!STOP.has(lower(w)))out.add(stem(lower(w)));first=false;}
   return out;
 }
-function quantities(text){
+export function quantities(text){
   const out=[];
   for(const m of plain(text).matchAll(new RegExp('(%\\s?)?('+NUMBER+')\\s?(%|\\p{L}+)?','gu'))){
     const r=readings(m[2]);if(!r.length)continue;
@@ -223,7 +223,7 @@ export function checkClaims(raw){
 // Final answer assembled from checked claims only. Every line keeps where it came from; refuted
 // statements are left out and conflicts are shown with both sides instead of being decided.
 export function assemble(raw){
-  const report=raw?.status==='claims_checked'?raw:checkClaims(raw),supported=[],open=[],used=new Set();
+  const report=['claims_checked','sources_checked'].includes(raw?.status)?raw:checkClaims(raw),supported=[],open=[],used=new Set();
   const disputed=new Set(report.conflicts.flatMap(c=>c.claims.map(x=>x.claimId)));
   for(const c of report.claims){
     if(used.has(c.claimId)||c.status==='refuted'||disputed.has(c.claimId))continue;

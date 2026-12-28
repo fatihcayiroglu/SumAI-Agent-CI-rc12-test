@@ -5,6 +5,7 @@ import {t} from './i18n.js';
 import {api, explain} from './api.js';
 import {state, modelLabel, provider, selected, sameModel} from './state.js';
 import {usd, reviewProblem} from './format.js';
+import {sourcesBox} from './sources.js';
 
 /** @type {{consentFor: (providers: string[]) => Promise<any>, refresh: () => Promise<void>, metrics: (m: any) => HTMLElement}} */
 let hooks;
@@ -13,7 +14,7 @@ const TONE = {verified: 'good', refuted: 'bad', contradicted: 'warn', agreed_unv
 const splitId = (/** @type {string} */ id) => { const [p, ...rest] = id.split(':'); return {provider: p, model: rest.join(':')}; };
 export const nameOf = (/** @type {string} */ id) => modelLabel(splitId(id));
 export const statusTag = (/** @type {string} */ s) => el('span', {class: 'tag ' + (TONE[/** @type {'verified'} */ (s)] ?? '')}, t('claim.' + s));
-const listOf = (/** @type {Node[]} */ items) => el('ul', {class: 'claims'}, ...items);
+export const listOf = (/** @type {Node[]} */ items) => el('ul', {class: 'claims'}, ...items);
 /** Models that wrote none of the answers and could be asked. @param {Set<string>} busy @returns {import('./state.js').Model[]} */
 export function outsiders(busy) {
   /** @type {import('./state.js').Model[]} */
@@ -40,6 +41,8 @@ function assembled(a) {
     a.unverified.length > 0 && el('h3', null, t('assembledOpen')), a.unverified.length > 0 && lines(a.unverified),
     a.removed.length > 0 && el('h3', null, t('assembledRemoved')), a.removed.length > 0 && listOf(a.removed.map((/** @type {any} */ r) => el('li', null, el('s', null, r.text), r.computed && ' ' + t('claimComputed', {v: r.computed}), el('span', {class: 'hint'}, ' — ' + nameOf(r.source))))));
 }
+/** What one extra call cost. @param {any} r @param {import('./state.js').Model} m */
+export const showMetrics = (r, m) => hooks.metrics({latencyMs: r.latencyMs, inputTokens: r.inputTokens, outputTokens: r.outputTokens, local: provider(m.provider).local, observedUsd: r.cost.observedUsd, estimatedUsd: r.cost.estimatedUsd});
 /** One cloud or local call that the user picks a model for and confirms with its price.
  * @param {{options: import('./state.js').Model[], label: string, url: string, body: (m: import('./state.js').Model) => any, confirm: (plan: any, m: import('./state.js').Model) => string, done: (out: any, m: import('./state.js').Model) => void}} o */
 export function pickAndRun({options, label, url, body, confirm, done}) {
@@ -115,10 +118,11 @@ async function fill(question, answers, box) {
     code && el('div', null, el('h3', null, t('codeTitle')), listOf(code.map((/** @type {any} */ c) => el('li', null, el('span', {class: 'tag ' + (c.status === 'passed' ? 'good' : c.status === 'failed' ? 'bad' : '')}, t('code.' + c.status)), ` ${t('codeBlock', {n: c.block, lang: c.language})}`, answers.length > 1 && ` — ${nameOf(c.answerId)}`))), el('div', {class: 'hint'}, t('codeSyntaxOnly'))),
     ...(state.me.codeRun?.enabled ? answers.flatMap(a => [...a.text.matchAll(JS_BLOCK)].slice(0, 2).map(m => runBox(m[1]))) : []),
     out.claims.length > 0 && assembled(out.assembled),
+    sourcesBox({question, answers: request.answers, citations: out.citations}),
     out.claims.length > 0 && el('div', null, el('h3', null, t('reviewTitle')), el('div', {class: 'hint'}, t(!needed ? 'reviewNotNeeded' : options.length ? 'reviewHint' : 'judgeNone')),
       needed && options.length > 0 && pickAndRun({options, label: t('reviewRun'), url: '/api/verify/review', body: m => ({...request, reviewer: m}), confirm: (plan, m) => t('reviewConfirm', {n: plan.claims, model: modelLabel(m), cost: usd(plan.estimatedUsd)}), done: (r, m) => {
         if (r.status === 'reviewed') { all.open = true; draw(r.claims, modelLabel(m)); }
-        result.replaceChildren(...(r.status === 'reviewed' ? [] : [t('judgeFailed', {why: reviewProblem(r.reason)})]), hooks.metrics({latencyMs: r.latencyMs, inputTokens: r.inputTokens, outputTokens: r.outputTokens, local: provider(m.provider).local, observedUsd: r.cost.observedUsd, estimatedUsd: r.cost.estimatedUsd}));
+        result.replaceChildren(...(r.status === 'reviewed' ? [] : [t('judgeFailed', {why: reviewProblem(r.reason)})]), showMetrics(r, m));
       }}), result),
   ].filter(x => x instanceof Node));
 }

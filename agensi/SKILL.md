@@ -48,6 +48,8 @@ Every file in `scripts/` is a standalone Node.js ES module that imports only Nod
 | `scripts/workflow-plan.mjs --plan`, `scripts/workflow-session.mjs --plan` | Offline stage graph and handoff plans | see `references/setup.md` |
 | `scripts/claim-check.mjs [--assemble]` | Free, offline: recompute arithmetic in answers, find conflicting statements, check code syntax | see `references/assistant-features.md` |
 | `scripts/claim-review.mjs [--plan]` | One separately approved model call about claims the free check left open | see `references/assistant-features.md` |
+| `scripts/research.mjs [--plan]` | Optional, free: read approved public pages and keyless indexes (Wikipedia, Crossref) | see `references/assistant-features.md` |
+| `scripts/source-check.mjs [--prompt]` | Offline: rate sources, tie claims to quotes, find invented links and citations | see `references/assistant-features.md` |
 
 Provider IDs and environment variables are listed in `references/providers.md` and `references/setup.md`.
 

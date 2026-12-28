@@ -2,7 +2,7 @@
 // Checks answers claim by claim (RC104). The first pass is free and stays on this server; asking
 // one more model is a separate, planned and approved call; running code needs its own approval.
 import {AppError} from './errors.mjs';
-import {checkClaims, assemble, claimsForReview, claimReview, claimReviewPlan, runIsolatedTests, isolationCapabilities} from './engine.mjs';
+import {checkClaims, assemble, claimsForReview, claimReview, claimReviewPlan, runIsolatedTests, isolationCapabilities, citationsIn} from './engine.mjs';
 import {assertWithinDailyBudget} from './ledger.mjs';
 import {digest} from './plan-store.mjs';
 import {checkedModel, modelKey} from './catalog.mjs';
@@ -13,7 +13,7 @@ import {checkedModel, modelKey} from './catalog.mjs';
 export const only = (x, keys) => x !== null && typeof x === 'object' && !Array.isArray(x) && Object.keys(x).every(k => keys.includes(k));
 
 /** @param {any} body */
-function answersOf(body) {
+export function answersOf(body) {
   if (!Array.isArray(body?.answers) || body.answers.length < 1 || body.answers.length > 6 || typeof body.question !== 'string' || body.question.length > 20_000) throw new AppError('invalid_claim_check');
   return {question: body.question, answers: body.answers.map((/** @type {any} */ a) => {
     const {provider, model} = checkedModel(a?.provider, a?.model);
@@ -46,8 +46,8 @@ export function verification({config, store, plans, service, fetcher}) {
     /** @param {any} body */
     check(body) {
       if (!only(body, ['question', 'answers'])) throw new AppError('invalid_claim_check');
-      const out = report(body).report;
-      return {...out, assembled: assemble(out)};
+      const {report: out, answers} = report(body);
+      return {...out, assembled: assemble(out), citations: answers.map((/** @type {any} */ a) => ({answerId: a.id, ...citationsIn(a.text)}))};
     },
     /** @param {string} uid @param {any} body */
     reviewPlan(uid, body) {

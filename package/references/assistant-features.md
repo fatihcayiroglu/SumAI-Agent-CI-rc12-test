@@ -36,3 +36,39 @@ the free report is `not_needed`, do not call it. The verdict is an opinion and n
 
 Running candidate code is a separate command, `scripts/isolated-test.mjs`, which needs its own approval for
 each run and is not part of the Agensi distribution.
+
+## RC105 — sources and evidence
+
+`scripts/research.mjs --plan` shows which hosts would be contacted. The run itself needs
+`approveWebAccess:true` and every one of those hosts in `approvedHosts`:
+
+```json
+{"urls":["https://www.tuik.gov.tr/"],"search":{"query":"population","engines":["wikipedia","crossref"],"lang":"en"},"approveWebAccess":true,"approvedHosts":["www.tuik.gov.tr","en.wikipedia.org","api.crossref.org"]}
+```
+
+It costs nothing and uses no key. Sites receive the page address or the search text, never answers, keys
+or cookies. `privacy:{"localOnly":true}` refuses it. Limits: `https` on the default port only, public IPv4
+addresses that are resolved once and pinned, 3 redirects that stay on approved hosts, 2 MB after
+decompression, 15 seconds, 8 pages. It connects directly and does not use `HTTPS_PROXY`; where only a proxy
+reaches the internet it reports `source_unreachable`. PDF files and pages built by scripts are reported
+as existing but not readable. `links` says for each address whether it exists.
+
+`scripts/source-check.mjs` (*offline*) takes the answers and the `sources` from research, or texts you
+already have. Without internet access it works the same. It adds these claim statuses:
+
+| Status | Meaning |
+|---|---|
+| `sourced` | A named source says the same; the exact sentence is in `evidence` |
+| `source_conflict` | The source gives another number, name or the opposite |
+| `sources_disagree` | One source supports it and another contradicts it; both are quoted |
+
+A recomputed sum outranks any page. Each source is described by publisher (`primary`, `secondary`,
+`unknown`), reliability, age and relevance to the question. These are rules about the publisher and the
+date, not a judgement of the page. `citations` lists invalid or placeholder links and numbered citations
+without an entry.
+
+Lines in a page that give orders to an AI model are removed and reported in `removedInstructions`, and the
+source is rated `low`. This lowers the risk of prompt injection; it cannot recognise every attempt.
+
+`--prompt` prints a prompt for one separately planned `race.mjs` call that may use only the given sources and
+must cite them as `[S1]`. The web app then checks every citation against the text it names.

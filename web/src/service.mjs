@@ -1,7 +1,7 @@
 // @ts-check
 import {createHmac, randomBytes} from 'node:crypto';
 import {AppError} from './errors.mjs';
-import {race, keyRejected, failureCategory, judge, judgePlanDetails, cloudFetch, readResponseBytes, parseStrictJson, containsCredential, isComplete, isTruncated, isLocalProvider, sumEstimates} from './engine.mjs';
+import {race, keyRejected, failureCategory, judge, judgePlanDetails, cloudFetch, readResponseBytes, parseStrictJson, containsCredential, isComplete, isTruncated, isLocalProvider, sumEstimates, planDetails, EXECUTABLE_PROVIDER_IDS} from './engine.mjs';
 import {parseRequest, buildEngineRequest, engineEnv, consentFor} from './request.mjs';
 import {checkedModel, pricingFor, priceOf, providerInfo} from './catalog.mjs';
 import {assertWithinDailyBudget, reserve, settle, utcDay} from './ledger.mjs';
@@ -102,10 +102,40 @@ export function chatService({config, store, vault, plans, cache, incidents, fetc
     return {target: {provider, model}, env, day: utcDay(nowMs), nowMs, cloud, allowCloud: cloud, privacy: consent.privacy,
       paid: price ? {estimatedBudgetUsd: limits.length ? Math.min(...limits) : 1000, rate: {inputUsdPerMillion: price.rates.inputUsdPerMillion, outputUsdPerMillion: price.rates.outputUsdPerMillion}} : {}};
   }
+  /** One planned call to one model with a prompt built on this server. Shared by features that need
+   * a single extra answer; same consent, price, budget and plan rules as every other call.
+   * @param {string} uid @param {any} chosen @param {any} body @param {{kind: string, prompt: string, maxTokens: number, json?: boolean}} o */
+  function once(uid, chosen, body, {kind, prompt, maxTokens, json = false}) {
+    const {target, env, day, allowCloud, privacy, paid} = single(uid, chosen, body);
+    if (containsCredential(prompt, Object.values(env))) throw new AppError('credential_in_input');
+    const input = {prompt, targets: [{id: 'one', ...target}], allowCloud, maxTokens, timeoutMs: 90_000, maxCloudCalls: allowCloud ? 1 : 0, maxTotalCalls: 1, privacy,
+      ...(json ? {check: {kind: 'json'}} : {}), ...(allowCloud ? {estimatedBudgetUsd: paid.estimatedBudgetUsd, rates: {one: paid.rate}} : {})};
+    const plannedUsd = planDetails(input, env).planned.plannedEstimatedUsd;
+    assertWithinDailyBudget(store.get(uid), day, plannedUsd);
+    const approval = digest({kind, uid, input, keys: fingerprint(env)});
+    return {
+      target, plannedUsd,
+      plan: () => ({...plans.issue(uid, approval), estimatedUsd: plannedUsd, cloudCalls: allowCloud ? 1 : 0}),
+      /** @param {unknown} planId @param {AbortSignal} signal */
+      async run(planId, signal) {
+        plans.redeem(uid, planId, approval);
+        const report = await billed(uid, day, plannedUsd, async () => {
+          /** @type {any} */
+          const value = await race(input, /** @type {any} */ ({env, fetcher, signal}));
+          return {value, calls: allowCloud ? [{observedUsd: value.budget.observedEstimatedUsd, reservedUsd: plannedUsd}] : []};
+        });
+        const [r] = report.results;
+        return {provider: target.provider, model: target.model, status: r.status, text: r.status === 'ok' && r.text?.trim() ? r.text : null, error: r.error ?? null, truncated: isTruncated(r), latencyMs: r.latencyMs ?? null,
+          inputTokens: r.usage?.inputTokens ?? null, outputTokens: r.usage?.outputTokens ?? null, cost: {estimatedUsd: plannedUsd, observedUsd: allowCloud ? report.budget.observedEstimatedUsd : 0}};
+      },
+    };
+  }
+  /** Every key this user has, so none of them can end up in a request elsewhere. @param {string} uid */
+  const secrets = uid => EXECUTABLE_PROVIDER_IDS.map(p => keyOf(uid, p)?.key).filter(k => typeof k === 'string');
   const sourceOf = (/** @type {string} */ uid, /** @type {string} */ provider) => isLocalProvider(provider) ? 'local' : keyOf(uid, provider)?.source ?? null;
 
   return {
-    keyOf, single, billed, fingerprint,
+    keyOf, single, once, secrets, billed, fingerprint,
     /** Dry run: validates, prices and orders. Contacts nobody. @param {string} uid @param {any} body */
     plan(uid, body) {
       const p = prepare(uid, body), {planned} = p.built;

@@ -195,6 +195,10 @@ pre code { padding: 0; background: none; white-space: pre; }
 .verdicts { display: flex; flex-wrap: wrap; gap: 6px 14px; }
 .conflicts { display: grid; gap: 8px; margin-top: 6px; }
 .conflict { display: grid; justify-items: start; gap: 4px; padding: 8px 10px; border-left: 3px solid var(--warn); background: var(--page); overflow-wrap: anywhere; }
+.stack { display: grid; gap: 8px; min-width: 0; }
+.source { display: grid; gap: 4px; }
+.tags { display: flex; flex-wrap: wrap; gap: 4px 6px; }
+.checks { display: flex; flex-wrap: wrap; gap: 6px 18px; }
 .inner { min-width: 0; }
 .inner > summary { padding: 6px 0; font-weight: 600; cursor: pointer; }
 .inner[open] > :not(summary) { margin-bottom: 8px; }
@@ -251,6 +255,7 @@ dialog::backdrop { background: var(--veil); }
 .key-row + .key-row { border-top: 1px solid var(--line); }
 .key-head { font-weight: 600; }
 .notice { padding: 10px 12px; border-radius: var(--r); background: var(--raised); font-size: 13px; }
+.notice.bad { background: none; border: 1px solid var(--bad); }
 .notice.warn { background: none; border: 1px solid var(--warn); }
 .consent-list, .plan-list { font-weight: 600; }
 .table-wrap { overflow-x: auto; }
