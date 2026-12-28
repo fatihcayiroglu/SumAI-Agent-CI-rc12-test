@@ -1,0 +1,185 @@
+# SumAI Agent — Claude takeover progress (RC84 → RC85 → RC86 → RC87 → RC88)
+
+Persistent progress register. Every entry records exact commands, exit codes and counts. Logs are kept outside `package/`.
+
+## Baseline (2026-12-17, branch sumai-agent-rc84 @ a6da8ae, fresh clone)
+
+Environment: Linux x64, Node.js v22.23.5 (cloud container).
+
+| Command (cwd `package/`) | Exit | Result |
+|---|---|---|
+| `node scripts/integrity.mjs` | 0 | `integrity_ok`, 176 files, manifest SHA-256 `d2cd8c3f…7f0f` |
+| `node scripts/test-all.mjs` | 0 | 1137 tests, 1137 pass, 0 fail/cancelled/skipped/todo (13.4 s) |
+| `node scripts/preflight.mjs` | 0 | `offline_preflight_pass` |
+
+## Audit method
+
+All 63 scripts were read. Areas: (1) network/transport/parsing/credentials/resilience, (2) race/judge/combined/routing/cost accounting/history, (3) atomic storage/host lifecycle/integrity/evidence/CI templates, (4) commercial core (plans, license, usage accounting, commercial gate, task orchestrator, payments, cost policy). A finding was accepted only with a runnable reproduction on unmodified RC84 code; every fix has a regression test that fails (or hangs) on RC84 and passes on RC85. Probe scripts are kept outside `package/`.
+
+## RC85 verified fixes (commit on `sumai-agent-rc85`)
+
+| # | Sev | File | Defect (reproduced on RC84) | Regression test |
+|---|---|---|---|---|
+| 1 | P1 | usage-accounting.mjs | Lock wait used a frozen clock: `lockTimeoutMs` never fired; with a live holder `reserve()` hung indefinitely (probe: still waiting after 3 s with `lockTimeoutMs:200`). Staleness never re-evaluated; empty lock from crash = permanent block | rc85-commercial-audit 1–3 |
+| 2 | P1 | usage-accounting.mjs | Lock release unlinked whatever lock existed (could delete another holder's lock); stale reclaim not ownership-checked. Now token-owned; stale lock moved aside and verified before removal | rc85-commercial-audit 4 |
+| 3 | P2 | usage-accounting.mjs | `months: []` accepted (typo checked `raw` instead of `raw.months`) | rc85-commercial-audit 5 |
+| 4 | P1 | cost-policy.mjs | Inherited/polluted prototype values became limits (`Object.create({perTaskLimitUsd:Infinity})` → within_limits) | rc85-commercial-audit 6 |
+| 5 | P1 | license.mjs | Entitlement accepted as active with the clock a year before `issuedAt` (clock rollback). Now `clock_before_issue`, tolerance `maxClockSkewMs` (default 5 min) | rc85-commercial-audit 7 |
+| 6 | P1 | task-orchestrator.mjs | `advanced:false` downgraded a 2-target race (advancedUsed stayed 0) | rc85-commercial-audit 8 |
+| 7 | P1 | task-orchestrator.mjs | `estimateUsd:0` bypassed a $0.01 per-task limit on a priced cloud task; 1 paid call dispatched. Explicit estimate can now only raise the planned one | rc85-commercial-audit 9 |
+| 8 | P2 | task-orchestrator.mjs | Request planned/reserved could differ from request executed (caller mutation during reserve). Now snapshotted once | rc85-commercial-audit 10 |
+| 9 | P2 | commercial-gate.mjs | Commit failure after execution discarded the result | rc85-commercial-audit 11 |
+| 10 | P1 | combined.mjs | Reservation `calls` omitted race retries (calls:3 vs cloudCalls:7); `maxCalls` exceedable | rc85-race-accounting 1 |
+| 11 | P1 | race.mjs | Retried target: earlier failed attempts counted as $0 in observed cost | rc85-race-accounting 2 |
+| 12 | P2 | race.mjs | Retry dispatched after another target opened the provider circuit (e.g. 401) | rc85-race-accounting 3 |
+| 13 | P2 | providers.mjs | `selectCapableTargets` invoked target getters (check/use race: tools granted to llamacpp) | rc85-transport-audit 1 |
+| 14 | P2 | sse.mjs | Abort during a pending read never settled | rc85-transport-audit 2 |
+| 15 | P2 | sse.mjs | Retained chunks aliased reused producer buffers | rc85-transport-audit 3 |
+| 16 | P2 | credentials.mjs | Escaped credential after newline + stray backslash undetected (plan/race accepted it) | rc85-transport-audit 4 |
+| 17 | P2 | atomic-storage.mjs | Failed owner-record write left a permanent `.owner` orphan | rc79-atomic-storage (new test) |
+| 18 | P2 | atomic-storage.mjs | Truncated/reordered cleanup scan deleted only the owner, stranding the temp forever (17 of 40 temps left in natural ext4 order) | rc79-atomic-storage (new test) |
+| 19 | P1 | tests/rc84-commercial-gate.test.mjs | Test-integrity: tamper fixture was a no-op for ~6% of keys (229/4000), so the suite failed randomly. Now flips a bit of R; 0/2000 verify | existing test |
+| 20 | P1 | tests/release.test.mjs | Symlink test could pass against a link-following checker (content mismatch alone rejected it) and fails on unprivileged Windows (EPERM). Now byte-identical link targets; Windows EPERM falls back to a real NTFS junction exercised separately; mechanism reported | existing test (rewritten, still 1 test) |
+
+| 21 | P1 | main-module.mjs (new) + 29 CLI scripts | Entry check compared `import.meta.url` with the URL of `process.argv[1]`; Node loads the main module by real path, so any CLI started through a symlinked directory skipped `main()` and exited 0 with no output. Found by the macOS CI runners (9 host tests failed on all 3; `/var` → `/private/var`); reproduced on Linux with a symlinked `TMPDIR` | rc85-main-module (2 tests) |
+
+Not changed on purpose: an existing assertion requires `commit` after lease expiry to fail with `reservation_missing`; that design was kept.
+
+## RC85 verification (Linux x64, Node.js v22.23.5, 2026-12-17)
+
+| Command (cwd `package/`) | Exit | Result |
+|---|---|---|
+| `node ../tools/regenerate-manifest.mjs . --check` on pristine RC84 | 0 | `manifest_matches` (tool reproduces the RC84 manifest byte-exactly) |
+| `node scripts/integrity.mjs` | 0 | `integrity_ok`, 179 files |
+| `node scripts/test-all.mjs` ×3 | 0,0,0 | 1157 tests, 1157 pass, 0 fail/cancelled/skipped/todo each run |
+| focused rc82/rc84/rc85 suites ×25 | 0 | 0 failing runs |
+| `node scripts/preflight.mjs` | 0 | `offline_preflight_pass` 1.0-rc85 (saved: `verification/rc85-linux-node22-preflight.json`) |
+| `node --expose-gc scripts/memory-gate.mjs` | 0 | `retention_gate_pass`, 1000 rounds, 6000 calls, peak RSS 137788 KiB (synthetic loopback; not a production leak proof) |
+
+## Nine-environment CI (GitHub Actions, workflow `.github/workflows/sumai-rc85-matrix.yml`)
+
+Derived from `package/references/ci-final-template.yml` (same pins, same evidence-run/evidence-collect), plus a push trigger; the private-repo gate is dropped because this repository is public. Action pins verified with `git ls-remote` against their tags (checkout v6.0.3, setup-node v7.0.0, upload-artifact v7.0.0, download-artifact v8.0.1).
+
+| Run | Commit | Result |
+|---|---|---|
+| 50002917782 | e374f0f (1157 tests) | Linux 3/3 and Windows 3/3 full pass (Windows symlink test: file-symlink + junction); macOS 3/3 failed 9 tests each → fix #21 |
+| 50003596785 | 9215e65 (1159 tests) | **9/9 environments 1159/1159**, evidence pairs produced; acceptance job `offline_matrix_consistency_pass`, manifest `a1395a06…00c9d` (saved: `verification/rc85-ci-matrix-summary.json`). macOS runners were arm64, Linux/Windows x64 |
+
+Local after fix #21: `test-all` 1159/1159 with normal and with symlinked `TMPDIR`; integrity_ok 181 files; preflight pass.
+
+## RC86 — owner-authorized fixes for the four P2 findings (branch `sumai-agent-rc86`, base `sumai-agent-rc85` @ 636142d)
+
+The owner authorized architectural changes for the four P2 items (2026-12-17). Each change has new tests that fail on RC85 code (new test files fail at import on RC85; the template-layout test fails on the RC85 template; the gate interaction test fails on RC85 `commercial-gate.mjs`).
+
+| # | Area | Change | Tests |
+|---|---|---|---|
+| 22 | `resilience.mjs` `halfOpenGate` | Per-provider generation and single-use tickets. `allow()` returns a ticket; `record()` rejects a missing, foreign or replayed ticket (`invalid_half_open_ticket`). Every state change (open, probe admitted, probe settled) bumps the generation; a result from an older generation returns `stale:true` and cannot close the circuit or settle the probe. Only the probe's ticket settles half-open. The rc79 test that used untokened calls was updated to pass tickets (authorized design correction, commented). | `rc86-circuit-generation` (6, incl. randomized interleavings) |
+| 23 | `atomic-storage.mjs`, `history.mjs`, `usage-accounting.mjs` | `syncDirectoryDurability` classifies a directory flush as `synced`, `unsupported` (win32: EPERM/EISDIR/EINVAL/EACCES/ENOTSUP/EOPNOTSUPP; POSIX: EINVAL/ENOTSUP/EOPNOTSUPP) or `failed`; EINTR/EAGAIN retried once. Reports carry `directory` and `guarantee` (`crash_durable`/`content_only`) next to the old fields. History now flushes its directory. Usage accounting flushes after every state rename; `failed` throws `usage_durability_failed`, `unsupported` reports `content_only`; results carry `durability`. Where hard links are unsupported (FAT/exFAT), publication falls back to a rename after checking the destination is absent and reports `publication:'checked_rename'`, `exclusive:false`. | `rc86-durability` (7) |
+| 24 | `host-install.mjs`, `host-upgrade.mjs` | Installs stage into a journaled `.sumai-install-XXXXXX` workspace in the project root, fsync each file, verify the staged copy against the source manifest and publish with one rename into a vacant slot (an occupied slot is never replaced; EPERM/EACCES/EBUSY retried while vacant). A failure after publication moves the copy back out of sight. `recoverHostInstall` (CLI `--recover`) rolls a complete verified workspace forward, discards partial ones and leaves foreign content and other hosts' workspaces alone. Upgrades flush their directories and report durability; `recoverHostUpgrade` completes or rolls back an upgrade interrupted between its two renames, using renames only. | `rc86-install-recovery` (11: real child-process crashes at three points, copy faults, rename retries, a competing writer, 4 concurrent installs, upgrade recovery, CLI) |
+| 25 | CI templates | `ci-matrix-template.yml` watched `scripts/**`/`tests/**` and ran `scripts/test-all.mjs` from the checkout root; it now uses the same `package/` layout as the final template and docs. The active workflow is now `sumai-release-matrix.yml` for `sumai-agent-rc*` branches. | `rc52-ci-pins` +1 |
+| 26 | `commercial-gate.mjs` (found in the interaction audit) | After a task ran but failed its success predicate, the gate released the reservation unguarded: a release failure (now also `usage_durability_failed`) hid that the provider had been called. `runCommercialRace` takes this path for a failed race. The error now carries `executed`, `taskId` and `result`, as the commit path already did. | `rc86-interactions` (6) |
+
+Interaction audit (item 5):
+- Usage accounting and gate: a reservation whose durability cannot be confirmed fails before `execute`, so no provider call happens; the reservation stays on disk until its lease ends, so a retry with the same task id returns `already_reserved` instead of running twice. A commit durability failure keeps the result and counts the usage. Platforms without directory flush (Windows) complete normally with `guarantee:'content_only'`.
+- Provider execution: `race.mjs` uses the run-scoped `breaker` in `policy.mjs`, and `recovery.mjs` takes caller-built entries; neither uses `halfOpenGate`, so no stale-completion path exists there. The new gate is exercised against late concurrent completions in `rc86-interactions`.
+- Host lifecycle: `restoreHost` and the lifecycle script reinstall through the new `installHost` (source inside an upgrade workspace is allowed; only a source that contains the project is refused). Install recovery matches only `.sumai-install-*` and leaves `.sumai-upgrade-*` workspaces and their retained releases untouched (tested).
+- Residual, documented: the vacancy check before the publishing rename leaves a narrow race in which another writer's empty directory could be replaced; a cross-device stage (EXDEV) fails closed.
+
+Verification (Linux x64, Node.js v22.23.5, cwd `package/`):
+
+| Command | Exit | Result |
+|---|---|---|
+| `node scripts/integrity.mjs` | 0 | `integrity_ok`, 185 files, manifest `813e61e9…6789` |
+| `node scripts/test-all.mjs` | 0 | 1190 tests, 1190 pass, 0 fail |
+| `TMPDIR=<symlinked dir> node scripts/test-all.mjs` | 0 | 1190/1190 |
+| `node scripts/preflight.mjs` | 0 | `offline_preflight_pass`, version `1.0-rc86` |
+| `node --expose-gc scripts/memory-gate.mjs` | 0 | `retention_gate_pass` |
+| `node --test tests/rc86-*.test.mjs` ×5 | 0 | 30/30 each run |
+
+CI: run 50008729107 at a539d86 (`SumAI release matrix`, one run): **9/9 environments 1190/1190** (macOS arm64, Linux/Windows x64); acceptance `offline_matrix_consistency_pass`, version `1.0-rc86`, manifest `813e61e9…6789`, matching the local manifest (saved: `verification/rc86-ci-matrix-summary.json`).
+
+## RC87 — exclusive publication and product improvements (branch `sumai-agent-rc87`, base `sumai-agent-rc86` @ 704f113)
+
+Owner instructions of 2026-12-17: close the check-then-rename races first, then the eight RC87 product items, as one mission. No live provider calls, payments, publication or stable release.
+
+### Phase 1: publication races
+| # | Finding | Fix | Guarantee reported |
+|---|---|---|---|
+| 26 | `atomic-storage.mjs` FAT/exFAT fallback checked vacancy then renamed; a concurrent writer could be overwritten | `requireExclusive:true` fails closed (`exclusive_publication_unsupported`) without hard links; history `saveNew` uses it | file: `hard_link` → `guaranteed`; otherwise `none` |
+| 27 | `host-install.mjs` and `host-upgrade.mjs` checked an empty slot then renamed | new `exclusive-publish.mjs`: Windows no-replace rename; POSIX `mkdir` claim then rename onto our own empty claim; journal phases; recovery removes only our empty claim | directory: win32 `guaranteed`, POSIX `claimed` |
+| 28 | usage lock could be lost between acquire and state write | lock token re-read right before rename (`usage_lock_lost`) | residual window between check and rename documented |
+
+Reproduction: 13 tests in `rc87-exclusive-publication`, 7 of which fail on RC86 code. One RC86 assertion changed (`rc86-install-recovery`, crash after verified staging: the empty claim is visible on POSIX, absent on Windows), commented as an owner-authorized design correction. Node.js has no `RENAME_NOREPLACE`, so on POSIX a same-user process that deletes our claim and creates an empty directory in the last window cannot be excluded; no data can be replaced.
+
+### Phase 2: product items (audited against the repository first)
+1. Privacy: `privacy-policy.mjs` (`local_only`, `allowlist`, dated operator attestations, requirements). Admission runs before routing, so fallback, retry and judge calls are covered; combined flows require the same policy. Attestations are operator-supplied and not verified by SumAI.
+2. Routing: optional session stickiness (`routing.session.previousTargetId`) with cache-continuity reporting.
+3. Pricing: `pricing.mjs` versioned catalog with source, retrieval date, freshness (`refuse`/`unpriced`) and cached/cache-write/output categories. Unknown categories make the cost unknown, never zero. Estimates are not invoices.
+4. Verification: `schema-check.mjs` bounded JSON Schema subset; `isolated-test.mjs` runs operator test cases against candidate code only with explicit authorization, in a Node permission-model child (no writes, no child processes, reads limited to its directory, cleared environment, time/memory/output limits). Network is denied only where Node has `--allow-net`; otherwise reported `not_restricted` and refused unless acknowledged. On Windows libuv always passes a fixed set of system variables; reported as `cleared_except_windows_system_variables`. Not an OS sandbox. Model-generated commands are never run.
+5. Judge: structured rubric (≤ 8 criteria) with consistency reporting; `judge-calibration.mjs` aggregates verdicts (unanimous/majority/plurality/split) and measures judge accuracy on labelled cases.
+6. Trace export: `trace-export.mjs`, opt-in only, allowlist-built; prompt never exported; response text as SHA-256 + length unless separately opted in; configured keys withheld; exclusive file write.
+7. Web boundaries: `references/web-integration-boundaries.md` and `rc87-web-boundaries` test pin a 17-module portable core. No code moved.
+8. Acceptance: `references/live-acceptance.md` gains the owner-approved controlled beta procedure (privacy/pricing inputs, multi-provider race and judge, invoice reconciliation, agent hosts, stop conditions). Not executed.
+
+Also: `integrity.mjs` inventory bound raised from 200 to 300 files (400 to 600 entries) because RC87 brought the package to 201 files on disk; boundary test added.
+
+### RC87 verification (Linux x64, Node.js v22.23.5)
+| Command | Exit | Result |
+|---|---|---|
+| `node scripts/integrity.mjs` | 0 | `integrity_ok`, 200 files, manifest `29101b1a…49e4` |
+| `node scripts/test-all.mjs` (normal and symlinked TMPDIR) | 0 | 1240/1240, 0 skipped |
+| `node scripts/preflight.mjs` | 0 | `offline_preflight_pass`, version `1.0-rc87` |
+| `node --expose-gc scripts/memory-gate.mjs` | 0 | `retention_gate_pass` |
+| `node --test tests/rc87-*.test.mjs tests/rc86-*.test.mjs` ×5 | 0 | 79/79 each run |
+
+CI: the first three runs exposed three platform issues, all fixed: macOS adds `__CF_USER_TEXT_ENCODING` to every process (test now checks no parent variable leaks); Windows held the temp directory after a timeout kill (now waits for exit, retries, reports cleanup); Windows libuv copies system variables (now reported) and two POSIX-only tests were skipped, which the evidence gate rejects (they now run on every platform). Run 50017983134 at 69aeef7: **9/9 environments 1240/1240**, acceptance `offline_matrix_consistency_pass`, version `1.0-rc87`, manifest matching the local one (saved: `verification/rc87-ci-matrix-summary.json`).
+
+## RC88 — Agensi production readiness (branch `sumai-agent-agensi-readiness`, base `sumai-agent-beta-validation` @ 4ab6f24)
+
+Owner instructions of 2026-12-17: prepare SumAI Agent for Agensi.io as the primary marketplace, keep the Node.js engine, $0 budget, no publication, submission, payments or v1.0.0. The RC87 branch is not modified.
+
+1. Agensi documentation audited (packaging, how-agents-load-skills, mcp-server, tools, security, pricing-your-skill, earnings-and-payouts). Agensi offers no LLM tool, no license/quota/entitlement API and runs each script alone from a temporary file. Details: `agensi/reports/AGENSI-COMPATIBILITY.md`.
+2. Beta finding fixed: `runCommercialTask` in `task-orchestrator.mjs` runs a race and an explicitly approved judge as one logical task, one reservation, one commit (`taskUnits:1`). The judge cost is reserved on a worst-case candidate length so the spend limit holds before the race. 15 tests in `rc88-commercial-task` (old flow 2 units vs new 1; duplicate and concurrent IDs; last advanced slot; partial/total failure and retry; judge failure; interruption and lease recovery; unknown prices; privacy binding).
+3. `trace-export.mjs` gained a CLI (stdin, opt-in, `--save-new` exclusive write); 3 tests.
+4. `agensi/build.mjs` builds `SumAI-Agent-Agensi.zip` deterministically from the single `package/` source tree: 14 self-contained scripts (each inlines its modules verbatim, imports only `node:` built-ins), 5 references, `SKILL.md`, `BUILD-INFO.json` with source hashes. No minification. Features that cannot work under Agensi's one-file execution are excluded with reasons (isolated candidate-code tests, license/usage ledger/commercial gate, host install, evidence and CI tooling). Nothing was removed from the source.
+5. `agensi/tests/agensi-distribution.test.mjs`, 43 tests: reproducibility (incl. a separate process and the committed ZIP), structure and Agensi limits, self-containment, traceability, credential/local-path scan, 27 source-vs-bundle equivalence cases run from isolated temp directories (as .mjs, .js and extensionless), and real loopback HTTP servers on the Ollama and LM Studio ports (race equality, blinded judge, echoed key never printed, local_only makes zero connections).
+6. CI workflow runs on the new branch and adds the Agensi tests and the 12 synthetic beta journeys.
+
+Release: `agensi/release/SumAI-Agent-Agensi.zip`, 1,287,858 bytes, 21 files, SHA-256 `d0899324f49add204d441d637464843392ffebc9aff549dc8bef88f4b981072c` (first build `aac62993…`, 1,287,756 bytes, before the submission round).
+
+### RC88 verification (Linux x64, Node.js v22.23.5)
+| Command | Exit | Result |
+|---|---|---|
+| `node scripts/integrity.mjs` (cwd `package/`) | 0 | `integrity_ok`, 203 files |
+| `node scripts/test-all.mjs` (normal and symlinked TMPDIR) | 0 | 1264/1264, 0 skipped |
+| `node scripts/preflight.mjs` | 0 | `offline_preflight_pass`, `1.0-rc88` |
+| `node --expose-gc scripts/memory-gate.mjs` | 0 | `retention_gate_pass` |
+| `node --test agensi/tests/*.test.mjs` | 0 | 55/55 (43 distribution, 7 submission, 5 commercial) |
+| `node agensi/check-submission.mjs agensi/release/SumAI-Agent-Agensi.zip` | 0 | `submission_checks_pass`, one size-guideline warning |
+| `node --test verification/rc87-beta-journeys.test.mjs` | 0 | 12/12 |
+
+Owner decision (2026-12-17): prices and plans stay unchanged; technical work continues; only the commercial publication decision waits for Agensi's answers, which the owner requests himself. Independent ZIP readers (Info-ZIP, Python) and 5x repeats of the new suites were added to the evidence. CI finding #29: on Windows the suite inside `preflight.mjs` ran past its 120 s budget with every test passing (run 50031059418); budgets raised to 240/270 s within the CI job limit, failures now name their stage; 6 tests in `rc88-evidence-budget`. CI run 50033882574 at 616e925: 9/9 environments 1264/1264 plus 43 Agensi and 12 beta tests, acceptance `offline_matrix_consistency_pass`. Full numbers: `agensi/reports/TEST-RESULTS.md`. Owner decisions (annual price vs whole-percent discount, Founder Lifetime and its 500 cap, Free quotas, no entitlement API, Türkiye payouts via Zoneless USDC): `agensi/reports/COMMERCIAL-COMPATIBILITY.md` and `OWNER-CHECKLIST.md`.
+
+
+Submission round (2026-12-17, after Agensi replied without further technical details). Owner decision: subscription listing is the primary launch option; Free, Pro and Founder stay in the engine; unsupported commercial features documented; nothing published without his approval.
+7. `agensi/check-submission.mjs`: independent pre-submission checker with its own strict ZIP reader (central directory and local headers must agree; ZIP64, encryption, trailing data, overlaps, duplicates and CRC errors refused). 18 checks, each tagged `agensi_docs` or `sumai_policy`. 7 tests in `agensi-submission`.
+8. `agensi/commercial-profile.json`: Pro Monthly $9.99 and Pro Annual $79.99 as one subscription listing (33.27 % yearly discount; $80.32 or $79.12 if Agensi accepts whole percentages only); Free and Founder Lifetime kept for future activation; entitlement checks, quota enforcement, sales cap, licence keys, several pricing models per listing and usage pricing listed as not supported on Agensi. `plans.mjs` unchanged. 5 tests in `agensi-commercial`.
+9. `BUILD-INFO.json` also records the SKILL.md hash; the buyer-facing SKILL.md no longer talks about internal acceptance status.
+10. CI run 50051943458 at 748dae5: 9/9 environments 1264 + 55 + 12, `check-submission` pass everywhere, acceptance `offline_matrix_consistency_pass`.
+
+Readiness: verified functionality and simulated acceptance done; ZIP meets the published packaging rules. Not done: acceptance on the Agensi runtime, marketplace approval, commercial launch. Nothing submitted or published.
+
+
+Native Agensi integration audit (2026-12-18, branch `sumai-agent-agensi-native-audit` from 4cef460, not merged). Official Agensi pages show no language-model tool; Agensi states it does not route chat models. No native mode was built or advertised; the engine's `agensi` provider stays a closed boundary. Added `agensi/native-integration.json`, `NATIVE-INTEGRATION-AUDIT.md`, 4 tests (`agensi-native`), listing sections on costs and "Agensi tools: none", and a checklist item: remove any tool Agensi's upload scan adds. `package/` and the ZIP unchanged. Local: 1264/1264, 59/59 Agensi, 12/12 beta.
+
+## Open backlog
+
+- Owner: the handoff calls this repository private, but GitHub reports it public. The final acceptance template is gated to private repositories.
+- Resolved in RC86: the four RC85 P2 items (CI template layout, half-open stale completions, install crash atomicity, history directory sync and hard-link-only publication); see #22–#25.
+- Resolved in RC87: #26–#28 (publication races).
+- Resolved in RC88: commercial race plus judge counted as two task units.
+- Known limits (documented, not defects): Node.js cannot flush a directory on Windows, so durability there is reported `content_only`; POSIX directory publication is `claimed`, not `guaranteed`; usage-lock residual window; isolated tests are not an OS sandbox and cannot block network on runtimes without `--allow-net`.
+- External gates (owner approval required): live providers, real host discovery (Claude Code/Codex/Cursor), Agensi, live payments, Türkiye payment/tax, license/legal, marketplace publication, v1.0.0.
+
+## Next action
+RC88 is verified locally and on the CI matrix (see TEST-RESULTS.md). The Agensi ZIP is built and reproducible but not installed on Agensi, not submitted and not published. What is left needs the owner: pricing decisions for Agensi, the Agensi account and payout method, real Agensi runtime acceptance, live BYOK acceptance with a budget, submission, and v1.0.0. See `agensi/reports/OWNER-CHECKLIST.md`.
