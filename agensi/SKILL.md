@@ -83,3 +83,16 @@ If the user separately requests synthesis, select the actual reviewer texts, pre
 When the user has independently established references, use numeric or `check:{"kind":"exact-text","accepted":["one","another accepted answer"]}` in the approved race request. Exact-text is case sensitive after trimming, not substring matching. This check is local: accepted values are not sent to providers. The plan exposes the type and count only. A wrong majority cannot make an otherwise ineligible response win. The `referenceAgreement` record reports exact shared mismatches, coverage and whether the same wrong answer was a majority or unanimity among complete responses. Incomplete/not-called responses are not votes. Reference matches do not establish general truth; syntax checks are not correctness references.
 
 Use `node scripts/quality-audit.mjs` on stdin `{"task":"math","evaluation":{…},"minSamples":10}` (see `references/evaluation.md`) to audit supplied race reports against independently labeled exact-text or numeric references. It reports incorrect shared answers, majority/unanimity among complete responses separately from full target coverage, all-case model accuracy, completion and sampling eligibility, descriptive Wilson intervals, and the RC89-compatible `accuracyProfile`. It makes no calls, changes no routing automatically, and does not emit prompt, reference or response texts. Do not treat model votes, generated labels, small samples, or simulated test counts as reliable factual evidence.
+
+## RC92 — difficulty-adaptive model scheduling
+
+For independently labeled evidence grouped by task difficulty, use
+`scripts/accuracy-profile.mjs --difficulty` with JSON `task` and `evaluations` keyed by
+`simple`, `standard`, or `complex`. Choose the difficulty explicitly with the caller and use
+`routing.policy: "difficulty-adaptive"`, `task`, `difficulty`, `difficultyProfiles`,
+explicit integer `minAccuracyPercent` (1–100), and optional `minSamples` (10–200).
+The offline plan uses only that bucket and the descriptive Wilson 95% lower bound.
+It ranks known lower cloud costs first among qualifying models, then weaker measured models
+and insufficient evidence. Show the decision and any unmet threshold. Do not invent labels,
+classify difficulty automatically, or promise future accuracy. Fallback can use other
+approved targets; all privacy and worst-case limits remain binding. See setup and evaluation.

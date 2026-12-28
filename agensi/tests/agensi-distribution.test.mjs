@@ -282,3 +282,25 @@ test('accuracy-cost plan has the same evidence and order in the standalone Agens
   assert.deepEqual(plan.targets.map(t=>t.targetId),['b','a']);
   assert.equal(plan.routing.decision.thresholdMet,true);
 });
+
+test('difficulty-specific builder and route agree between standalone and source',async()=>{
+  const targets=[{id:'a',provider:'ollama',model:'alpha'},{id:'b',provider:'lmstudio',model:'beta'}];
+  const evaluation=(tier,strong)=>({targets,cases:Array.from({length:20},(_,i)=>({id:'q'+i,prompt:tier+' fixture '+i,reference:{kind:'number',expected:42}})),runs:Array.from({length:20},(_,i)=>({caseId:'q'+i,report:{results:targets.map(t=>({targetId:t.id,provider:t.provider,model:t.model,status:'ok',finish:'stop',text:t.id===strong?'42':'41'})),provisionalTargetId:strong}}))});
+  const input={task:'math',evaluations:{simple:evaluation('simple','a'),complex:evaluation('complex','b')}};
+  const options={stdin:JSON.stringify(input)};
+  const [source,bundled]=await Promise.all([runSource('accuracy-profile',['--difficulty'],options),runIsolated('accuracy-profile',['--difficulty'],options)]);
+  assert.equal(source.code,0,source.stdout);assert.equal(bundled.code,0,bundled.stdout);
+  assert.deepEqual(JSON.parse(bundled.stdout),JSON.parse(source.stdout));
+  const {difficultyProfiles}=JSON.parse(bundled.stdout);
+  const request={prompt:'fixture',targets,mode:'fallback',routing:{policy:'difficulty-adaptive',task:'math',difficulty:'complex',difficultyProfiles,minAccuracyPercent:80}};
+  const planOptions={stdin:JSON.stringify(request)};
+  const [a,b]=await Promise.all([runSource('race',['--plan'],planOptions),runIsolated('race',['--plan'],planOptions)]);
+  assert.equal(a.code,0,a.stdout);assert.equal(b.code,0,b.stdout);assert.deepEqual(JSON.parse(a.stdout),JSON.parse(b.stdout));
+  const plan=JSON.parse(b.stdout);assert.deepEqual(plan.targets.map(t=>t.targetId),['b','a']);assert.equal(plan.routing.decision.thresholdMet,true);
+});
+test('standalone refuses missing difficulty evidence just like source',async()=>{
+  const request={...localPair,routing:{policy:'difficulty-adaptive',task:'math',difficulty:'complex',difficultyProfiles:{},minAccuracyPercent:80}};
+  const options={stdin:JSON.stringify(request)};
+  const [a,b]=await Promise.all([runSource('race',['--plan'],options),runIsolated('race',['--plan'],options)]);
+  assert.equal(a.code,1);assert.equal(b.code,1);assert.deepEqual(JSON.parse(a.stdout),JSON.parse(b.stdout));assert.equal(JSON.parse(b.stdout).error,'invalid_routing');
+});

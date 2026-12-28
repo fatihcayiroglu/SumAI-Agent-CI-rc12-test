@@ -1,7 +1,7 @@
 // Offline, reference-grounded quality audit. Consensus is never a correctness oracle.
 // No model calls, network access, generated-code execution, or automatic ranking changes.
 import {evaluate} from './evaluate.mjs';
-import {buildProfile} from './accuracy-profile.mjs';
+import {buildProfile,wilsonInterval95} from './accuracy-profile.mjs';
 import {snapshotRequest,snapshotEnv} from './request-data.mjs';
 import {readInputBytes} from './input-body.mjs';
 import {parseStrictJson} from './strict-json.mjs';
@@ -9,14 +9,6 @@ import {isMainModule} from './main-module.mjs';
 
 const fail=()=>Object.assign(new Error('invalid_quality_audit'),{code:'invalid_quality_audit'});
 const fraction=(n,d)=>d===0?null:n/d;
-const Z=1.959963984540054;
-// Descriptive Wilson interval: inferential interpretation requires representative,
-// independent sampling, which this caller-supplied evaluation cannot establish.
-function wilson(correct,n){
-  const p=correct/n,z2=Z*Z,den=1+z2/n,center=(p+z2/(2*n))/den;
-  const radius=Z*Math.sqrt((p*(1-p)+z2/(4*n))/n)/den;
-  return {lower:Math.max(0,center-radius),upper:Math.min(1,center+radius)};
-}
 
 function caseAudit(detail,report,targetCount){
   const rows=new Map((report?.results??[]).map(r=>[r.targetId,r]));
@@ -77,7 +69,7 @@ export function auditQuality(input,env=process.env){
     models:e.models.map(m=>{
       const attempted=m.correct+m.incorrect+m.incomplete+m.error,complete=m.correct+m.incorrect;
       return {...m,completeRate:fraction(complete,e.caseCount),attempted,
-        observedAccuracyInterval95:wilson(m.correct,e.caseCount),
+        observedAccuracyInterval95:wilsonInterval95(m.correct,e.caseCount),
         evidence:e.caseCount>=minSamples&&attempted>=minSamples?'meets_sample_minimum':'insufficient_samples'};
     }),
     consensus:{comparableCases:comparable.length,insufficientCompleteCases:cases.length-comparable.length,

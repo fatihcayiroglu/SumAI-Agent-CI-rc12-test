@@ -466,3 +466,34 @@ The separately exported commercial orchestration functions `runCommercialDebate`
 A race can take `"check":{"kind":"exact-text","accepted":["Paris","PARIS"]}` alongside the prompt and approved targets. This is a local, case-sensitive comparison of the entire trimmed response; the reference must come from the caller's independently established knowledge, not model consensus. Up to ten distinct nonblank accepted texts, each at most 10000 characters; duplicate trimmed entries, unknown fields, malformed arrays and configured provider credentials are refused. References are not sent to providers. The offline plan reports type, accepted count and local-only check. Existing numeric checks are unchanged. Neither syntax nor schema success establishes factual correctness.
 
 For exact-text and numeric checks, `referenceAgreement` reports complete response and total target counts, full coverage, mismatch count, target IDs grouped by identical trimmed wrong text, and boolean majority/unanimity among complete responses. Groups require two or more complete mismatching answers; missing and truncated responses are excluded. A strict majority is more than half of complete responses. One incorrect answer alone is not consensus. Reference-matching complete answers remain eligible under the existing selection and fallback rules. If no candidate passes, there is no provisional winner. No additional provider calls beyond the pre-approved race plan. Benchmark and history retain exact-text check type/pass flags, not references or answers.
+
+## RC92 — difficulty-adaptive routing (opt-in)
+
+Build independent, difficulty-labeled evaluations using the format in evaluation.md. Run
+`node scripts/accuracy-profile.mjs --difficulty` with `{"task":"math","evaluations":{"simple":{…},"complex":{…}}}`
+on stdin. The output contains `difficultyProfiles` (the existing accuracy-profile schema in each bucket).
+The caller chooses the task and one of `simple`, `standard`, `complex`; neither the engine nor the
+offline builder classifies prompts or claims that a label is correct.
+
+Use the following routing fields on a normal, explicitly approved race request:
+
+- `policy: "difficulty-adaptive"`, `task`, `difficulty`;
+- `difficultyProfiles`: the supplied difficulty-specific profiles (only the selected bucket is ranked);
+- `minAccuracyPercent`: explicitly chosen integer 1–100, applied to the descriptive 95% Wilson **lower bound**;
+- optional `minSamples`: 10–200, default 10, applied to both case count and attempted cases;
+- optional provider capability `requirements` as before.
+
+A missing selected bucket is an error, not permission to use easier cases. Every supplied bucket
+must be valid and match configured model identities and task. The builder rejects identical normalized
+prompts across buckets, but cannot prove independence, correct labeling, or representative sampling.
+The execution API also accepts independently supplied aggregate profiles and cannot authenticate them.
+
+Among sufficiently sampled models whose lower bound meets the explicit threshold, choose lower
+known estimated cloud cost, then stronger bound. Below-threshold models are ordered by stronger
+bound, then cost; insufficient evidence comes last. Unknown prices remain unknown. The threshold
+is not an admission rule: if none meets it, the decision reports that fact and ranks the remaining
+approved targets. Explicit fallback may proceed; parallel dispatch remains parallel. No automatic
+extra dispatch/benchmark, new model, self-escalation, or quality guarantee. Show the plan's decision
+before execution. All pre-existing privacy, consent, output, retry, and worst-case spend limits apply.
+Do not combine this policy with a general accuracy profile, history, task-fit or session stickiness.
+No prompt, reference or profile is transferred to a provider by the router.
