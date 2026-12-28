@@ -1,21 +1,50 @@
-# SumAI Agent 1.0-rc84 — private engineering checkpoint
+# SumAI Agent — 1.0-rc100 release candidate
 
-Latest source imported from the owner's `SumAI-Agent-v1.0-rc84.zip`, preserving the exact extracted byte contents of all 177 files in `package/`. The package is a release candidate, not a published or commercially approved product.
+SumAI Agent is a Node.js multi-model orchestration skill. The maintained engine is in
+`package/`; `agensi/` builds readable, isolated buyer-facing scripts from that same source.
+Use your own explicitly configured local models or provider keys. The project does not
+provide native Agensi model inference, hosted model credits, automatic provider spending or
+a published commercial service.
 
-- ZIP SHA-256: `f1884b85471361bbfe1dd5b9603eed1141eaa837fbf7fa36cab3f06e2d41c3c2` (353,927 bytes).
-- Manifest SHA-256: `d2cd8c3fefa42ac7d5afc7202b211efc342fb7b0158284b411b5c9bed1547f0f`.
-- All 177 Git blob hashes were independently compared with the extracted source; no mismatch.
-- Local Linux x64 / Node.js 24.24.0: **1137/1137 passed, 0 failed/skipped/cancelled/todo**, and offline preflight passed.
-- The original Windows Node.js 26.13.0 report in `package/CHECKPOINT.md`: 1136/1137; one symlink fixture creation EPERM. It still needs Windows verification.
+## Verify this candidate locally
 
-Start in `package/`:
+Node.js 22 or newer; no dependency installation or provider credentials are required for
+the offline checks.
 
 ```sh
+cd package
 node scripts/integrity.mjs
-node scripts/test-all.mjs
 node scripts/preflight.mjs
+node --expose-gc scripts/memory-gate.mjs
+cd ..
+node agensi/build.mjs
+node agensi/check-submission.mjs agensi/release/SumAI-Agent-Agensi.zip
+node agensi/release-audit.mjs
+node --test agensi/tests/*.test.mjs verification/rc87-beta-journeys.test.mjs
 ```
 
-Read [CLAUDE_HANDOFF.md](CLAUDE_HANDOFF.md) for the full autonomous takeover mission and [package/CHECKPOINT.md](package/CHECKPOINT.md) for the previous engineering record. The independently executed offline preflight result is in `verification/rc84-linux-node24-preflight.json`.
+The exact committed marketplace candidate and checksum are
+[`agensi/release/SumAI-Agent-Agensi.zip`](agensi/release/SumAI-Agent-Agensi.zip) and
+[`SumAI-Agent-Agensi.zip.sha256`](agensi/release/SumAI-Agent-Agensi.zip.sha256).
+The archive uses deterministic fixed-code DEFLATE where smaller; standalone scripts remain
+readable source, not obfuscated or packed executable payloads.
 
-The nine-environment matrix, live providers, real host invocation, live payments, marketplace/Agensi integration and owner commercial decisions are still open. No automatic workflow activation, billable model tests, credential transfers or marketplace publication are part of this snapshot. Package files use byte-preserving Git attributes; regenerate their manifest only after deliberate package changes. Keep logs and test artifacts outside `package/`.
+## Release boundaries
+
+- RC99's nine-environment GitHub matrix passed. RC100 is a separate release candidate;
+  consult its own GitHub checks before treating cross-platform validation as complete.
+- The artifact audit checks the package manifest, exact committed ZIP versus source rebuild,
+  checksum, independent bounded ZIP parser, and submission rules. It does not substitute
+  for the full regression, cross-platform matrix or live-provider/marketplace acceptance.
+- The decompressed scripts may still exceed Agensi's 20 KB per-script guideline. Archive
+  compression reduces transfer size, not the amount of JavaScript a buyer's host must load.
+- Marketplace publication, real buyer runtime, live-provider calls, publisher signatures,
+  live payments and commercial approval are distinct owner-controlled gates.
+
+See [Agensi distribution documentation](agensi/README.md),
+[setup and supported request contracts](package/references/setup.md), and
+[the continuous engineering record](TAKEOVER_PROGRESS.md).
+The imported RC84 checkpoint remains documented in
+[CLAUDE_HANDOFF.md](CLAUDE_HANDOFF.md) and [package/CHECKPOINT.md](package/CHECKPOINT.md).
+Package bytes are covered by the deliberate manifest; retain test artifacts outside
+`package/`.
