@@ -1,13 +1,11 @@
 // @ts-check
 // One file per user, written atomically. The file name is a hash of the user id.
-// The previous version's userdata.json is only ever read, never changed: rolling back
-// to the old release finds its data exactly as it left it.
 import {mkdirSync, readFileSync, rmSync} from 'node:fs';
 import {open, rename, rm} from 'node:fs/promises';
 import {createHash, randomBytes} from 'node:crypto';
 import {join} from 'node:path';
 
-const VERSION = 2;
+const VERSION = 1;
 /**
  * @typedef {{provider: string, model: string, outcome: string, latencyMs: number | null}} PerformanceRow
  * @typedef {{task: string, runId: string, observedOn: string, results: PerformanceRow[]}} PerformanceRun
@@ -19,7 +17,6 @@ const VERSION = 2;
  * @typedef {{perRequestUsd: number | null, dailyUsd: number | null}} BudgetSettings
  * @typedef {{
  *   schemaVersion: number,
- *   legacy: {votes: Record<string, number>, totalChats: number, lastSeen: string | null} | null,
  *   totalChats: number,
  *   votes: Record<string, {up: number, down: number}>,
  *   budget: BudgetSettings,
@@ -32,7 +29,7 @@ const VERSION = 2;
  * }} UserRecord
  */
 /** @returns {UserRecord} */
-const blank = () => ({schemaVersion: VERSION, legacy: null, totalChats: 0, votes: {}, budget: {perRequestUsd: null, dailyUsd: null},
+const blank = () => ({schemaVersion: VERSION, totalChats: 0, votes: {}, budget: {perRequestUsd: null, dailyUsd: null},
   custom: null, rates: {}, performance: [], labeled: [], ledger: {}, keys: {}});
 
 /** @param {unknown} e */
@@ -41,19 +38,11 @@ const missing = e => /** @type {NodeJS.ErrnoException} */ (e)?.code === 'ENOENT'
 export class UserStore {
   /** @type {Map<string, {record: UserRecord, dirty: boolean, writing: Promise<void> | null}>} */
   #users = new Map();
-  /** @type {Record<string, any> | null} */
-  #legacy = null;
-  /** @param {{dir: string, legacyFile?: string, maxCached?: number}} options */
-  constructor({dir, legacyFile, maxCached = 500}) {
+  /** @param {{dir: string, maxCached?: number}} options */
+  constructor({dir, maxCached = 500}) {
     this.dir = join(dir, 'users');
     this.maxCached = maxCached;
     mkdirSync(this.dir, {recursive: true, mode: 0o700});
-    if (legacyFile) {
-      try {
-        const raw = JSON.parse(readFileSync(legacyFile, 'utf8'));
-        if (raw && typeof raw === 'object' && !Array.isArray(raw)) this.#legacy = raw;
-      } catch (e) { if (!missing(e)) console.warn(JSON.stringify({event: 'legacy_userdata_unreadable'})); }
-    }
   }
   /** @param {string} uid */
   #path(uid) { return join(this.dir, createHash('sha256').update(uid).digest('hex') + '.json'); }
@@ -67,16 +56,7 @@ export class UserStore {
       // A damaged record must stop here. Starting blank would later overwrite the user's data.
       if (!missing(e)) throw Object.assign(new Error('user_record_unreadable'), {code: 'user_record_unreadable'});
     }
-    const record = blank(), old = this.#legacy && Object.hasOwn(this.#legacy, uid) ? this.#legacy[uid] : null;
-    if (old && typeof old === 'object') {
-      const n = (/** @type {unknown} */ v) => Number.isSafeInteger(v) && /** @type {number} */ (v) >= 0 ? /** @type {number} */ (v) : 0;
-      record.legacy = {
-        votes: Object.fromEntries(['gemini', 'gpt', 'ollama'].map(k => [k, n(old.votes?.[k])])),
-        totalChats: n(old.totalChats), lastSeen: typeof old.lastSeen === 'string' ? old.lastSeen.slice(0, 40) : null,
-      };
-      record.totalChats = record.legacy.totalChats;
-    }
-    return record;
+    return blank();
   }
   /** Do not keep the result across an await; call get() again. @param {string} uid */
   get(uid) {
@@ -120,11 +100,6 @@ export class UserStore {
     if (entry?.writing) await entry.writing.catch(() => {});
     this.#users.delete(uid);
     rmSync(this.#path(uid), {force: true});
-    const record = this.get(uid);
-    // Keep the old release's counters from reappearing after a deletion request.
-    record.legacy = null;
-    record.totalChats = 0;
-    if (this.#legacy && Object.hasOwn(this.#legacy, uid)) await this.save(uid);
   }
   async close() {
     for (const [uid, e] of this.#users) if (e.dirty || e.writing) await this.save(uid);

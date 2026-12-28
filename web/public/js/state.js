@@ -1,5 +1,5 @@
 // @ts-check
-// Browser-side state. Everything saved is kept per signed-in user.
+// Browser-side state. Everything saved is kept per user.
 /** @typedef {{provider: string, model: string}} Model */
 /** @typedef {{role: 'user' | 'assistant', content: string, meta?: any}} Turn */
 /** @typedef {{title: string, time: string, history: Turn[]}} Session */
@@ -14,10 +14,10 @@ const defaults = () => ({
   strategy: 'parallel', policy: 'given-order', difficulty: 'auto', task: 'auto', localOnly: false, retry: false, confirmCost: false,
   maxTokens: 1024, timeoutSec: 60, minAccuracyPercent: 80, maxP95LatencyMs: 20000, maxTargets: 2, consent: [],
 });
-/** @typedef {{uid: string, name: string, photo: string | null, mode: string, me: any, evidence: any, prefs: Prefs, sessions: Session[], session: number, history: Turn[],
+/** @typedef {{uid: string, mode: string, me: any, evidence: any, prefs: Prefs, sessions: Session[], session: number, history: Turn[],
  *   document: {name: string, text: string} | null, image: {file: File, name: string, url: string} | null}} State `me` is the server's view: providers, models, budget. */
 /** @type {State} */
-export const state = {uid: '', name: '', photo: null, mode: 'genel', me: null, evidence: null, prefs: defaults(), sessions: [], session: -1, history: [], document: null, image: null};
+export const state = {uid: '', mode: 'genel', me: null, evidence: null, prefs: defaults(), sessions: [], session: -1, history: [], document: null, image: null};
 /** @param {string} key */
 function read(key) { try { return JSON.parse(localStorage.getItem(key) ?? 'null'); } catch { return null; } }
 /** @param {string} key @param {unknown} value */

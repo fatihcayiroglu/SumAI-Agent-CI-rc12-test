@@ -5,7 +5,7 @@ import {join} from 'node:path';
 import express from 'express';
 import multer from 'multer';
 import {AppError, safeCode} from './errors.mjs';
-import {authenticate} from './auth.mjs';
+import {accessTokens} from './auth.mjs';
 import {rateLimiter, concurrencyGate} from './limits.mjs';
 import {planStore} from './plan-store.mjs';
 import {responseCache} from './response-cache.mjs';
@@ -30,25 +30,23 @@ const CLIENT_CODES = new Set(['cloud_consent_required', 'estimated_budget_exceed
 
 /** @param {{config: import('./config.mjs').Config}} deps @returns {import('express').RequestHandler} */
 function securityHeaders({config}) {
-  const authDomain = `https://${config.firebaseProjectId}.firebaseapp.com`;
+  // Everything the page needs comes from this server, so opening it contacts nobody else.
   const csp = ["default-src 'none'", "base-uri 'none'", "form-action 'none'", "frame-ancestors 'none'", "object-src 'none'",
-    "script-src 'self' https://www.gstatic.com https://apis.google.com", "style-src 'self' https://fonts.googleapis.com", 'font-src https://fonts.gstatic.com',
-    "img-src 'self' data: https://*.googleusercontent.com", "connect-src 'self' https://identitytoolkit.googleapis.com https://securetoken.googleapis.com",
-    `frame-src ${authDomain}`].join('; ');
+    "script-src 'self'", "style-src 'self'", "img-src 'self' data:", "connect-src 'self'"].join('; ');
   return (_req, res, next) => {
     res.set({
-      'Content-Security-Policy': csp, 'X-Content-Type-Options': 'nosniff', 'X-Frame-Options': 'DENY', 'Referrer-Policy': 'strict-origin-when-cross-origin',
-      'Permissions-Policy': 'camera=(), microphone=(), geolocation=()', 'Cross-Origin-Opener-Policy': 'same-origin-allow-popups', 'Cross-Origin-Resource-Policy': 'same-origin',
+      'Content-Security-Policy': csp, 'X-Content-Type-Options': 'nosniff', 'X-Frame-Options': 'DENY', 'Referrer-Policy': 'no-referrer',
+      'Permissions-Policy': 'camera=(), microphone=(), geolocation=()', 'Cross-Origin-Opener-Policy': 'same-origin', 'Cross-Origin-Resource-Policy': 'same-origin',
       ...(config.production ? {'Strict-Transport-Security': 'max-age=31536000'} : {}),
     });
     next();
   };
 }
 /** Tokens travel in a header, so classic CSRF has no cookie to ride on. Foreign origins are still
- * refused, which also protects the account-free local mode. @param {import('./config.mjs').Config} config @returns {import('express').RequestHandler} */
+ * refused. @param {import('./config.mjs').Config} config @returns {import('express').RequestHandler} */
 function sameOrigin(config) {
   return (req, _res, next) => {
-    if (config.authMode === 'local' && !LOOPBACK_HOST.test(req.get('host') ?? '')) throw new AppError('forbidden_host', 403); // DNS rebinding
+    if (!config.users && !LOOPBACK_HOST.test(req.get('host') ?? '')) throw new AppError('forbidden_host', 403); // DNS rebinding
     const origin = req.get('origin');
     if (origin !== undefined) {
       let host = null;
@@ -60,11 +58,10 @@ function sameOrigin(config) {
 }
 
 /**
- * @param {{config: import('./config.mjs').Config, fetcher?: typeof fetch, now?: () => number,
- *   keyFor?: (kid: string) => Promise<import('node:crypto').KeyObject | null>, log?: (entry: Record<string, unknown>) => void}} options
+ * @param {{config: import('./config.mjs').Config, fetcher?: typeof fetch, now?: () => number, log?: (entry: Record<string, unknown>) => void}} options
  */
-export function createApp({config, fetcher, now = Date.now, keyFor, log = entry => console.log(JSON.stringify(entry))}) {
-  const store = new UserStore({dir: config.dataDir, legacyFile: config.legacyFile});
+export function createApp({config, fetcher, now = Date.now, log = entry => console.log(JSON.stringify(entry))}) {
+  const access = accessTokens(config), store = new UserStore({dir: config.dataDir});
   const vault = keyVault({store, vaultKey: config.vaultKey, now});
   const plans = planStore({ttlMs: config.planTtlMs, now}), cache = responseCache({ttlMs: config.cacheTtlMs, now}), incidents = incidentLog({now});
   const service = chatService({config, store, vault, plans, cache, incidents, fetcher, now});
@@ -84,8 +81,7 @@ export function createApp({config, fetcher, now = Date.now, keyFor, log = entry 
   const api = express.Router();
   api.use((req, res, next) => { res.set('Cache-Control', 'no-store'); perIp(req.ip ?? 'unknown'); next(); });
   api.use(sameOrigin(config));
-  api.get('/config', (_req, res) => { res.json({authMode: config.authMode, engine: release.version}); });
-  api.use(authenticate(config, {keyFor, now}));
+  api.use(access.authenticate);
   api.use((_req, res, next) => { perUser(res.locals.uid); next(); });
   const json = express.json({limit: '2mb', strict: true});
 
@@ -121,6 +117,7 @@ export function createApp({config, fetcher, now = Date.now, keyFor, log = entry 
       return entry ? {input: entry.rates.inputUsdPerMillion, output: entry.rates.outputUsdPerMillion, source: entry.source.reference, checkedOn: entry.retrievedAt, own: entry.source.kind === 'operator_entry'} : null;
     };
     res.json({
+      user: uid, engine: release.version,
       providers: EXECUTABLE_PROVIDER_IDS.filter((/** @type {string} */ p) => (config.localModels || !isLocalProvider(p)) && (p !== 'custom' || config.customHosts.length)).map((/** @type {string} */ p) => {
         const key = isLocalProvider(p) ? null : service.keyOf(uid, p);
         return {id: p, label: LABELS[/** @type {'openai'} */ (p)], local: isLocalProvider(p), key: isLocalProvider(p) ? 'not_needed' : key?.source ?? 'missing', kind: PROVIDERS[/** @type {'openai'} */ (p)].kind};
@@ -128,7 +125,7 @@ export function createApp({config, fetcher, now = Date.now, keyFor, log = entry 
       models: modelCatalog(config).map((/** @type {any} */ m) => ({provider: m.provider, model: m.model, label: m.label, default: m.default === true, vision: m.vision === true, shutdownOn: m.shutdownOn ?? null, price: price(m)})),
       rates: user.rates, custom: user.custom, customHosts: config.customHosts, keysPersistent: vault.persistent,
       budget: user.budget, spentTodayUsd: committedUsd(user, utcDay(nowMs)), usageToday: user.ledger[utcDay(nowMs)] ? {calls: user.ledger[utcDay(nowMs)].calls, unpricedCalls: user.ledger[utcDay(nowMs)].unpricedCalls, uncertainCalls: user.ledger[utcDay(nowMs)].uncertainCalls} : {calls: 0, unpricedCalls: 0, uncertainCalls: 0},
-      votes: user.votes, legacyVotes: user.legacy?.votes ?? null, totalChats: user.totalChats,
+      votes: user.votes, totalChats: user.totalChats,
     });
   });
   api.get('/evidence', (_req, res) => { res.json(evidenceSummary(store.get(res.locals.uid), now())); });
@@ -263,7 +260,7 @@ export function createApp({config, fetcher, now = Date.now, keyFor, log = entry 
   app.use(onError);
 
   return {
-    app, store,
+    app, store, localToken: access.single,
     internals: {plans, cache, running},
     async close() { shutdown.abort(); await store.close(); },
   };

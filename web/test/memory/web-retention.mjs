@@ -1,6 +1,6 @@
 // RC103's 6000-call retention gate, repeated through the web server: 1000 rounds of plan and
 // execute over real HTTP, six parallel targets each, several users. The provider transport is a
-// fake. The limits are the ones engine/scripts uses for its own gate.
+// fake. The limits are the ones package/scripts uses for its own gate.
 import assert from 'node:assert/strict';
 import {request, Agent} from 'node:http';
 import {startServer, reply, token} from '../helpers/server.mjs';

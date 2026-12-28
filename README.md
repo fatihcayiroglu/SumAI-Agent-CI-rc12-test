@@ -1,27 +1,55 @@
-# SumAI RC12 — özel GitHub Actions uyumluluk testi
+# SumAI Agent — 1.0-rc103 release candidate
 
-Orijinal RC12 satış adayı ZIP'i payload/ altında, değiştirilmeden saklanıyor. GitHub Actions matrisi Windows, Linux ve macOS üzerinde Node.js 22.24.0, 24.24.0, 26.15.0 ile toplam dokuz iş çalıştırır. Node 27 kapsam dışıdır. Her iş platformu, tam Node sürümünü, SHA-256 özetini ve 343 testin geçmesini doğrular. Bu testler canlı API ve agent testleri değildir.
+SumAI Agent is a Node.js multi-model orchestration skill. The maintained engine is in
+`package/`; `agensi/` builds readable, isolated buyer-facing scripts from that same source.
+[`web/`](web/README.md) is an optional local web app that runs directly on `package/`.
+Use your own explicitly configured local models or provider keys. The project does not
+provide native Agensi model inference, hosted model credits, automatic provider spending or
+a published commercial service.
 
-## Özel test deposunu başlatma (Windows PowerShell / Linux / macOS)
+## Verify this candidate locally
 
-Gereksinimler: Node.js 22+, Git ve GitHub CLI (gh), Git kimliği ve GitHub Actions kullanım hakkı. Özel depoda Actions dakika kotası veya ücret uygulanabilir; çalıştırmadan önce hesabınızın kotasını kontrol edin. GitHub CLI ile giriş yapın (`gh auth login --hostname github.com`).
+Node.js 22 or newer; no dependency installation or provider credentials are required for
+the offline checks.
 
-Arşivi açın, bu dizine geçin. Önce yalnızca plan:
-
+```sh
+cd package
+node scripts/integrity.mjs
+node scripts/preflight.mjs
+node --expose-gc scripts/memory-gate.mjs
+# Optional longer native loopback diagnostic (12,000 requests)
+node --expose-gc scripts/memory-gate.mjs --extended-native-diagnostic
+cd ..
+node agensi/build.mjs
+node agensi/check-submission.mjs agensi/release/SumAI-Agent-Agensi.zip
+node agensi/release-audit.mjs
+node --test agensi/tests/*.test.mjs verification/rc87-beta-journeys.test.mjs
 ```
-node start-private-ci.mjs fatihcayiroglu/SumAI-Agent-CI-rc12
-```
 
-Yeni özel depo oluşturup kodu yüklemeyi ve Actions kullanımını kabul ediyorsanız:
+The exact committed marketplace candidate and checksum are
+[`agensi/release/SumAI-Agent-Agensi.zip`](agensi/release/SumAI-Agent-Agensi.zip) and
+[`SumAI-Agent-Agensi.zip.sha256`](agensi/release/SumAI-Agent-Agensi.zip.sha256).
+The archive uses deterministic fixed-code DEFLATE where smaller; standalone scripts remain
+readable source, not obfuscated or packed executable payloads.
 
-```
-node start-private-ci.mjs fatihcayiroglu/SumAI-Agent-CI-rc12 --execute
-```
+## Release boundaries
 
-Var olan depoyu yeniden kullanmaz; açık depoya yükleme yapmaz. Yüklemeden önce özel görünürlüğü iki kez denetler. GitHub'da Actions sayfasındaki dokuz işin tamamını ve artifact raporlarını inceleyin. Başlatıcı mevcut SumAI web deposuna dokunmaz. Başlatıcı yalnızca dry-run modunda yerel olarak sınanmıştır; gerçek GitHub yazma işlemi henüz yapılmamıştır. Başarısız oluşturma sonrası boş özel depo kalabilir; kullanıcı incelemelidir. Ticari kaynak kodunu herkese açık depoya yüklemeyin.
+- RC101's nine-environment GitHub matrix passed. RC103 is a separate release candidate;
+  consult its own GitHub checks before treating cross-platform validation as complete.
+- The artifact audit checks the package manifest, exact committed ZIP versus source rebuild,
+  checksum, independent bounded ZIP parser, and submission rules. It does not substitute
+  for the full regression, cross-platform matrix or live-provider/marketplace acceptance.
+- The decompressed scripts may still exceed Agensi's 20 KB per-script guideline. Archive
+  compression reduces transfer size, not the amount of JavaScript a buyer's host must load.
+- RC102 optimizes bounded response diagnostics and strict JSON string scanning without changing candidate semantics. The extended diagnostic reports RSS windows separately; it is not proof of a memory plateau or a replacement for the required evidence gate.
+- RC103 adds opt-in qualified-cost routing: fresh accuracy and operational evidence, known estimates, and explicit call and p95 bounds must all qualify a target before dispatch. Evidence remains caller supplied, not a guarantee.
+- Marketplace publication, real buyer runtime, live-provider calls, publisher signatures,
+  live payments and commercial approval are distinct owner-controlled gates.
 
-## Zorunlu toplu kabul kapısı
-
-`acceptance` işi dokuz matris işinin tamamının başarıyla bitmesini ve her artifact içindeki `archive.json` ile `result.json` raporlarının doğru platform, tam Node sürümü, arşiv özeti, 343/343 sonuç ve sıfır atlanan/iptal edilen/todo test içermesini zorunlu kılar. Tek bir eksik veya başarısız rapor matrisi reddeder. Raporlar imzasızdır; gerçek CI provenance için GitHub Actions run ve job kayıtları da incelenmelidir.
-
-Yerel kontrol: `node --test --test-reporter=tap matrix-gate.test.mjs` (sentetik raporlar, gerçek Windows/macOS testi değildir). GitHub'dan indirilen artifact klasörleri için: `node matrix-gate.mjs ARTIFACT_DIRECTORY`. Bu sürüm yalnızca CI sarmalayıcısını değiştirir; RC12 ürün ZIP'i aynıdır.
+See [Agensi distribution documentation](agensi/README.md),
+[setup and supported request contracts](package/references/setup.md), and
+[the continuous engineering record](TAKEOVER_PROGRESS.md).
+The imported RC84 checkpoint remains documented in
+[CLAUDE_HANDOFF.md](CLAUDE_HANDOFF.md) and [package/CHECKPOINT.md](package/CHECKPOINT.md).
+Package bytes are covered by the deliberate manifest; retain test artifacts outside
+`package/`.

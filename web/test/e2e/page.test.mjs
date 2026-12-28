@@ -1,6 +1,6 @@
 import {after, before, test} from 'node:test';
 import assert from 'node:assert/strict';
-import {startServer, reply, json} from '../helpers/server.mjs';
+import {startServer, reply, json, token} from '../helpers/server.mjs';
 import {openBrowser, allowCloud, ask} from '../helpers/browser.mjs';
 import {PNG} from '../helpers/files.mjs';
 
@@ -9,9 +9,9 @@ before(async () => { web = await openBrowser(); });
 after(() => web.close());
 const site = process.env.SUMAI_E2E_DIST ? {NODE_ENV: 'production'} : {};
 async function open(t, {keys = ['openai', 'gemini', 'deepseek'], page: view, ...options} = {}) {
-  const s = await startServer({mode: 'local', ...options, env: {...site, ...options.env}});
+  const s = await startServer({single: true, ...options, env: {...site, ...options.env}});
   await s.client('x').keys(...keys);
-  const p = await web.page(s.base, view);
+  const p = await web.page(s.base, {...view, token: s.web.localToken});
   t.after(async () => { await p.context.close(); await s.close(); });
   await p.page.locator('.quick-card').first().waitFor();
   return {s, ...p};
@@ -19,7 +19,8 @@ async function open(t, {keys = ['openai', 'gemini', 'deepseek'], page: view, ...
 const answer = page => page.locator('.message.ai .metrics').first().waitFor();
 
 test('nothing leaves without consent; afterwards the answer shows cost, tokens, time, reason and missing evidence', async t => {
-  const {s, page, problems} = await open(t);
+  const {s, page, problems, outside} = await open(t);
+  assert.ok(!page.url().includes('token'), 'the token leaves the address bar');
   await ask(page, 'Merhaba');
   await page.locator('dialog [data-action=""]').click();
   assert.equal(s.calls.length, 0);
@@ -42,7 +43,14 @@ test('nothing leaves without consent; afterwards the answer shows cost, tokens, 
   await page.keyboard.press('Escape');
   await ask(page, 'Tekrar');
   await page.locator('#consentRemember').waitFor();
-  assert.deepEqual(problems, []);
+  assert.deepEqual([problems, outside], [[], []]);
+});
+test('desktop: sidebar left, conversation beside it, message box at the bottom', async t => {
+  const {page} = await open(t), box = id => page.locator(id).boundingBox(), {width, height} = page.viewportSize();
+  const [side, chat, input] = [await box('#sidebar'), await box('.chat'), await box('.input-row')];
+  assert.deepEqual([side.x, Math.round(side.width), Math.round(side.y + side.height)], [0, 280, height]);
+  assert.deepEqual([Math.round(chat.x), Math.round(chat.x + chat.width), Math.round(chat.y)], [280, width, Math.round(side.y)]);
+  assert.ok(input.width > 600 && input.y + input.height > height - 60 && input.y + input.height <= height);
 });
 test('hostile model output and stored titles stay text', async t => {
   const evil = '<img src=x onerror="window.pwned=1"><script>window.pwned=1</script> [tıkla](javascript:window.pwned=1) **kalın** `<b>`\n```html\n<iframe src=//evil>\n```';
@@ -180,36 +188,29 @@ test('phone: drawer, no sideways scrolling, theme and language survive a reload'
   assert.deepEqual(await page.evaluate(() => [document.documentElement.dataset.theme, document.documentElement.lang, document.querySelector('#strategy').value]), ['light', 'en', 'auto']);
   assert.deepEqual(problems, []);
 });
-test('account mode: login, old chats kept, and the next user sees nothing of the first', async t => {
-  const s = await startServer({env: site}), {page, context, problems} = await web.page(s.base);
+test('several users: access token, saved chats, and the next user sees nothing of the first', async t => {
+  const s = await startServer({env: site}), {page, context} = await web.page(s.base);
   t.after(async () => { await context.close(); await s.close(); });
   await s.client('ayse').keys('openai');
-  // A chat saved by the previous release.
-  await page.evaluate(() => localStorage.setItem('sumai_sessions_ayse', JSON.stringify([{title: 'Eski sohbet', time: '10:15', history: [{role: 'user', content: 'eski soru'}, {role: 'assistant', content: 'eski cevap'}]}])));
-  const login = async (name, password = 'dogru-sifre') => {
-    await page.locator('[data-auth-tab=email]').click();
-    if (await page.locator('#registerForm').isVisible()) await page.locator('#registerForm [data-auth-view=login]').click();
-    await page.locator('#loginForm [name=email]').fill(name + '@example.com');
-    await page.locator('#loginForm [name=password]').fill(password);
-    await page.locator('#loginForm [type=submit]').click();
-  };
-  await login('ayse', 'yanlis-sifre');
-  await page.getByText('E-posta veya şifre hatalı.').waitFor();
-  await login('ayse');
-  await page.getByText('Eski sohbet').click();
-  await page.getByText('eski cevap').waitFor();
-  await ask(page, 'yeni soru');
+  const enter = async value => { await page.locator('#accessInput').fill(value); await page.locator('#accessForm [type=submit]').click(); };
+  await enter('yanlis');
+  await page.getByText('Erişim anahtarı geçersiz.').waitFor();
+  await enter(token('ayse'));
+  await ask(page, 'ayşenin sorusu');
   await allowCloud(page);
   await answer(page);
   assert.deepEqual(s.calls.map(x => x.provider).sort(), ['ollama', 'openai'], 'models without a key start switched off');
+  await page.reload();
+  await page.locator('.hist-item', {hasText: 'ayşenin sorusu'}).click();
+  await page.locator('.message.ai .bubble').waitFor();
   await page.locator('#logoutBtn').click();
   await page.locator('#loginOverlay').waitFor();
-  assert.ok(!(await page.content()).includes('eski cevap'));
-  await login('mehmet');
-  await page.getByText('Merhaba mehmet!').waitFor();
+  assert.ok(!(await page.content()).includes('ayşenin'));
+  assert.ok(!await page.evaluate(() => Object.values(localStorage).join().match(/[0-9a-f]{64}/)), 'signing out removes the token');
+  await enter(token('mehmet'));
   await page.getByText('Henüz geçmiş yok.').waitFor();
-  assert.equal(await page.locator('.model-row .tag.warn').count(), 2, 'the other user\'s key is not his');
-  assert.deepEqual(problems, []);
+  assert.equal(await page.locator('#userName').innerText(), 'mehmet');
+  assert.equal(await page.locator('.model-row .tag.warn').count(), 2, 'the other user\'s key is not available');
 });
 test('models can be added by provider or by exact id', async t => {
   const {page} = await open(t);

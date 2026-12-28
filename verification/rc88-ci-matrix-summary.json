@@ -1,0 +1,76 @@
+{
+  "status": "offline_matrix_consistency_pass",
+  "version": "1.0-rc88",
+  "manifestSha256": "b7a0760bbccf865f09dcacdfe4faf3a014430cb7cd7bcb3eaed8a01462e16cd1",
+  "environments": [
+    {
+      "platform": "win32",
+      "arch": "x64",
+      "node": "22.24.0",
+      "tests": 1264,
+      "calls": 6000
+    },
+    {
+      "platform": "win32",
+      "arch": "x64",
+      "node": "24.24.0",
+      "tests": 1264,
+      "calls": 6000
+    },
+    {
+      "platform": "win32",
+      "arch": "x64",
+      "node": "26.15.0",
+      "tests": 1264,
+      "calls": 6000
+    },
+    {
+      "platform": "linux",
+      "arch": "x64",
+      "node": "22.24.0",
+      "tests": 1264,
+      "calls": 6000
+    },
+    {
+      "platform": "linux",
+      "arch": "x64",
+      "node": "24.24.0",
+      "tests": 1264,
+      "calls": 6000
+    },
+    {
+      "platform": "linux",
+      "arch": "x64",
+      "node": "26.15.0",
+      "tests": 1264,
+      "calls": 6000
+    },
+    {
+      "platform": "darwin",
+      "arch": "arm64",
+      "node": "22.24.0",
+      "tests": 1264,
+      "calls": 6000
+    },
+    {
+      "platform": "darwin",
+      "arch": "arm64",
+      "node": "24.24.0",
+      "tests": 1264,
+      "calls": 6000
+    },
+    {
+      "platform": "darwin",
+      "arch": "arm64",
+      "node": "26.15.0",
+      "tests": 1264,
+      "calls": 6000
+    }
+  ],
+  "tests": 11376,
+  "calls": 54000,
+  "liveProviders": "not_run",
+  "agentHosts": "not_run",
+  "marketplace": "not_verified",
+  "disclaimer": "Unsigned report consistency only. Does not prove execution, provenance, architecture coverage beyond the listed environments, leak absence, live API/agent behavior or commercial approval."
+}

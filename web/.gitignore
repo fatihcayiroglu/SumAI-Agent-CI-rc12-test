@@ -1,8 +1,5 @@
 .env
+!.env.example
 node_modules/
-uploads/
-userdata.json
-*.log
-.DS_Store
 data/
 dist/

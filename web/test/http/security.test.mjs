@@ -1,7 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {generateKeyPairSync} from 'node:crypto';
-import {readFileSync, readdirSync, writeFileSync, mkdtempSync} from 'node:fs';
+import {readFileSync, readdirSync, rmSync, statSync, mkdtempSync} from 'node:fs';
 import {request} from 'node:http';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
@@ -12,17 +11,14 @@ const one = {question: 'Merhaba', targets: [target.openai], consent: consent('op
 const open = async (t, options) => { const s = await startServer(options); t.after(() => s.close()); return s; };
 const vault = {SUMAI_VAULT_KEY: Buffer.alloc(32, 7).toString('base64')};
 
-test('every data route needs a valid Firebase token', async t => {
+test('every data route needs a valid access token', async t => {
   const s = await open(t), anon = s.client(null);
   for (const [method, path] of [['GET', '/api/me'], ['GET', '/api/evidence'], ['POST', '/api/plan'], ['POST', '/api/chat'], ['POST', '/api/judge/plan'], ['POST', '/api/judge'], ['POST', '/api/image/plan'], ['POST', '/api/image'], ['POST', '/api/upload'], ['PUT', '/api/keys/openai'], ['DELETE', '/api/keys/openai'], ['PUT', '/api/settings'], ['POST', '/api/vote'], ['DELETE', '/api/data'], ['GET', '/api/stats?userId=ayse']]) {
     assert.equal((await anon.send(method, path, method === 'GET' || method === 'DELETE' ? undefined : {})).status, 401, `${method} ${path}`);
   }
-  const past = Math.floor(Date.now() / 1000) - 7200, other = generateKeyPairSync('rsa', {modulusLength: 2048}).privateKey;
-  const bad = {
-    expired: token('a', {claims: {exp: past}}), audience: token('a', {claims: {aud: 'baska-proje'}}), issuer: token('a', {claims: {iss: 'https://evil.example'}}), subject: token('', {}), future: token('a', {claims: {iat: past + 90_000}}),
-    signature: token('a', {key: other}), kid: token('a', {header: {kid: 'k2'}}), none: token('a', {header: {alg: 'none'}}), hmac: token('a', {header: {alg: 'HS256'}}), garbage: 'a.b.c',
-  };
+  const good = token('a'), bad = {unknown: 'f'.repeat(64), short: 'abc', prefix: good.slice(0, 40), longer: good + '0', case: good.toUpperCase(), name: 'a', empty: ''};
   for (const [name, value] of Object.entries(bad)) assert.equal((await anon.get('/api/me', {Authorization: 'Bearer ' + value})).status, 401, name);
+  assert.equal((await anon.get('/api/me?token=' + good)).status, 401, 'tokens are not accepted in URLs');
   assert.equal((await s.client('a').get('/api/me')).status, 200);
 });
 test('users cannot see or use each other\'s keys, plans, cache, settings or evidence', async t => {
@@ -122,16 +118,34 @@ test('cross-site requests and foreign hosts are refused', async t => {
   assert.equal((await c.get('/api/me', {Origin: 'null'})).status, 403);
   assert.equal((await c.get('/api/me', {Origin: s.base})).status, 200);
   assert.equal((await c.get('/api/me')).headers.get('access-control-allow-origin'), null);
-  const local = await startServer({mode: 'local'});
+  const local = await startServer({single: true});
   t.after(() => local.close());
-  const raw = headers => new Promise((resolve, reject) => { request(local.base + '/api/me', {headers}, r => { r.resume(); resolve(r.statusCode); }).on('error', reject).end(); });
+  const raw = headers => new Promise((resolve, reject) => { request(local.base + '/api/me', {headers: {Authorization: 'Bearer ' + local.web.localToken, ...headers}}, r => { r.resume(); resolve(r.statusCode); }).on('error', reject).end(); });
   assert.equal(await raw({Host: 'evil.example'}), 403, 'DNS rebinding');
   assert.equal(await raw({'Sec-Fetch-Site': 'cross-site'}), 403);
   assert.equal(await raw({}), 200);
+  assert.equal(await raw({Authorization: ''}), 401, 'other programs on this machine need the token too');
 });
-test('account-free mode cannot be exposed to the network', () => {
-  assert.throws(() => loadConfig({SUMAI_AUTH_MODE: 'local', HOST: '0.0.0.0'}), /loopback/);
+test('unsafe configurations are refused', () => {
+  assert.throws(() => loadConfig({HOST: '0.0.0.0'}), /requires SUMAI_WEB_USERS/);
   assert.throws(() => loadConfig({SUMAI_VAULT_KEY: 'kisa'}), /32 random bytes/);
+  const k = 'k'.repeat(32);
+  for (const raw of ['ayse', 'ayse:kisa', `ayse:${k},ayse:${k}x`, `ayse:${k},mehmet:${k}`, `a/b:${k}`, `ayse:${k}:x`]) assert.throws(() => loadConfig({SUMAI_WEB_USERS: raw}), /SUMAI_WEB_USERS/, raw);
+  assert.equal(loadConfig({}).host, '127.0.0.1');
+  assert.deepEqual(loadConfig({HOST: '0.0.0.0', SUMAI_WEB_USERS: `ayse:${k}`}).users, {ayse: k});
+});
+test('the single user\'s token is random, private and survives a restart', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'sumai-token-')), first = await startServer({single: true, dir}), other = await startServer({single: true});
+  t.after(() => rmSync(dir, {recursive: true, force: true}));
+  await other.close();
+  assert.match(first.web.localToken, /^[A-Za-z0-9_-]{43}$/);
+  assert.notEqual(first.web.localToken, other.web.localToken);
+  if (process.platform !== 'win32') assert.equal(statSync(join(dir, 'access-token')).mode & 0o777, 0o600);
+  await first.close({keep: true});
+  const again = await startServer({single: true, dir});
+  assert.equal(again.web.localToken, first.web.localToken);
+  assert.equal((await again.client('local').get('/api/me')).body.user, 'local');
+  await again.close({keep: true});
 });
 test('custom endpoints cannot reach internal or unlisted hosts', async t => {
   const s = await open(t, {env: {SUMAI_CUSTOM_HOSTS: 'llm.example.com,127.0.0.1'}}), c = s.client('ayse');
@@ -179,27 +193,23 @@ test('security headers and static files', async t => {
   assert.equal(page.status, 200);
   assert.ok(!/unsafe-inline|unsafe-eval|\*;/.test(csp));
   assert.match(csp, /frame-ancestors 'none'/);
+  assert.ok(!csp.includes('http'), 'no outside source is allowed');
   assert.equal(page.headers.get('x-content-type-options'), 'nosniff');
   assert.equal(page.headers.get('x-powered-by'), null);
   const html = await page.text();
   assert.ok(!/<script(?![^>]*src=)|\son\w+=|\sstyle=|<style/.test(html), 'no inline script, handler or style');
-  for (const path of ['/.env', '/server.js', '/package.json', '/data/users', '/..%2fpackage.json', '/src/app.mjs', '/userdata.json', '/engine.lock.json']) assert.equal((await fetch(s.base + path)).status, 404, path);
+  for (const path of ['/.env', '/server.mjs', '/package.json', '/data/users', '/..%2fpackage.json', '/src/app.mjs', '/data/access-token', '/../package/SKILL.md']) assert.equal((await fetch(s.base + path)).status, 404, path);
 });
-test('the previous release\'s file is imported read-only and deletion removes the user\'s data', async t => {
-  const dir = mkdtempSync(join(tmpdir(), 'sumai-legacy-')), old = JSON.stringify({ayse: {votes: {gemini: 3, gpt: 1, ollama: 0}, totalChats: 4, lastSeen: '2026-05-01'}});
-  writeFileSync(join(dir, 'userdata.json'), old);
-  const s = await startServer({dir});
-  t.after(() => s.close());
-  const c = await s.client('ayse').keys('openai');
-  assert.equal((await c.get('/api/me')).body.totalChats, 4);
+test('deletion removes everything stored about the user', async t => {
+  const s = await open(t, {env: vault}), c = await s.client('ayse').keys('openai');
   await c.chat(one);
-  assert.equal((await c.get('/api/me')).body.totalChats, 5);
-  assert.equal(readFileSync(join(dir, 'userdata.json'), 'utf8'), old, 'rollback finds the old data untouched');
+  assert.equal((await c.get('/api/me')).body.totalChats, 1);
+  assert.equal(readdirSync(join(s.dataDir, 'users')).length, 1);
   assert.equal((await c.delete('/api/data')).status, 200);
+  assert.equal(readdirSync(join(s.dataDir, 'users')).length, 0);
   const me = (await c.get('/api/me')).body;
   assert.equal(me.totalChats, 0);
   assert.equal(me.providers.find(p => p.id === 'openai').key, 'missing');
-  assert.equal(me.legacyVotes, null);
 });
 test('operator keys can be limited to named users', async t => {
   const s = await open(t, {env: {OPENAI_API_KEY: KEYS.openai, SUMAI_OPERATOR_KEYS: 'ayse'}});

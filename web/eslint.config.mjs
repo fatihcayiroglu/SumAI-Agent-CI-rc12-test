@@ -2,8 +2,7 @@ import js from '@eslint/js';
 import globals from 'globals';
 
 export default [
-  // engine/ is the pinned Agent release; it is verified byte for byte, not edited here.
-  {ignores: ['engine/**', 'dist/**', 'node_modules/**', 'data/**']},
+  {ignores: ['dist/**', 'node_modules/**', 'data/**']},
   js.configs.recommended,
   {
     languageOptions: {ecmaVersion: 2024, sourceType: 'module'},
@@ -17,7 +16,6 @@ export default [
   {files: ['src/**', 'scripts/**', 'test/**', '*.mjs'], languageOptions: {globals: globals.node}},
   // Callbacks in these files run inside the page.
   {files: ['test/e2e/**'], languageOptions: {globals: globals.browser}},
-  {files: ['server.js'], languageOptions: {sourceType: 'commonjs', globals: globals.node}},
   {
     files: ['public/js/**'],
     languageOptions: {globals: globals.browser},

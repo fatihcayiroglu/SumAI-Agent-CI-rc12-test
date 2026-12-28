@@ -13,8 +13,9 @@ export async function start(env = process.env) {
   server.requestTimeout = 60_000;
   await new Promise((resolve, reject) => { server.once('error', reject); server.listen(config.port, config.host, () => resolve(undefined)); });
   const address = /** @type {import('node:net').AddressInfo} */ (server.address());
-  log({event: 'started', url: `http://${config.host}:${address.port}`, engine: release.version, auth: config.authMode, operatorKeys: Object.keys(config.operatorKeys).length, keyStorage: config.vaultKey ? 'encrypted' : 'memory'});
-  if (config.ollamaUrl && !/^http:\/\/(localhost|127\.0\.0\.1):11434\/api\/chat$/.test(config.ollamaUrl)) log({event: 'warning', code: 'ollama_url_ignored', detail: 'RC103 only contacts Ollama at http://127.0.0.1:11434'});
+  log({event: 'started', url: `http://${config.host}:${address.port}`, engine: release.version, users: config.users ? Object.keys(config.users).length : 1, operatorKeys: Object.keys(config.operatorKeys).length, keyStorage: config.vaultKey ? 'encrypted' : 'memory'});
+  // The part after # stays in the browser: it is never sent in a request line or a Referer.
+  if (web.localToken) console.log(`Open http://${config.host}:${address.port}/#token=${web.localToken}`);
   if (config.production && !config.vaultKey) log({event: 'warning', code: 'vault_key_missing', detail: 'User API keys are kept in memory only; set SUMAI_VAULT_KEY to store them encrypted'});
   let stopping = false;
   const stop = async () => {

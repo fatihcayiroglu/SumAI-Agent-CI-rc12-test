@@ -1,0 +1,625 @@
+{
+  "schemaVersion": 1,
+  "scope": "synthetic_loopback_and_in_process_response_processing",
+  "comparison": {
+    "baselineCommit": "6b47a2132ce3c1afeeb76bbd5b333f9ff0340d6c",
+    "baselineVersion": "1.0-rc101",
+    "candidateVersion": "1.0-rc102",
+    "method": "Fresh sequential Node processes on the same Linux x64/Node 24.24.0 environment; one run per gate. No overlapping SumAI jobs during paired retention measurements. Standard fetch policy unchanged."
+  },
+  "standardBaseline": {
+    "status": "retention_gate_pass",
+    "metrics": {
+      "heapUsed": {
+        "baseline": 10793624,
+        "final": 10922056,
+        "growth": 128432,
+        "limit": 8388608,
+        "pass": true
+      },
+      "arrayBuffers": {
+        "baseline": 332145,
+        "final": 332145,
+        "growth": 0,
+        "limit": 8388608,
+        "pass": true
+      },
+      "external": {
+        "baseline": 4631831,
+        "final": 4631831,
+        "growth": 0,
+        "limit": 16777216,
+        "pass": true
+      }
+    },
+    "rssInformational": {
+      "earlyMedian": 166567936,
+      "lateMedian": 181387264,
+      "maxSample": 188588032
+    },
+    "version": "1.0-rc101",
+    "integrity": {
+      "status": "integrity_ok",
+      "files": 223,
+      "manifestSha256": "f82b2285ba467e27b808fb1b0a534986c4a1e6aa5e871fe753b2346f2fb6b60c",
+      "disclaimer": "Unsigned checksum manifest; no authenticity guarantee. Verify against a separately trusted release digest. Run in a stable trusted directory."
+    },
+    "runtime": "v24.24.0",
+    "platform": "linux",
+    "arch": "x64",
+    "rounds": 1000,
+    "calls": 6000,
+    "peakConcurrent": 2,
+    "responseCharacters": 85000,
+    "samples": [
+      {
+        "round": 0,
+        "heapUsed": 8409784,
+        "arrayBuffers": 212403,
+        "external": 4386586,
+        "rss": 51716096
+      },
+      {
+        "round": 100,
+        "heapUsed": 10713752,
+        "arrayBuffers": 332145,
+        "external": 4631831,
+        "rss": 135864320
+      },
+      {
+        "round": 200,
+        "heapUsed": 10748792,
+        "arrayBuffers": 332145,
+        "external": 4631831,
+        "rss": 138686464
+      },
+      {
+        "round": 300,
+        "heapUsed": 10793624,
+        "arrayBuffers": 332145,
+        "external": 4631831,
+        "rss": 166567936
+      },
+      {
+        "round": 400,
+        "heapUsed": 10795928,
+        "arrayBuffers": 332145,
+        "external": 4631831,
+        "rss": 188588032
+      },
+      {
+        "round": 500,
+        "heapUsed": 10841072,
+        "arrayBuffers": 332145,
+        "external": 4631831,
+        "rss": 172060672
+      },
+      {
+        "round": 600,
+        "heapUsed": 10951856,
+        "arrayBuffers": 332145,
+        "external": 4631831,
+        "rss": 180318208
+      },
+      {
+        "round": 700,
+        "heapUsed": 10929640,
+        "arrayBuffers": 332145,
+        "external": 4631831,
+        "rss": 181104640
+      },
+      {
+        "round": 800,
+        "heapUsed": 10922056,
+        "arrayBuffers": 332145,
+        "external": 4631831,
+        "rss": 181235712
+      },
+      {
+        "round": 900,
+        "heapUsed": 10947872,
+        "arrayBuffers": 332145,
+        "external": 4631831,
+        "rss": 181387264
+      },
+      {
+        "round": 1000,
+        "heapUsed": 10511088,
+        "arrayBuffers": 332145,
+        "external": 4631831,
+        "rss": 181649408
+      }
+    ],
+    "p50Ms": 19.54,
+    "p95Ms": 32.7,
+    "peakRssKiB": 184168,
+    "policy": {
+      "rounds": 1000,
+      "interval": 100,
+      "warmup": 200,
+      "heapGrowthBytes": 8388608,
+      "arrayBufferGrowthBytes": 8388608,
+      "externalGrowthBytes": 16777216
+    },
+    "disclaimer": "Synthetic loopback only, forced GC, provisional engineering thresholds. RSS is informational; passing is not proof of leak absence or production capacity."
+  },
+  "standardCandidate": {
+    "status": "retention_gate_pass",
+    "metrics": {
+      "heapUsed": {
+        "baseline": 10793672,
+        "final": 10951520,
+        "growth": 157848,
+        "limit": 8388608,
+        "pass": true
+      },
+      "arrayBuffers": {
+        "baseline": 332145,
+        "final": 332145,
+        "growth": 0,
+        "limit": 8388608,
+        "pass": true
+      },
+      "external": {
+        "baseline": 4631831,
+        "final": 4631831,
+        "growth": 0,
+        "limit": 16777216,
+        "pass": true
+      }
+    },
+    "rssInformational": {
+      "earlyMedian": 155160576,
+      "lateMedian": 180215808,
+      "maxSample": 184541184
+    },
+    "version": "1.0-rc102",
+    "integrity": {
+      "status": "integrity_ok",
+      "files": 224,
+      "manifestSha256": "8eb651903f4aaa81488810320779c28801b69f19336f98832f573fe70aa6a595",
+      "disclaimer": "Unsigned checksum manifest; no authenticity guarantee. Verify against a separately trusted release digest. Run in a stable trusted directory."
+    },
+    "runtime": "v24.24.0",
+    "platform": "linux",
+    "arch": "x64",
+    "rounds": 1000,
+    "calls": 6000,
+    "peakConcurrent": 2,
+    "responseCharacters": 85000,
+    "samples": [
+      {
+        "round": 0,
+        "heapUsed": 8421464,
+        "arrayBuffers": 212403,
+        "external": 4386586,
+        "rss": 51322880
+      },
+      {
+        "round": 100,
+        "heapUsed": 10729456,
+        "arrayBuffers": 332145,
+        "external": 4631831,
+        "rss": 124026880
+      },
+      {
+        "round": 200,
+        "heapUsed": 10795864,
+        "arrayBuffers": 332145,
+        "external": 4631831,
+        "rss": 153718784
+      },
+      {
+        "round": 300,
+        "heapUsed": 10779176,
+        "arrayBuffers": 332145,
+        "external": 4631831,
+        "rss": 155160576
+      },
+      {
+        "round": 400,
+        "heapUsed": 10793672,
+        "arrayBuffers": 332145,
+        "external": 4631831,
+        "rss": 163233792
+      },
+      {
+        "round": 500,
+        "heapUsed": 10836336,
+        "arrayBuffers": 332145,
+        "external": 4631831,
+        "rss": 157933568
+      },
+      {
+        "round": 600,
+        "heapUsed": 10930952,
+        "arrayBuffers": 332145,
+        "external": 4631831,
+        "rss": 171171840
+      },
+      {
+        "round": 700,
+        "heapUsed": 10947240,
+        "arrayBuffers": 332145,
+        "external": 4631831,
+        "rss": 171302912
+      },
+      {
+        "round": 800,
+        "heapUsed": 10960160,
+        "arrayBuffers": 332145,
+        "external": 4631831,
+        "rss": 180084736
+      },
+      {
+        "round": 900,
+        "heapUsed": 10951520,
+        "arrayBuffers": 332145,
+        "external": 4631831,
+        "rss": 180215808
+      },
+      {
+        "round": 1000,
+        "heapUsed": 10496880,
+        "arrayBuffers": 332145,
+        "external": 4631831,
+        "rss": 184541184
+      }
+    ],
+    "p50Ms": 15.16,
+    "p95Ms": 29.62,
+    "peakRssKiB": 180216,
+    "policy": {
+      "rounds": 1000,
+      "interval": 100,
+      "warmup": 200,
+      "heapGrowthBytes": 8388608,
+      "arrayBufferGrowthBytes": 8388608,
+      "externalGrowthBytes": 16777216
+    },
+    "disclaimer": "Synthetic loopback only, forced GC, provisional engineering thresholds. RSS is informational; passing is not proof of leak absence or production capacity."
+  },
+  "extendedNative": {
+    "status": "extended_native_retention_diagnostic_pass",
+    "metrics": {
+      "heapUsed": {
+        "baseline": 10184440,
+        "final": 10327888,
+        "growth": 143448,
+        "limit": 8388608,
+        "pass": true
+      },
+      "arrayBuffers": {
+        "baseline": 277939,
+        "final": 277939,
+        "growth": 0,
+        "limit": 8388608,
+        "pass": true
+      },
+      "external": {
+        "baseline": 4417751,
+        "final": 4417751,
+        "growth": 0,
+        "limit": 16777216,
+        "pass": true
+      }
+    },
+    "rssInformational": {
+      "earlyMedian": 133320704,
+      "lateMedian": 159264768,
+      "maxSample": 168833024,
+      "middleMedian": 150478848,
+      "earlyToLateDelta": 25944064,
+      "middleToLateDelta": 8785920,
+      "lastSamples": [
+        154787840,
+        161189888,
+        159264768
+      ],
+      "lastSpan": 6402048
+    },
+    "version": "1.0-rc102",
+    "integrity": {
+      "status": "integrity_ok",
+      "files": 224,
+      "manifestSha256": "8eb651903f4aaa81488810320779c28801b69f19336f98832f573fe70aa6a595",
+      "disclaimer": "Unsigned checksum manifest; no authenticity guarantee. Verify against a separately trusted release digest. Run in a stable trusted directory."
+    },
+    "runtime": "v24.24.0",
+    "platform": "linux",
+    "arch": "x64",
+    "rounds": 2000,
+    "calls": 12000,
+    "peakConcurrent": 2,
+    "responseCharacters": 85000,
+    "samples": [
+      {
+        "round": 0,
+        "heapUsed": 8421544,
+        "arrayBuffers": 212403,
+        "external": 4386586,
+        "rss": 51499008
+      },
+      {
+        "round": 200,
+        "heapUsed": 10214360,
+        "arrayBuffers": 277939,
+        "external": 4417751,
+        "rss": 117866496
+      },
+      {
+        "round": 400,
+        "heapUsed": 10043472,
+        "arrayBuffers": 277939,
+        "external": 4417751,
+        "rss": 131432448
+      },
+      {
+        "round": 600,
+        "heapUsed": 10186408,
+        "arrayBuffers": 277939,
+        "external": 4417751,
+        "rss": 133320704
+      },
+      {
+        "round": 800,
+        "heapUsed": 10184440,
+        "arrayBuffers": 277939,
+        "external": 4417751,
+        "rss": 168833024
+      },
+      {
+        "round": 1000,
+        "heapUsed": 9752368,
+        "arrayBuffers": 277939,
+        "external": 4417751,
+        "rss": 150478848
+      },
+      {
+        "round": 1200,
+        "heapUsed": 10269896,
+        "arrayBuffers": 277939,
+        "external": 4417751,
+        "rss": 150106112
+      },
+      {
+        "round": 1400,
+        "heapUsed": 10259560,
+        "arrayBuffers": 277939,
+        "external": 4417751,
+        "rss": 151465984
+      },
+      {
+        "round": 1600,
+        "heapUsed": 10303128,
+        "arrayBuffers": 277939,
+        "external": 4417751,
+        "rss": 154787840
+      },
+      {
+        "round": 1800,
+        "heapUsed": 10430144,
+        "arrayBuffers": 277939,
+        "external": 4417751,
+        "rss": 161189888
+      },
+      {
+        "round": 2000,
+        "heapUsed": 10327888,
+        "arrayBuffers": 277939,
+        "external": 4417751,
+        "rss": 159264768
+      }
+    ],
+    "p50Ms": 15.24,
+    "p95Ms": 28.19,
+    "peakRssKiB": 176984,
+    "policy": {
+      "rounds": 2000,
+      "interval": 200,
+      "warmup": 400,
+      "heapGrowthBytes": 8388608,
+      "arrayBufferGrowthBytes": 8388608,
+      "externalGrowthBytes": 16777216
+    },
+    "transport": "native",
+    "cloudCalls": 0,
+    "disclaimer": "Separate local HTTP diagnostic using the same provisional retention thresholds, not a substitute for required fetch-based matrix evidence. Synthetic loopback only, forced GC; RSS window metrics informational; no proof of leak absence, memory plateau or production capacity."
+  },
+  "extendedFetch": {
+    "status": "extended_fetch_retention_diagnostic_pass",
+    "metrics": {
+      "heapUsed": {
+        "baseline": 10974048,
+        "final": 11073992,
+        "growth": 99944,
+        "limit": 8388608,
+        "pass": true
+      },
+      "arrayBuffers": {
+        "baseline": 332145,
+        "final": 332145,
+        "growth": 0,
+        "limit": 8388608,
+        "pass": true
+      },
+      "external": {
+        "baseline": 4631831,
+        "final": 4631831,
+        "growth": 0,
+        "limit": 16777216,
+        "pass": true
+      }
+    },
+    "rssInformational": {
+      "earlyMedian": 142831616,
+      "lateMedian": 162529280,
+      "maxSample": 162734080,
+      "middleMedian": 151244800,
+      "earlyToLateDelta": 19697664,
+      "middleToLateDelta": 11284480,
+      "lastSamples": [
+        162254848,
+        162529280,
+        162734080
+      ],
+      "lastSpan": 479232
+    },
+    "version": "1.0-rc102",
+    "integrity": {
+      "status": "integrity_ok",
+      "files": 224,
+      "manifestSha256": "8eb651903f4aaa81488810320779c28801b69f19336f98832f573fe70aa6a595",
+      "disclaimer": "Unsigned checksum manifest; no authenticity guarantee. Verify against a separately trusted release digest. Run in a stable trusted directory."
+    },
+    "runtime": "v24.24.0",
+    "platform": "linux",
+    "arch": "x64",
+    "rounds": 2000,
+    "calls": 12000,
+    "peakConcurrent": 2,
+    "responseCharacters": 85000,
+    "samples": [
+      {
+        "round": 0,
+        "heapUsed": 8422696,
+        "arrayBuffers": 212403,
+        "external": 4386586,
+        "rss": 51589120
+      },
+      {
+        "round": 200,
+        "heapUsed": 10811792,
+        "arrayBuffers": 332145,
+        "external": 4631831,
+        "rss": 138022912
+      },
+      {
+        "round": 400,
+        "heapUsed": 10842456,
+        "arrayBuffers": 332145,
+        "external": 4631831,
+        "rss": 140210176
+      },
+      {
+        "round": 600,
+        "heapUsed": 10974048,
+        "arrayBuffers": 332145,
+        "external": 4631831,
+        "rss": 142831616
+      },
+      {
+        "round": 800,
+        "heapUsed": 10979016,
+        "arrayBuffers": 332145,
+        "external": 4631831,
+        "rss": 143224832
+      },
+      {
+        "round": 1000,
+        "heapUsed": 10494952,
+        "arrayBuffers": 332145,
+        "external": 4631831,
+        "rss": 151113728
+      },
+      {
+        "round": 1200,
+        "heapUsed": 10523768,
+        "arrayBuffers": 332145,
+        "external": 4631831,
+        "rss": 151244800
+      },
+      {
+        "round": 1400,
+        "heapUsed": 10512616,
+        "arrayBuffers": 332145,
+        "external": 4631831,
+        "rss": 161599488
+      },
+      {
+        "round": 1600,
+        "heapUsed": 11039680,
+        "arrayBuffers": 332145,
+        "external": 4631831,
+        "rss": 162254848
+      },
+      {
+        "round": 1800,
+        "heapUsed": 11073992,
+        "arrayBuffers": 332145,
+        "external": 4631831,
+        "rss": 162529280
+      },
+      {
+        "round": 2000,
+        "heapUsed": 11084704,
+        "arrayBuffers": 332145,
+        "external": 4631831,
+        "rss": 162734080
+      }
+    ],
+    "p50Ms": 13.31,
+    "p95Ms": 21.35,
+    "peakRssKiB": 159060,
+    "policy": {
+      "rounds": 2000,
+      "interval": 200,
+      "warmup": 400,
+      "heapGrowthBytes": 8388608,
+      "arrayBufferGrowthBytes": 8388608,
+      "externalGrowthBytes": 16777216
+    },
+    "transport": "fetch",
+    "cloudCalls": 0,
+    "disclaimer": "Separate local HTTP diagnostic using the same provisional retention thresholds, not a substitute for required fetch-based matrix evidence. Synthetic loopback only, forced GC; RSS window metrics informational; no proof of leak absence, memory plateau or production capacity."
+  },
+  "microbenchmark": {
+    "method": "Identical functions and inputs in same Node process; 30 warmup iterations, six alternating-order batches of 150 invocations, median of per-operation timings; output equality checked. One exploratory measurement; unrelated host load/JIT effects may influence results.",
+    "fixtures": "Six identical 85K-character responses, six varied 85K-character mixed-script responses, dense repeated tokens, BMP/mixed code-point counts, plain and escaped long JSON strings.",
+    "results": [
+      {
+        "name": "identical-prefix comparison",
+        "beforeMs": 1.4153815000000005,
+        "afterMs": 0.2581170733333329,
+        "changePct": -81.76342750464572
+      },
+      {
+        "name": "diverse comparison",
+        "beforeMs": 7.22733233333333,
+        "afterMs": 7.099694046666676,
+        "changePct": -1.7660497785326856
+      },
+      {
+        "name": "dense token comparison",
+        "beforeMs": 2.1734659333333304,
+        "afterMs": 1.6818619200000102,
+        "changePct": -22.618436562259483
+      },
+      {
+        "name": "BMP character count",
+        "beforeMs": 0.9655760133333388,
+        "afterMs": 0.00017980666666214044,
+        "changePct": -99.98137830018774
+      },
+      {
+        "name": "mixed character count",
+        "beforeMs": 0.7512317733333232,
+        "afterMs": 0.35324152666665515,
+        "changePct": -52.97835645325919
+      },
+      {
+        "name": "plain response JSON",
+        "beforeMs": 0.32662763333333716,
+        "afterMs": 0.054141226666664204,
+        "changePct": -83.42417446003081
+      },
+      {
+        "name": "escaped Unicode JSON",
+        "beforeMs": 0.46671895333335367,
+        "afterMs": 0.25755010000000766,
+        "changePct": -44.81687573205267
+      }
+    ]
+  },
+  "disclaimer": "Unsigned local engineering evidence, synthetic data only. Not live inference, verified production capacity, statistical significance, security certification, leak absence or demonstrated RSS plateau. RSS includes allocator and transport state and is informational. Extended results do not satisfy the standard matrix gate."
+}

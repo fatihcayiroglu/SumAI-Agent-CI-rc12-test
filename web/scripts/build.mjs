@@ -24,11 +24,9 @@ writeFileSync(join(out, 'index.html'), html);
 copyFileSync(join(from, 'favicon.svg'), join(out, 'favicon.svg'));
 
 // Nothing that looks like a provider key or the name of a server secret may ship to browsers.
-// The one AIza… value allowed is the public Firebase web identifier from firebase-config.js.
-const publicId = /apiKey: '([^']+)'/.exec(readFileSync(join(from, 'js/firebase-config.js'), 'utf8'))?.[1] ?? '';
-const secret = /sk-[A-Za-z0-9_-]{16,}|AIza[A-Za-z0-9_-]{30,}|gsk_[A-Za-z0-9]{20,}|xai-[A-Za-z0-9]{20,}|-----BEGIN|[A-Z]+_API_KEY|SUMAI_VAULT_KEY/g;
+const secret = /sk-[A-Za-z0-9_-]{16,}|AIza[A-Za-z0-9_-]{30,}|gsk_[A-Za-z0-9]{20,}|xai-[A-Za-z0-9]{20,}|-----BEGIN|[A-Z]+_API_KEY|SUMAI_VAULT_KEY|SUMAI_WEB_USERS/;
 for (const name of readdirSync(out)) {
-  const text = readFileSync(join(out, name), 'utf8'), hit = (text.match(secret) ?? []).find(m => m !== publicId);
+  const text = readFileSync(join(out, name), 'utf8'), hit = secret.test(text);
   if (hit) throw new Error(`secret-like text in ${name}`);
 }
 console.log(names.map(n => `${n} ${readFileSync(join(out, n)).length} bytes`).join('\n'));

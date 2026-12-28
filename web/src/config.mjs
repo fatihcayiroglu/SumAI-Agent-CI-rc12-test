@@ -2,6 +2,7 @@
 import {readFileSync} from 'node:fs';
 import {fileURLToPath} from 'node:url';
 import {join} from 'node:path';
+import {TOKEN} from './auth.mjs';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const json = (/** @type {string} */ path) => JSON.parse(readFileSync(new URL(path, import.meta.url), 'utf8'));
@@ -16,13 +17,22 @@ function integer(raw, fallback, min, max, name) {
 }
 const list = (/** @type {string | undefined} */ raw) => (raw ?? '').split(',').map(s => s.trim()).filter(Boolean);
 
+/** `name:token` pairs, one per person. @param {string | undefined} raw */
+function accessUsers(raw) {
+  const pairs = list(raw).map(entry => entry.split(':'));
+  if (!pairs.length) return null;
+  const users = new Map(pairs.map(([name, token]) => [name, token]));
+  if (users.size !== pairs.length || new Set(users.values()).size !== pairs.length || pairs.some(p => p.length !== 2 || !/^[A-Za-z0-9._-]{1,64}$/.test(p[0]) || !TOKEN.test(p[1]))) {
+    throw new Error('invalid configuration: SUMAI_WEB_USERS needs unique name:token pairs with tokens of at least 32 letters or digits');
+  }
+  return Object.fromEntries(users);
+}
+
 /** @param {Record<string, string | undefined>} env */
 export function loadConfig(env = process.env) {
-  const authMode = env.SUMAI_AUTH_MODE || 'firebase';
-  if (!['firebase', 'local'].includes(authMode)) throw new Error('invalid configuration: SUMAI_AUTH_MODE');
-  const host = env.HOST || (authMode === 'local' ? '127.0.0.1' : '0.0.0.0');
-  // Without accounts there is nothing to separate users, so this mode never leaves the machine.
-  if (authMode === 'local' && !LOOPBACK.has(host)) throw new Error('SUMAI_AUTH_MODE=local requires a loopback HOST');
+  const users = accessUsers(env.SUMAI_WEB_USERS), host = env.HOST || '127.0.0.1';
+  // The single-user token is printed at start, so that mode never leaves the machine.
+  if (!users && !LOOPBACK.has(host)) throw new Error('a HOST outside this machine requires SUMAI_WEB_USERS');
   let vaultKey = null;
   if (env.SUMAI_VAULT_KEY) {
     vaultKey = Buffer.from(env.SUMAI_VAULT_KEY, 'base64');
@@ -30,22 +40,19 @@ export function loadConfig(env = process.env) {
   }
   const customHosts = list(env.SUMAI_CUSTOM_HOSTS);
   return {
-    authMode,
+    users,
     host,
     port: integer(env.PORT, 3000, 0, 65535, 'PORT'),
     trustProxy: integer(env.TRUST_PROXY, 0, 0, 5, 'TRUST_PROXY'),
     production: env.NODE_ENV === 'production',
-    firebaseProjectId: env.FIREBASE_PROJECT_ID || 'sumai-a3051',
     allowedOrigins: list(env.SUMAI_ALLOWED_ORIGINS),
     dataDir: env.SUMAI_DATA_DIR || join(root, 'data'),
-    legacyFile: join(root, 'userdata.json'),
     publicDir: join(root, 'public'),
     distDir: join(root, 'dist'),
     vaultKey,
     customHosts,
     localModels: env.SUMAI_LOCAL_MODELS !== 'off',
     ollamaModel: env.OLLAMA_MODEL || null,
-    ollamaUrl: env.OLLAMA_URL || null,
     operatorKeyUsers: env.SUMAI_OPERATOR_KEYS || 'all',
     /** @type {Record<string, string>} */
     operatorKeys: Object.fromEntries(['OPENAI_API_KEY', 'ANTHROPIC_API_KEY', 'GEMINI_API_KEY', 'DEEPSEEK_API_KEY',

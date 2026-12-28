@@ -1,25 +1,30 @@
-# The copy of web/.github/workflows/ci.yml that runs while the web app is staged in this repository.
-name: SumAI Web
+# Checks for web/, which runs on the engine in package/. The engine's own nine-environment
+# matrix stays in sumai-release-matrix.yml.
+name: SumAI Agent web
 on:
-  pull_request:
-    paths: ['web/**', '.github/workflows/sumai-web.yml']
   workflow_dispatch:
+  pull_request:
+    paths: ['web/**', 'package/**', '.github/workflows/sumai-web.yml']
 permissions:
   contents: read
 concurrency:
-  group: web-${{ github.ref }}
+  group: sumai-web-${{ github.ref }}
   cancel-in-progress: true
 defaults:
   run:
     working-directory: web
 jobs:
   check:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
         node: ['22.24.0', '24.24.0']
+        include:
+          - os: ubuntu-latest
+            node: '26.15.0'
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
         with:
@@ -27,13 +32,14 @@ jobs:
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
           node-version: ${{ matrix.node }}
+          package-manager-cache: false
       - run: npm ci
       - run: npm run audit:deps
       # Engine integrity, lint, types, unit + HTTP + security tests, production build.
       - run: npm run check
       - run: npm run test:memory
   engine:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
@@ -42,9 +48,15 @@ jobs:
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
           node-version: '22.24.0'
+          package-manager-cache: false
       - run: npm run test:engine
+      - name: Agensi distribution is unaffected
+        working-directory: .
+        run: |
+          node --test agensi/tests/*.test.mjs verification/rc87-beta-journeys.test.mjs
+          node agensi/release-audit.mjs
   browser:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
@@ -53,6 +65,7 @@ jobs:
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
           node-version: '22.24.0'
+          package-manager-cache: false
       - run: npm ci
       - run: npx playwright install --with-deps chromium
       - run: npm run test:e2e

@@ -5,23 +5,16 @@ export class ApiError extends Error {
   /** @param {string} code @param {number} status @param {Record<string, any>} [details] */
   constructor(code, status, details = {}) { super(code); this.code = code; this.status = status; this.details = details; }
 }
-/** @type {(force?: boolean) => Promise<string | null>} */
-let tokenSource = async () => null;
-/** @param {typeof tokenSource} source */
-export const useTokens = source => { tokenSource = source; };
+let token = '';
+export const useToken = (/** @type {string} */ value) => { token = value; };
 
 /** @param {string} method @param {string} path @param {any} [body] @param {{signal?: AbortSignal}} [options] @returns {Promise<any>} */
 export async function api(method, path, body, {signal} = {}) {
-  const attempt = async (/** @type {boolean} */ fresh) => {
-    const token = await tokenSource(fresh), form = body instanceof FormData;
-    return fetch(path, {method, credentials: 'omit', cache: 'no-store', signal, headers: {...(token ? {Authorization: 'Bearer ' + token} : {}), ...(body !== undefined && !form ? {'Content-Type': 'application/json'} : {})},
-      ...(body === undefined ? {} : {body: form ? body : JSON.stringify(body)})});
-  };
+  const form = body instanceof FormData;
   let response;
   try {
-    response = await attempt(false);
-    // An expired ID token is refused before any work starts, so one retry with a fresh one is safe.
-    if (response.status === 401) response = await attempt(true);
+    response = await fetch(path, {method, credentials: 'omit', cache: 'no-store', signal, headers: {...(token ? {Authorization: 'Bearer ' + token} : {}), ...(body !== undefined && !form ? {'Content-Type': 'application/json'} : {})},
+      ...(body === undefined ? {} : {body: form ? body : JSON.stringify(body)})});
   } catch (error) {
     if (signal?.aborted) throw new ApiError('cancelled', 0);
     throw error instanceof ApiError ? error : new ApiError('network', 0);

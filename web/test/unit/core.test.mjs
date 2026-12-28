@@ -1,13 +1,12 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdtempSync, readdirSync, readFileSync, writeFileSync, rmSync} from 'node:fs';
+import {existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync, rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {UserStore} from '../../src/store.mjs';
 import {planStore, digest} from '../../src/plan-store.mjs';
 import {rateLimiter, concurrencyGate} from '../../src/limits.mjs';
 import {reserve, settle, committedUsd} from '../../src/ledger.mjs';
-import {googleKeySource} from '../../src/auth.mjs';
 import {incidentLog} from '../../src/incidents.mjs';
 import {strings} from '../../public/js/i18n.js';
 import {loadConfig} from '../../src/config.mjs';
@@ -69,16 +68,10 @@ test('ledger: an unknown bill counts at its estimate', t => {
   assert.equal(committedUsd(user, '2026-12-28'), .6);
   reserve(user, '2026-12-29', 'z', .9);
 });
-test('Google keys: cached, refreshed for a rotation, and not fetched per unknown kid', async () => {
-  let fetches = 0, clock = 0;
-  const {publicKey} = (await import('node:crypto')).generateKeyPairSync('rsa', {modulusLength: 2048});
-  const source = googleKeySource({now: () => clock, fetcher: async () => { fetches++; return new Response(JSON.stringify({keys: [{...publicKey.export({format: 'jwk'}), kid: 'k1'}]}), {headers: {'cache-control': 'max-age=3600'}}); }});
-  assert.ok(await source('k1'));
-  for (let i = 0; i < 20; i++) assert.equal(await source('yok' + i), null);
-  assert.equal(fetches, 1);
-  clock = 3601_000;
-  await source('k1');
-  assert.equal(fetches, 2);
+test('the web app uses the Agent package itself, through one file', () => {
+  const src = new URL('../../src/', import.meta.url), users = readdirSync(src).filter(f => readFileSync(new URL(f, src), 'utf8').includes('package/scripts/'));
+  assert.deepEqual(users, ['engine.mjs']);
+  assert.equal(existsSync(new URL('../../engine', import.meta.url)), false, 'no second copy of the engine');
 });
 test('incidents: a rejected key blocks until replaced, a rate limit until its time', () => {
   let clock = 0;

@@ -10,11 +10,6 @@ const MAX_SHOWN = 120;
 /** @type {{quick: (text: string) => void, consentFor: (providers: string[]) => Promise<any>, refresh: () => Promise<void>, openSettings: (tab: string) => void}} */
 let hooks;
 export const useHooks = (/** @type {typeof hooks} */ h) => { hooks = h; };
-/** @param {'user' | 'ai'} role */
-function avatar(role) {
-  if (role === 'ai') return el('div', {class: 'avatar ai', 'aria-hidden': 'true'}, '✦');
-  return el('div', {class: 'avatar user', 'aria-hidden': 'true'}, state.photo ? el('img', {src: state.photo, alt: '', referrerpolicy: 'no-referrer'}) : (state.name || '?').charAt(0).toUpperCase());
-}
 function wrap() {
   const box = $('messages');
   let inner = box.querySelector('.msg-wrap');
@@ -23,7 +18,7 @@ function wrap() {
 }
 /** @param {'user' | 'ai'} role @param {...(Node | string)} parts */
 function add(role, ...parts) {
-  const inner = wrap(), node = el('div', {class: 'message ' + role}, avatar(role), el('div', {class: 'msg-body'}, ...parts));
+  const inner = wrap(), node = el('div', {class: 'message ' + role}, el('div', {class: 'msg-body'}, ...parts));
   inner.append(node);
   // Long chats: drop the oldest nodes so the page does not grow without limit.
   const shown = inner.querySelectorAll('.message');
@@ -35,11 +30,10 @@ function add(role, ...parts) {
   return node;
 }
 export function showWelcome() {
-  const first = state.name.split(' ')[0];
   $('messages').replaceChildren(el('div', {class: 'msg-wrap'}, el('div', {class: 'welcome', id: 'welcome'},
-    el('div', {class: 'welcome-icon', 'aria-hidden': 'true'}, '✦'), el('h1', null, `${t('hello')} ${first}! ${t('iam')}`), el('p', null, t('welcomeSub')),
-    el('div', {class: 'quick-grid'}, ...['✍️', '📄', '💻', '🧠'].map((icon, i) => el('button', {class: 'quick-card', type: 'button', onclick: () => hooks.quick(t(`q${i + 1}Q`))},
-      el('div', {class: 'qc-icon', 'aria-hidden': 'true'}, icon), el('div', {class: 'qc-title'}, t(`q${i + 1}T`)), el('div', {class: 'qc-sub'}, t(`q${i + 1}S`))))))));
+    el('h1', null, t('welcomeTitle')), el('p', null, t('welcomeSub')),
+    el('div', {class: 'quick-grid'}, ...[1, 2, 3, 4].map(i => el('button', {class: 'quick-card', type: 'button', onclick: () => hooks.quick(t(`q${i}Q`))},
+      el('div', {class: 'qc-title'}, t(`q${i}T`)), el('div', {class: 'qc-sub'}, t(`q${i}S`))))))));
 }
 /** @param {string} text @param {string} [imageUrl] */
 export function showUser(text, imageUrl) {

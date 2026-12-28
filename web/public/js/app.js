@@ -1,8 +1,7 @@
 // @ts-check
 import {$, el, ask, toast} from './dom.js';
 import {t, useLang, currentLang, translate} from './i18n.js';
-import {api, ApiError, explain} from './api.js';
-import {startFirebase} from './auth.js';
+import {api, ApiError, explain, useToken} from './api.js';
 import {state, loadUser, savePrefs, saveSessions, recordSession, provider, modelLabel, modelList, selected, sameModel, keyOf} from './state.js';
 import {usd} from './format.js';
 import {showWelcome, showUser, showTyping, showError, showAnswer, showNoAnswer, showStopped, showHistory, metaOf, useHooks} from './messages.js';
@@ -12,8 +11,6 @@ const POLICIES = ['given-order', 'local-first', 'lowest-estimate', 'observed-per
 const EVIDENCE_POLICIES = new Set(['observed-accuracy', 'accuracy-cost', 'difficulty-adaptive', 'adaptive-cascade', 'qualified-cost']);
 /** @type {AbortController | null} */
 let running = null;
-/** @type {{logout: () => Promise<void>} | null} */
-let session = null;
 const store = (/** @type {string} */ key, /** @type {string} */ value) => { try { localStorage.setItem(key, value); } catch { /* storage blocked */ } };
 
 // ── Appearance ─────────────────────────────────────
@@ -25,7 +22,6 @@ function drawTheme() {
 function setLanguage(/** @type {string} */ next) {
   useLang(next);
   document.documentElement.lang = currentLang();
-  $('langIcon').textContent = currentLang() === 'tr' ? '🇹🇷' : '🇬🇧';
   $('langLabel').textContent = currentLang().toUpperCase();
   translate(document);
   drawTheme();
@@ -303,30 +299,53 @@ function newChat() {
   drawHistory();
   menu(false);
 }
-/** @param {{uid: string, name: string, photo: string | null}} person */
-async function login(person) {
-  if (state.uid === person.uid && state.me) return;
-  loadUser(person.uid);
-  Object.assign(state, {name: person.name, photo: person.photo, me: null, evidence: null});
+const TOKEN_KEY = 'sumai_agent_token';
+/** Checks the token before anything saved for its owner is shown. @param {string} token */
+async function login(token) {
+  useToken(token);
+  const me = await api('GET', '/api/me');
+  store(TOKEN_KEY, token);
+  loadUser(me.user);
+  Object.assign(state, {me, evidence: null});
+  $('engineTag').textContent = me.engine;
+  $('userName').textContent = me.user;
   $('loginOverlay').hidden = true;
-  $('userBox').hidden = false;
-  $('userName').textContent = person.name;
-  $('userAvatar').replaceChildren(person.photo ? el('img', {class: 'user-avatar', src: person.photo, alt: '', referrerpolicy: 'no-referrer'}) : el('div', {class: 'user-avatar-placeholder', 'aria-hidden': 'true'}, person.name.charAt(0).toUpperCase()));
+  $('userBox').hidden = $('engineTag').hidden = false;
   showWelcome();
-  try { await refresh(); } catch (e) { setStatus(false); showError(e); return; }
-  if (state.uid !== person.uid) return;
   drawSidebar();
+  try { await refresh(); } catch (e) { showError(e); }
 }
+/** A link from the server carries the token after #, which browsers never send anywhere. */
+function tokenFromLink() {
+  const found = /^#token=([A-Za-z0-9_-]+)$/.exec(location.hash)?.[1];
+  if (found) history.replaceState(null, '', location.pathname);
+  return found ?? null;
+}
+async function enter(/** @type {string | null} */ token) {
+  try {
+    if (token) { await login(token); return; }
+  } catch (e) {
+    useToken('');
+    if (/** @type {any} */ (e)?.code === 'unauthenticated') forgetToken();
+    $('accessError').textContent = /** @type {any} */ (e)?.code === 'unauthenticated' ? t('accessWrong') : explain(e);
+  }
+  $('loginOverlay').hidden = false;
+  $('accessInput').focus();
+}
+const forgetToken = () => { try { localStorage.removeItem(TOKEN_KEY); } catch { /* storage blocked */ } };
 function logout() {
   running?.abort();
-  // Nothing of this account may stay on screen for the next one.
-  Object.assign(state, {uid: '', name: '', photo: null, me: null, evidence: null, sessions: [], session: -1, history: []});
+  useToken('');
+  forgetToken();
+  $('accessInput').value = $('accessError').textContent = '';
+  // Nothing of this user may stay on screen for the next one.
+  Object.assign(state, {uid: '', me: null, evidence: null, sessions: [], session: -1, history: []});
   removeDocument();
   removeImage();
   $('userInput').value = '';
-  for (const id of ['messages', 'histList', 'modelList', 'statsRows', 'userAvatar']) $(id).replaceChildren();
+  for (const id of ['messages', 'histList', 'modelList', 'statsRows']) $(id).replaceChildren();
   for (const id of ['spendTag', 'userName']) $(id).textContent = '';
-  $('statsPanel').hidden = $('userBox').hidden = true;
+  $('statsPanel').hidden = $('userBox').hidden = $('engineTag').hidden = true;
   for (const d of document.querySelectorAll('dialog')) d.close();
   $('loginOverlay').hidden = false;
 }
@@ -343,7 +362,9 @@ function listen() {
   $('menuBtn').addEventListener('click', () => menu(!$('app').classList.contains('menu-open')));
   $('backdrop').addEventListener('click', () => menu(false));
   $('statusBtn').addEventListener('click', checkStatus);
-  $('logoutBtn').addEventListener('click', () => session?.logout().catch(() => toast(t('connErr'))));
+  $('logoutBtn').addEventListener('click', logout);
+  $('accessForm').addEventListener('submit', (/** @type {SubmitEvent} */ e) => { e.preventDefault(); $('accessError').textContent = ''; enter($('accessInput').value.trim()); });
+  window.addEventListener('hashchange', () => { const token = tokenFromLink(); if (token) { logout(); enter(token); } });
   $('newChatBtn').addEventListener('click', newChat);
   $('addModelBtn').addEventListener('click', () => { if (state.me) openAddModel(); });
   $('localOnly').addEventListener('change', (/** @type {any} */ e) => { state.prefs.localOnly = e.target.checked; savePrefs(); });
@@ -372,11 +393,9 @@ async function start() {
   listen();
   setLanguage(lang ?? 'tr');
   $('statusText').textContent = t('connecting');
-  try {
-    const config = await api('GET', '/api/config');
-    setStatus(true);
-    if (config.authMode === 'local') { $('logoutBtn').hidden = true; await login({uid: 'local-user', name: t('localUser'), photo: null}); } else session = startFirebase({onLogin: login, onLogout: logout});
-  } catch { setStatus(false); $('loginOverlay').hidden = false; $('googleError').textContent = t('connErr'); }
+  let saved = null;
+  try { saved = localStorage.getItem(TOKEN_KEY); } catch { /* storage blocked */ }
+  await Promise.all([checkStatus(), enter(tokenFromLink() ?? saved)]);
   setInterval(() => { if (!document.hidden) checkStatus(); }, 30_000);
 }
 start();
