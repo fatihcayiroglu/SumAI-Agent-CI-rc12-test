@@ -5,6 +5,7 @@
 import {race,planDetails} from './race.mjs';
 import {judge,judgePlanDetails} from './judge.mjs';
 import {combinedPlan,combinedReview} from './combined.mjs';
+import {debatePlan,debate,debateSynthesisPlan,debateSynthesis} from './debate.mjs';
 import {executeGatedTask} from './commercial-gate.mjs';
 import {snapshotRequest,snapshotEnv} from './request-data.mjs';
 import {sumEstimates} from './estimate.mjs';
@@ -130,5 +131,27 @@ export async function runCommercialTask({input,taskId,envelope,licenseOptions,ac
   // The logical task succeeds when the race delivered at least one response; a failed, skipped or
   // abstaining judge is reported in the result and never charges a second unit.
   const gated=await executeGatedTask({taskId,advanced:planned.advanced,envelope,licenseOptions,account,estimateUsd:estimate,spentTodayUsd,spentThisMonthUsd,spendPolicy,approved,feature,execute,success:out=>out.race.status!=='failed'});
+  return {...gated,planned};
+}
+
+// Each explicitly approved debate stage is one advanced logical task, not one
+// unit per reviewer. The separate synthesis phase has its own approval and ID.
+export async function runCommercialDebate({input,taskId,envelope,licenseOptions,account,spendPolicy,approved=false,estimateUsd,spentTodayUsd=0,spentThisMonthUsd=0,feature,env=process.env,debateOptions={}}={}){
+  const {request,environment}=stableRequest(input,env,debatePlan,'invalid_debate_input');
+  const planned=debatePlan(request,environment);
+  const estimate=requireEstimate(estimateUsd,planned.reservation.estimatedUsd);
+  const gated=await executeGatedTask({taskId,advanced:true,envelope,licenseOptions,account,spendPolicy,approved,
+    estimateUsd:estimate,spentTodayUsd,spentThisMonthUsd,feature,execute:()=>debate(request,{...debateOptions,env:environment}),
+    success:out=>['debate_complete','partial_debate'].includes(out.status)});
+  return {...gated,planned};
+}
+
+export async function runCommercialDebateSynthesis({input,taskId,envelope,licenseOptions,account,spendPolicy,approved=false,estimateUsd,spentTodayUsd=0,spentThisMonthUsd=0,feature,env=process.env,debateOptions={}}={}){
+  const {request,environment}=stableRequest(input,env,debateSynthesisPlan,'invalid_debate_input');
+  const planned=debateSynthesisPlan(request,environment);
+  const estimate=requireEstimate(estimateUsd,planned.plannedEstimatedUsd);
+  const gated=await executeGatedTask({taskId,advanced:true,envelope,licenseOptions,account,spendPolicy,approved,
+    estimateUsd:estimate,spentTodayUsd,spentThisMonthUsd,feature,execute:()=>debateSynthesis(request,{...debateOptions,env:environment}),
+    success:out=>out.status==='advisory_verdict'});
   return {...gated,planned};
 }

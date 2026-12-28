@@ -34,7 +34,8 @@ test('the decision record classifies every capability with official evidence',()
 });
 
 test('no shipped file names an Agensi tool id or MCP tool call',()=>{
-  assert.equal(zip.files.size,21);
+  assert.equal(zip.files.size,22);
+  assert.ok(zip.files.has("scripts/debate.mjs"));
   for(const [name,data] of zip.files){const m=data.toString('utf8').match(TOOL_ID);assert.equal(m,null,`${name}: ${m&&m[0]}`);}
   // The pattern itself recognises the documented ids it guards against.
   for(const id of ['agensi:google.serp.maps','agensi:web.search','openrouter.video-gen.seedance-2-5','cloro.ai-search.chatgpt.scrape','google-ai.image-gen.gemini-3-pro-image','run_tool'])assert.match(` ${id} `,TOOL_ID,id);

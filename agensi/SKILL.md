@@ -33,6 +33,7 @@ Every file in `scripts/` is a standalone Node.js ES module that imports only Nod
 |---|---|---|
 | `scripts/race.mjs [--plan]` | Parallel race (default) or `mode:"fallback"` over 1 to 6 approved targets, routing policies, retries, circuit breaker, deterministic checks, privacy policy | `{"prompt":"…","targets":[{"id":"a","provider":"ollama","model":"llama3"}],"allowCloud":false,"maxTokens":256,"timeoutMs":30000}` |
 | `scripts/judge.mjs [--plan]` | One advisory judge call on 2 to 6 labeled candidates from a different provider | see `references/setup.md`, section "Separate advisory LLM judge" |
+| `scripts/debate.mjs` | Two or three separate advisory reviews; optional separately approved synthesis | see `references/setup.md` |
 | `scripts/combined.mjs --plan`, `--review` | Combined reservation for an already completed race plus one judge review; calls only the judge | see `references/setup.md`, section 0.9 |
 | `scripts/acceptance.mjs [--plan \| --execute]`, `scripts/acceptance-batch.mjs` | Single-target acceptance probes the user explicitly approves | see `references/setup.md` |
 | `scripts/doctor.mjs` | Offline runtime and configuration check; prints no secret values | none |
@@ -67,3 +68,10 @@ Add `"privacy":{"mode":"local_only"}` to refuse every cloud target before dispat
 - Scripts are larger than Agensi's 20 KB guideline for script logic because each one embeds the full multi-provider engine instead of loading shared files it cannot read.
 
 See `BUILD-INFO.json` for the SHA-256 of every shipped file and of every source module it was built from.
+
+
+## RC90 — bounded multi-model debate
+
+Only when requested, use `node scripts/debate.mjs --plan` with JSON on stdin for two or three separately configured reviewer providers, distinct from each other and from all candidate providers. Show the entire proposed call and token reservation, estimated cloud cost, providers and candidate text to be transferred; request explicit transfer approval before executing the same request with `--review`. The reviewers receive the same blinded candidate packet, not one another's critiques or the identity map. Report valid/failed review coverage, abstentions and disagreement. Agreement is advisory, not verification, and differing configured providers do not establish backend independence. Unknown charges are never assumed zero; failed calls may be billed. No retry or automatic synthesis occurs.
+
+If the user separately requests synthesis, select the actual reviewer texts, present the new transfer, run `--synthesis-plan` and obtain distinct approval before `--synthesize`. Do not transfer private data or invent reviewer results. A synthesis label refers to a reviewer response, not its original candidate. See `references/setup.md` for request fields. Privacy restrictions and credential screening apply to both stages. No candidate code is executed.
