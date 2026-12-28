@@ -100,3 +100,14 @@ test('Turkish and English have the same texts with the same placeholders, and ev
   assert.ok(used.length > 150);
   for (const key of used) assert.ok(Object.hasOwn(strings.tr, key), 'missing text: ' + key);
 });
+test('store: a write cut off by a crash leaves no rubbish and no damage', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'sumai-crash-')), store = new UserStore({dir});
+  t.after(() => rmSync(dir, {recursive: true, force: true}));
+  store.get('a').totalChats = 3;
+  await store.save('a');
+  const [file] = readdirSync(join(dir, 'users'));
+  writeFileSync(join(dir, 'users', file + '.0123456789ab.tmp'), '{"yar');
+  writeFileSync(join(dir, 'users', 'not.txt'), 'x');
+  assert.equal(new UserStore({dir}).get('a').totalChats, 3);
+  assert.deepEqual(readdirSync(join(dir, 'users')).sort(), [file, 'not.txt'].sort(), 'only its own leftovers are removed');
+});

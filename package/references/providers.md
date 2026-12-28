@@ -30,4 +30,23 @@ Bu belge `scripts/providers.mjs` içindeki tek yetenek kataloğunu ve çalışma
 - `custom` sağlayıcı farklı hizmetlere işaret edebileceği için `history` ve `benchmark` kalıcı kanıt toplamından dışlanır.
 - `doctor.mjs` geriye dönük uyumluluk için yedi tanılama sağlayıcısını (`openai`, `anthropic`, `gemini`, `deepseek`, `groq`, `ollama`, `custom`) korur; yeni katalog sağlayıcıları `providerCatalog()` ile görünür.
 - Agensi için API, MCP metodu, araç kimliği veya faturalama uç noktası **uydurulmamıştır**. Entegrasyon `unverified_boundary` olarak kapalıdır; platform yetenekleri doğrulanana kadar yürütülemez.
-- Tüm sağlayıcı testleri sentetik/mock veya loopback düzeyindedir. Canlı sağlayıcı kabulü yetkili kimlik bilgisi ve bütçe olmadan yapılmamıştır.
+- Paketteki otomatik sağlayıcı testleri sentetik/mock veya loopback düzeyindedir ve canlı sağlayıcı kabulü değildir. Ayrı ve elle yapılan denetimler aşağıdadır.
+
+## RC103 Sözleşme Denetimi (2026-12-28)
+
+İstek ve yanıt biçimleri o gün sağlayıcıların resmî API belgeleriyle karşılaştırıldı. Belgelerdeki örnekler `tests/rc103-provider-contract.test.mjs` içinde **örnek veri** olarak durur.
+
+| Denetim | Kapsam | Sonuç |
+|---|---|---|
+| Gerçek sunucu, bilerek geçersiz anahtar (ücretsiz) | openai, anthropic, gemini, deepseek, mistral, groq, xai, openrouter | Sekizi de `authentication_or_permission` olarak tanındı |
+| Gerçek yerel model | Ollama 0.40, llama.cpp 13731, vLLM 0.32 (CPU) | Yanıt, token sayımı, kesilen yanıt ve zaman aşımı doğrulandı. llama.cpp'de yanıt sırasında kapanan sunucu ve toparlanma da denendi. vLLM'in CPU paketindeki bozuk bir yardımcı işlev yalnızca test kopyasında düzeltildi |
+| Geçerli anahtarla ücretli çağrı | Bulut sağlayıcıları | **Yapılmadı** (anahtar ve harcama onayı yok) |
+| LM Studio, `custom` uç nokta | — | **Gerçek sunucuyla denenmedi** |
+
+- Gemini ve xAI yanlış anahtara 401 yerine 400 döndürür; belgelenmiş işareti taşıyan yanıt `api_key_rejected` olur.
+- `http_402` → `insufficient_balance`: yeniden denenmez, devre kesici hemen açılır.
+- `output_limit_before_text` → `output_limit_reached`: düşünen model token sınırını metin yazmadan bitirmiştir; yeniden denenmez, sınır artırılmalı veya daha hafif model seçilmelidir.
+- `provider_reported_error`: sağlayıcı 200 yanıtının içinde hata bildirmiştir.
+- **xAI maliyeti tahmini aşabilir.** `max_tokens` orada yalnızca görünen metni sınırlar; düşünme tokenları ayrıca faturalanır. SumAI bunları gerçekleşen maliyete ekler ama çağrıdan önce sınırlayamaz.
+- xAI belgeleri artık `api.grok.com` adresini gösterir. `api.x.ai` aynı yanıtı verdiği ve kapatılacağına dair duyuru bulunmadığı için değiştirilmedi.
+- Gemini, önbelleğe yazılan tokenları kullanım bilgisinde bildirmez; bu ücret gerçekleşen maliyette görünmez.

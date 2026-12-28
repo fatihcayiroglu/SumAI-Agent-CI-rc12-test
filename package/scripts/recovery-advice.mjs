@@ -27,7 +27,7 @@ const targetIdentity=t=>identity(t.provider,t.model);
 const audienceIdentity=t=>JSON.stringify([t.id,t.provider,t.model]);
 const finishes=new Set([null,'stop','length','STOP','MAX_TOKENS','end_turn','stop_sequence','max_tokens','tool_calls','refusal','blocked','incomplete']);
 const skipped=new Set(['cancelled','circuit_open','manual_review_required','cooldown_active','probe_not_approved','recovery_probe_limit','cascade_not_permitted','fallback_complete']);
-const errors=/^(http_[1-5][0-9]{2}|timeout|cancelled|request_failed|response_too_large|invalid_json|invalid_response_shape|reported_output_limit_exceeded|empty_body|no_text_response|credential_echo|unsafe_custom_address|unsafe_local_response|unsafe_cloud_response)$/;
+const errors=/^(http_[1-5][0-9]{2}|timeout|cancelled|request_failed|response_too_large|invalid_json|invalid_response_shape|provider_reported_error|output_limit_before_text|api_key_rejected|reported_output_limit_exceeded|empty_body|no_text_response|credential_echo|unsafe_custom_address|unsafe_local_response|unsafe_cloud_response)$/;
 const reserve=c=>({calls:c.limits.reservedOutputTokens/c.maxTokens,cloudCalls:c.cloudCount,outputTokens:c.limits.reservedOutputTokens,estimatedUsd:c.plannedUsd});
 const within=(r,l)=>r.calls<=l.maxCalls&&r.cloudCalls<=l.maxCloudCalls&&r.outputTokens<=l.maxOutputTokens;
 const explicit=r=>object(r)&&Array.isArray(r.targets)&&!Object.hasOwn(r,'providers');

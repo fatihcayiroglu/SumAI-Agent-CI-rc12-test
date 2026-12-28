@@ -1,7 +1,7 @@
 // @ts-check
 import {createHmac, randomBytes} from 'node:crypto';
 import {AppError} from './errors.mjs';
-import {race, judge, judgePlanDetails, cloudFetch, readResponseBytes, parseStrictJson, containsCredential, isComplete, isTruncated, isLocalProvider, sumEstimates} from './engine.mjs';
+import {race, keyRejected, failureCategory, judge, judgePlanDetails, cloudFetch, readResponseBytes, parseStrictJson, containsCredential, isComplete, isTruncated, isLocalProvider, sumEstimates} from './engine.mjs';
 import {parseRequest, buildEngineRequest, engineEnv, consentFor} from './request.mjs';
 import {checkedModel, pricingFor, priceOf, providerInfo} from './catalog.mjs';
 import {assertWithinDailyBudget, reserve, settle, utcDay} from './ledger.mjs';
@@ -233,15 +233,17 @@ export function chatService({config, store, vault, plans, cache, incidents, fetc
           const response = fetcher === fetch ? await cloudFetch('gemini', url, options) : await fetcher(url, options);
           if (!response.ok) {
             error = 'http_' + response.status;
-            category = response.status === 429 ? 'rate_limit_or_quota' : [401, 403].includes(response.status) ? 'authentication_or_permission' : response.status >= 500 ? 'provider_server_error' : 'request_rejected';
             const hint = Number(response.headers.get('retry-after'));
             retryAfterSeconds = Number.isSafeInteger(hint) && hint > 0 && hint <= 604_800 ? hint : null;
-            void response.body?.cancel().catch(() => {});
+            // Google answers a wrong key with 400; the engine knows its documented marker.
+            if (response.status === 400 && await keyRejected({id: 'gemini'}, response, signal)) error = 'api_key_rejected';
+            else void response.body?.cancel().catch(() => {});
+            category = failureCategory(error);
           } else {
             const reply = parseStrictJson(new TextDecoder('utf-8', {fatal: true}).decode(await readResponseBytes(response, signal)));
             const candidate = reply?.candidates?.[0];
             const text = Array.isArray(candidate?.content?.parts) ? candidate.content.parts.filter((/** @type {any} */ x) => !x?.thought && typeof x?.text === 'string').map((/** @type {any} */ x) => x.text).join('\n') : '';
-            if (!text.trim()) error = 'no_text_response';
+            if (!text.trim()) { error = candidate?.finishReason === 'MAX_TOKENS' ? 'output_limit_before_text' : 'no_text_response'; category = failureCategory(error); }
             else if (containsCredential(text, [key])) { error = 'credential_echo'; category = 'security_rejection'; }
             else {
               const u = reply.usageMetadata, inputTokens = Number.isSafeInteger(u?.promptTokenCount) ? u.promptTokenCount : null;

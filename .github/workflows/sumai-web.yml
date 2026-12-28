@@ -38,6 +38,8 @@ jobs:
       # Engine integrity, lint, types, unit + HTTP + security tests, production build.
       - run: npm run check
       - run: npm run test:memory
+      # The platform's own double-click file: first installation, second start, restart, update.
+      - run: npm run test:launcher
   engine:
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -55,7 +57,7 @@ jobs:
         run: |
           node --test agensi/tests/*.test.mjs verification/rc87-beta-journeys.test.mjs
           node agensi/release-audit.mjs
-  browser:
+  endurance:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -67,7 +69,29 @@ jobs:
           node-version: '22.24.0'
           package-manager-cache: false
       - run: npm ci
-      - run: npx playwright install --with-deps chromium
+      - run: npm run test:memory:long
+      - name: The engine alone, 12000 calls
+        working-directory: package
+        run: node --expose-gc scripts/memory-gate.mjs --extended-fetch-diagnostic
+  browser:
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, firefox, webkit]
+    env:
+      SUMAI_E2E_BROWSER: ${{ matrix.browser }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: '22.24.0'
+          package-manager-cache: false
+      - run: npm ci
+      - run: npx playwright install --with-deps ${{ matrix.browser }}
       - run: npm run test:e2e
       - name: The same tests against the production build
         run: npm run build && npm run test:e2e

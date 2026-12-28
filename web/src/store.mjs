@@ -1,11 +1,11 @@
 // @ts-check
 // One file per user, written atomically. The file name is a hash of the user id.
-import {mkdirSync, readFileSync, rmSync} from 'node:fs';
+import {mkdirSync, readFileSync, readdirSync, rmSync} from 'node:fs';
 import {open, rename, rm} from 'node:fs/promises';
 import {createHash, randomBytes} from 'node:crypto';
 import {join} from 'node:path';
 
-const VERSION = 1;
+const VERSION = 1, LEFTOVER = /^[0-9a-f]{64}\.json\.[0-9a-f]{12}\.tmp$/;
 /**
  * @typedef {{provider: string, model: string, outcome: string, latencyMs: number | null}} PerformanceRow
  * @typedef {{task: string, runId: string, observedOn: string, results: PerformanceRow[]}} PerformanceRun
@@ -32,6 +32,16 @@ const VERSION = 1;
 const blank = () => ({schemaVersion: VERSION, totalChats: 0, votes: {}, budget: {perRequestUsd: null, dailyUsd: null},
   custom: null, rates: {}, performance: [], labeled: [], ledger: {}, keys: {}});
 
+/** Windows refuses a rename for a moment while a virus scanner or indexer has the file open.
+ * @param {string} from @param {string} to */
+async function replace(from, to) {
+  for (let tries = 0; ; tries++) {
+    try { await rename(from, to); return; } catch (e) {
+      if (tries >= 6 || !['EPERM', 'EACCES', 'EBUSY'].includes(/** @type {NodeJS.ErrnoException} */ (e)?.code ?? '')) throw e;
+      await new Promise(resolve => setTimeout(resolve, 20 * 2 ** tries));
+    }
+  }
+}
 /** @param {unknown} e */
 const missing = e => /** @type {NodeJS.ErrnoException} */ (e)?.code === 'ENOENT';
 
@@ -43,6 +53,8 @@ export class UserStore {
     this.dir = join(dir, 'users');
     this.maxCached = maxCached;
     mkdirSync(this.dir, {recursive: true, mode: 0o700});
+    // Left behind only when the process died during a write; the record itself is intact.
+    for (const name of readdirSync(this.dir)) if (LEFTOVER.test(name)) rmSync(join(this.dir, name), {force: true});
   }
   /** @param {string} uid */
   #path(uid) { return join(this.dir, createHash('sha256').update(uid).digest('hex') + '.json'); }
@@ -91,7 +103,7 @@ export class UserStore {
     try {
       const file = await open(temp, 'wx', 0o600);
       try { await file.writeFile(body); await file.sync(); } finally { await file.close(); }
-      await rename(temp, path);
+      await replace(temp, path);
     } catch (e) { await rm(temp, {force: true}); throw e; }
   }
   /** Removes everything this version stored about a user. @param {string} uid */

@@ -1,5 +1,5 @@
 // @ts-check
-import {el, $} from './dom.js';
+import {el, $, ask, copyText, icon} from './dom.js';
 import {t} from './i18n.js';
 import {api, explain} from './api.js';
 import {renderMarkdown} from './markdown.js';
@@ -16,9 +16,20 @@ function wrap() {
   if (!inner || $('welcome')) { inner = el('div', {class: 'msg-wrap'}); box.replaceChildren(inner); }
   return inner;
 }
+/** The first answer that arrived below while the reader was elsewhere. @type {HTMLElement | null} */
+let unread = null;
+const atEnd = (/** @type {HTMLElement} */ box) => box.scrollHeight - box.scrollTop - box.clientHeight < 80;
+function mark(/** @type {HTMLElement | null} */ node) { unread = node; $('newAnswerBtn').hidden = !node; }
+export function watchScroll() {
+  $('messages').addEventListener('scroll', () => { if (unread && atEnd($('messages'))) mark(null); }, {passive: true});
+  $('newAnswerBtn').addEventListener('click', () => { const node = unread; mark(null); node?.scrollIntoView({block: 'start'}); $('messages').focus({preventScroll: true}); });
+}
+let bulk = false; // a whole chat is being drawn; place it once at the end
+const MAX_IMAGES = 4; // each can hold 13 MB of text
 /** @param {'user' | 'ai'} role @param {...(Node | string)} parts */
 function add(role, ...parts) {
-  const inner = wrap(), node = el('div', {class: 'message ' + role}, el('div', {class: 'msg-body'}, ...parts));
+  const box = $('messages'), follow = role === 'user' || atEnd(box);
+  const inner = wrap(), node = el('div', {class: 'message ' + role}, el('h2', {class: 'sr-only'}, t(role === 'user' ? 'you' : 'answer')), el('div', {class: 'msg-body'}, ...parts));
   inner.append(node);
   // Long chats: drop the oldest nodes so the page does not grow without limit.
   const shown = inner.querySelectorAll('.message');
@@ -26,12 +37,18 @@ function add(role, ...parts) {
     for (let i = 0; i < shown.length - MAX_SHOWN; i++) shown[i].remove();
     if (!inner.querySelector('.older')) inner.prepend(el('div', {class: 'hint older'}, t('olderHidden')));
   }
-  $('messages').scrollTop = $('messages').scrollHeight;
+  const images = inner.querySelectorAll('.msg-img');
+  for (let i = 0; i < images.length - MAX_IMAGES; i++) images[i].remove();
+  if (bulk) return node;
+  // Never move someone who is reading further up. A long answer starts at its first line.
+  if (!follow) { if (!node.querySelector('.typing')) mark(unread?.isConnected ? unread : node); } else if (role === 'ai' && node.offsetHeight > box.clientHeight) node.scrollIntoView({block: 'start'});
+  else box.scrollTop = box.scrollHeight;
   return node;
 }
 export function showWelcome() {
+  mark(null);
   $('messages').replaceChildren(el('div', {class: 'msg-wrap'}, el('div', {class: 'welcome', id: 'welcome'},
-    el('h1', null, t('welcomeTitle')), el('p', null, t('welcomeSub')),
+    el('h2', null, t('welcomeTitle')), el('p', null, t('welcomeSub')),
     el('div', {class: 'quick-grid'}, ...[1, 2, 3, 4].map(i => el('button', {class: 'quick-card', type: 'button', onclick: () => hooks.quick(t(`q${i}Q`))},
       el('div', {class: 'qc-title'}, t(`q${i}T`)), el('div', {class: 'qc-sub'}, t(`q${i}S`))))))));
 }
@@ -49,7 +66,7 @@ export function showError(error) {
   const go = ['missing_api_key', 'custom_host_not_allowed'].includes(code) || /^missing_or_invalid_key_/.test(code ?? '') ? ['openKeys', 'keys']
     : ['estimated_budget_exceeded', 'daily_budget_exceeded', 'missing_price_estimate', 'image_cost_unknown'].includes(code) ? ['openBudget', 'budget']
       : ['fresh_evidence_required', 'no_qualified_provider', 'insufficient_accuracy'].includes(code) ? ['openEvidence', 'evidence'] : code === 'retry_unsupported_for_policy' ? ['tabRouting', 'routing'] : null;
-  return add('ai', el('div', {class: 'bubble', role: 'alert'}, el('p', null, '⚠️ ' + explain(error, p => provider(p).label))),
+  return add('ai', el('div', {class: 'bubble', role: 'alert'}, el('p', null, icon('alert'), ' ' + explain(error, p => provider(p).label))),
     el('div', {class: 'msg-meta'}, el('span', {class: 'model-badge error'}, t('errPrefix')), go && el('button', {class: 'link-btn', type: 'button', onclick: () => hooks.openSettings(go[1])}, t(go[0]))));
 }
 /** @param {any} meta */
@@ -60,24 +77,31 @@ function votes(meta) {
       const out = await api('POST', '/api/vote', {provider: meta.provider, model: meta.model, vote, previous: meta.vote ?? null});
       meta.vote = vote;
       state.me.votes = out.votes;
-      mark();
+      show();
       if (state.session !== -1) recordSession('');
       await hooks.refresh();
     } catch (e) { console.error(/** @type {any} */ (e)?.code); }
   };
-  const button = (/** @type {number} */ v, /** @type {string} */ icon, /** @type {string} */ label) => el('button', {class: 'vote-btn', type: 'button', title: t(label), 'aria-label': t(label), onclick: () => send(v)}, icon);
-  const up = button(1, '👍', 'voteUp'), down = button(-1, '👎', 'voteDown');
-  const mark = () => { for (const [b, v] of /** @type {const} */ ([[up, 1], [down, -1]])) { b.classList.toggle('voted', meta.vote === v); b.setAttribute('aria-pressed', String(meta.vote === v)); } };
-  mark();
+  const button = (/** @type {number} */ v, /** @type {string} */ name, /** @type {string} */ label) => el('button', {class: 'vote-btn', type: 'button', title: t(label), 'aria-label': t(label), onclick: () => send(v)}, icon(name));
+  const up = button(1, 'up', 'voteUp'), down = button(-1, 'down', 'voteDown');
+  const show = () => { for (const [b, v] of /** @type {const} */ ([[up, 1], [down, -1]])) { b.classList.toggle('voted', meta.vote === v); b.setAttribute('aria-pressed', String(meta.vote === v)); } };
+  show();
   return el('div', {class: 'vote-btns'}, up, down);
 }
 /** @param {any} m */
 function metrics(m) {
   const box = el('div', {class: 'metrics'});
-  if (m.latencyMs !== null && m.latencyMs !== undefined) box.append(el('span', null, t('mLatency', {v: seconds(m.latencyMs)})));
-  box.append(el('span', null, m.inputTokens === null || m.outputTokens === null || m.inputTokens === undefined ? t('mTokensUnknown')
-    : t('mTokens', {in: number(m.inputTokens), out: number(m.outputTokens)}) + (m.reasoningTokens ? ' ' + t('mReasoning', {v: number(m.reasoningTokens)}) : '')));
-  box.append(el('span', {title: t('observedNote')}, m.local ? '💲 ' + t('free') : t('mCost', {obs: usd(m.observedUsd), est: usd(m.estimatedUsd)})));
+  /** @param {string} name @param {string} label @param {string} value @param {string} [title] */
+  const item = (name, label, value, title) => box.append(el('span', {class: 'metric', title, dataset: {metric: name}}, el('span', {class: 'metric-label'}, label), ' ', el('span', {class: 'metric-value'}, value)));
+  // Time and tokens of a cached answer belong to the call that produced it.
+  const measured = (/** @type {string} */ v) => m.cached ? t('mFirstCall', {v}) : v;
+  item('latency', t('mLatency'), m.latencyMs === null || m.latencyMs === undefined ? t('unknown') : measured(t('sec', {v: seconds(m.latencyMs)})));
+  item('tokens', t('mTokens'), (m.inputTokens ?? m.outputTokens ?? null) === null ? t('unknown')
+    : measured(t('mTokensValue', {in: number(m.inputTokens), out: number(m.outputTokens)}) + (m.reasoningTokens ? ' ' + t('mReasoning', {v: number(m.reasoningTokens)}) : '')));
+  // The bill covers every contacted model, not only the one whose answer is shown.
+  if (m.cached) item('cost', t('mCost'), t('mCostCached'));
+  else if (m.local && !(m.models > 1)) item('cost', t('mCost'), t('free'));
+  else item('cost', m.models > 1 ? t('mCostAll', {n: m.models}) : t('mCost'), t('mCostValue', {obs: usd(m.observedUsd), est: usd(m.estimatedUsd)}), t('observedNote'));
   return box;
 }
 /** @param {any} m */
@@ -85,7 +109,7 @@ function trust(m) {
   const r = reliability(m, m.task, m.difficulty), names = {task: t('task.' + m.task), diff: t('difficulty.' + m.difficulty)};
   const i = r.interval && interval(r.interval);
   return el('div', {class: 'reliability ' + (i ? 'good' : 'none'), dataset: {reliability: i ? 'measured' : 'insufficient'}},
-    i ? '✔ ' + t('relGood', {c: r.correct, n: r.cases, ...i, ...names}) : 'ⓘ ' + t('relNone', {n: r.cases, min: r.min}), m.completion === 'truncated' && ' ' + t('relNoneTruncated'));
+    i ? t('relGood', {c: r.correct, n: r.cases, ...i, ...names}) : t('relNone', {n: r.cases, min: r.min}), m.completion === 'truncated' && ' ' + t('relNoneTruncated'));
 }
 /** @param {any} out */
 function why(out) {
@@ -138,18 +162,32 @@ function judgeBox(out, question) {
   }
   return box;
 }
+/** @param {() => string} text */
+function copyButton(text) {
+  const button = el('button', {class: 'link-btn', type: 'button', onclick: async () => {
+    button.textContent = t(await copyText(text()) ? 'copied' : 'copyFailed');
+    setTimeout(() => { button.textContent = t('copyAnswer'); }, 2000);
+  }}, t('copyAnswer'));
+  return button;
+}
+/** One model's whole answer in all the room the window has. @param {any} r */
+const expand = r => ask({title: modelLabel(r), wide: true, body: [el('div', {class: 'bubble'}, renderMarkdown(r.text)), el('div', {class: 'msg-meta'}, copyButton(() => r.text), metrics(r))], actions: [{label: t('close'), value: ''}]});
+/** Why a contacted model has no answer, in a word. @param {any} r */
+const ending = r => t(r.error === 'timeout' ? 'timedOut' : r.error === 'cancelled' ? 'stoppedTag' : 'failed');
 /** @param {any} out @param {string} question @param {(r: any) => void} choose */
 function compare(out, question, choose) {
-  const cards = el('div', {class: 'compare'}, ...out.results.map((/** @type {any} */ r) => {
+  // Cards lie below each other on a phone, so only the most useful one starts open there.
+  const narrow = window.matchMedia('(max-width: 600px)').matches;
+  const cards = el('div', {class: 'compare'}, ...out.results.map((/** @type {any} */ r, /** @type {number} */ at) => {
     const won = out.answer && sameModel(r, out.answer);
-    const status = r.status === 'not_called' ? el('span', {class: 'tag'}, t('notCalled')) : r.status === 'error' ? el('span', {class: 'tag bad'}, t('failed')) : r.completion === 'complete' ? null : el('span', {class: 'tag warn'}, t('truncated'));
-    return el('div', {class: 'compare-card' + (won ? ' chosen' : ''), dataset: {model: keyOf(r)}},
-      el('div', {class: 'compare-head'}, el('span', {class: 'provider-dot ' + r.provider}), modelLabel(r), won && el('span', {class: 'tag good'}, t('chosen')), status, r.attempts > 1 && el('span', {class: 'tag'}, t('attempts', {n: r.attempts}))),
-      r.status === 'ok' ? el('div', {class: 'text bubble-text'}, renderMarkdown(r.text)) : el('div', {class: r.status === 'error' ? 'problem' : 'hint'}, r.status === 'error' ? failure(r) : skipReason(r)),
-      r.status !== 'not_called' && metrics(r),
+    const status = r.status === 'not_called' ? el('span', {class: 'tag'}, t('notCalled')) : r.status === 'error' ? el('span', {class: 'tag ' + (['timeout', 'cancelled'].includes(r.error) ? 'warn' : 'bad')}, ending(r)) : r.completion === 'complete' ? null : el('span', {class: 'tag warn'}, t('truncated'));
+    return el('details', {class: 'compare-card' + (won ? ' chosen' : ''), dataset: {model: keyOf(r)}, open: !narrow || (out.answer ? won : at === 0)},
+      el('summary', {class: 'compare-head'}, el('span', {class: 'provider-dot ' + r.provider}), modelLabel(r), won && el('span', {class: 'tag accent'}, t('chosen')), status, r.attempts > 1 && el('span', {class: 'tag'}, t('attempts', {n: r.attempts})), icon('chevron')),
+      el('div', {class: 'card-body'}, r.status === 'ok' ? el('div', {class: 'text bubble-text'}, renderMarkdown(r.text)) : el('div', {class: r.status === 'error' ? 'problem' : 'hint'}, r.status === 'error' ? failure(r) : skipReason(r)),
+      r.status !== 'not_called' && metrics({...r, cached: out.cached}),
       r.status === 'ok' && trust({...r, task: out.routing.task, difficulty: out.routing.difficulty}),
       ...r.similarTo.map((/** @type {any} */ s) => el('div', {class: 'hint', title: t('similarityNote')}, t('similarity', {model: modelLabel(s), p: Math.round(s.similarity * 100)}))),
-      r.status === 'ok' && !won && el('button', {class: 'link-btn', type: 'button', onclick: () => choose(r)}, t('useThis')));
+      r.status === 'ok' && el('div', {class: 'card-actions'}, el('button', {class: 'link-btn', type: 'button', onclick: () => expand({...r, cached: out.cached})}, icon('expand'), t('expand')), !won && el('button', {class: 'link-btn use-btn', type: 'button', onclick: () => choose(r)}, t('useThis')))));
   }));
   return el('details', {class: 'fold compare-fold', open: !out.answer}, el('summary', null, t('compare', {n: out.results.length})), el('div', {class: 'fold-body'}, cards, judgeBox(out, question)));
 }
@@ -157,12 +195,14 @@ function compare(out, question, choose) {
 export const metaOf = out => {
   const r = out.results?.find((/** @type {any} */ x) => sameModel(x, out.answer)) ?? out;
   return {provider: out.answer.provider, model: out.answer.model, latencyMs: r.latencyMs, inputTokens: r.inputTokens, outputTokens: r.outputTokens, reasoningTokens: r.reasoningTokens ?? null, completion: r.completion, local: r.local ?? false,
-    observedUsd: out.cost.observedUsd, estimatedUsd: out.cost.estimatedUsd, cached: out.cached === true, task: out.routing?.task ?? 'analysis', difficulty: out.routing?.difficulty ?? 'standard'};
+    observedUsd: out.cost.observedUsd, estimatedUsd: out.cost.estimatedUsd, cached: out.cached === true, models: out.results?.filter((/** @type {any} */ x) => x.status !== 'not_called').length ?? 1, task: out.routing?.task ?? 'analysis', difficulty: out.routing?.difficulty ?? 'standard'};
 };
 /** @param {string} text @param {any} [meta] @param {{out: any, question: string, turn: import('./state.js').Turn}} [live] */
 export function showAnswer(text, meta, live) {
   const bubble = el('div', {class: 'bubble'}, renderMarkdown(text));
   if (!meta) return add('ai', bubble);
+  let current = text;
+  const copy = copyButton(() => current);
   const badge = el('span'), trustBox = el('div'), voteBox = el('div');
   const head = () => {
     badge.className = 'model-badge ' + meta.provider;
@@ -172,14 +212,14 @@ export function showAnswer(text, meta, live) {
   };
   head();
   /** @type {HTMLElement[]} */
-  const parts = [bubble, el('div', {class: 'msg-meta'}, badge, meta.cached && el('span', {class: 'cached-badge'}, t('cached')), voteBox), metrics(meta), trustBox];
+  const parts = [bubble, el('div', {class: 'msg-meta'}, badge, meta.cached && el('span', {class: 'cached-badge'}, t('cached')), voteBox, copy), metrics(meta), trustBox];
   if (live) {
     const {out, question, turn} = live;
     if (out.results?.length > 1) parts.push(el('div', {class: 'race-bar'}, ...out.results.filter((/** @type {any} */ r) => r.latencyMs !== null).map((/** @type {any} */ r) =>
-      el('span', {class: 'race-item'}, el('span', {class: 'race-dot provider-dot ' + r.provider}), el('span', {class: sameModel(r, meta) ? 'race-winner' : ''}, `${modelLabel(r)} ${t('sec', {v: seconds(r.latencyMs)})}${r.status === 'error' ? ' ✕' : ''}`)))));
+      el('span', {class: 'race-item'}, el('span', {class: 'race-dot provider-dot ' + r.provider}), el('span', {class: sameModel(r, meta) ? 'race-winner' : ''}, `${modelLabel(r)} ${t('sec', {v: seconds(r.latencyMs)})}${r.status === 'error' ? ' · ' + ending(r) : ''}`)))));
     parts.push(why(out));
     if (out.results?.length > 1) parts.push(compare(out, question, r => {
-      turn.content = r.text;
+      turn.content = current = r.text;
       Object.assign(meta, {provider: r.provider, model: r.model, completion: r.completion, latencyMs: r.latencyMs, inputTokens: r.inputTokens, outputTokens: r.outputTokens, reasoningTokens: r.reasoningTokens, vote: undefined});
       bubble.replaceChildren(renderMarkdown(r.text));
       head();
@@ -193,11 +233,14 @@ export function showAnswer(text, meta, live) {
 export function showNoAnswer(out, question, choose) {
   const first = out.results?.find((/** @type {any} */ r) => r.status === 'error');
   const text = out.results ? t('noAnswer') + (first && out.results.length === 1 ? ' ' + failure(first) : '') : failure(out);
-  return add('ai', el('div', {class: 'bubble', role: 'alert'}, el('p', null, '⚠️ ' + text)), ...(out.results ? [compare({...out, answer: null}, question, choose)] : []));
+  return add('ai', el('div', {class: 'bubble', role: 'alert'}, el('p', null, icon('alert'), ' ' + text)), ...(out.results ? [compare({...out, answer: null}, question, choose)] : []));
 }
 export function showStopped() { return add('ai', el('div', {class: 'bubble', role: 'status'}, el('p', null, t('stopped')))); }
 /** @param {import('./state.js').Turn[]} history */
 export function showHistory(history) {
   $('messages').replaceChildren(el('div', {class: 'msg-wrap'}));
-  for (const m of history.slice(-MAX_SHOWN)) if (m.role === 'user') showUser(m.content); else showAnswer(m.content, m.meta);
+  mark(null);
+  bulk = true;
+  try { for (const m of history.slice(-MAX_SHOWN)) if (m.role === 'user') showUser(m.content); else showAnswer(m.content, m.meta); } finally { bulk = false; }
+  $('messages').scrollTop = $('messages').scrollHeight;
 }

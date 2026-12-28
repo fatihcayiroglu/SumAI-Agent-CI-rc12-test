@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
-import {startServer, reply, target, consent} from '../helpers/server.mjs';
+import {startServer, reply, json, target, consent} from '../helpers/server.mjs';
 import {zip, pdf, PNG} from '../helpers/files.mjs';
 
 const open = async (t, options) => { const s = await startServer(options); t.after(() => s.close()); return s; };
@@ -51,4 +51,21 @@ test('image analysis is planned, consented, bound to the exact file and refused 
   assert.equal(s.calls.length, 1);
   await c.put('/api/settings', {budget: {perRequestUsd: 1, dailyUsd: null}});
   assert.equal((await c.post('/api/image/plan', {image, request})).body.error, 'image_cost_unknown');
+});
+test('image failures say what to do: wrong key, empty balance, limit used up by thinking', async t => {
+  const s = await open(t), c = await s.client('ayse').keys('gemini');
+  const request = {question: 'Ne görüyorsun?', model: target.gemini.model, mode: 'genel', lang: 'tr', consent: consent('gemini')};
+  const image = {sha256: createHash('sha256').update(PNG).digest('hex'), mimeType: 'image/png', bytes: PNG.length};
+  // Google's documented error body for a wrong key: status 400, not 401.
+  const wrongKey = {error: {code: 400, message: 'API key not valid. Please pass a valid API key.', status: 'INVALID_ARGUMENT', details: [{'@type': 'type.googleapis.com/google.rpc.ErrorInfo', reason: 'API_KEY_INVALID', domain: 'googleapis.com'}]}};
+  for (const [response, error, category] of [[() => json(wrongKey, 400), 'api_key_rejected', 'authentication_or_permission'], [() => json({error: {}}, 400), 'http_400', 'request_rejected'],
+    [() => json({}, 402), 'http_402', 'insufficient_balance'], [() => reply('gemini', '', {finish: 'MAX_TOKENS'}), 'output_limit_before_text', 'output_limit_reached']]) {
+    s.state.handler = response;
+    const {planId} = (await c.post('/api/image/plan', {image, request})).body, f = new FormData();
+    f.append('request', JSON.stringify({...request, planId}));
+    f.append('image', new Blob([PNG]), 'x.png');
+    const {body} = await c.post('/api/image', f);
+    assert.deepEqual([body.error, body.errorCategory], [error, category]);
+    await c.keys('gemini'); // a new key ends the hold a rejected one causes
+  }
 });

@@ -4,13 +4,14 @@ import {build} from 'esbuild';
 import {copyFileSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync} from 'node:fs';
 import {basename, join} from 'node:path';
 import {fileURLToPath} from 'node:url';
+import {buildId} from '../src/instance.mjs';
 
 const root = fileURLToPath(new URL('..', import.meta.url)), from = join(root, 'public'), out = join(root, 'dist');
 rmSync(out, {recursive: true, force: true});
 mkdirSync(out, {recursive: true});
 const {metafile, warnings} = await build({
   entryPoints: {app: join(from, 'js/app.js'), boot: join(from, 'js/boot.js'), style: join(from, 'css/app.css')},
-  bundle: true, minify: true, format: 'esm', target: ['es2022'], entryNames: '[name]-[hash]', outdir: out, metafile: true, logLevel: 'warning', legalComments: 'none',
+  bundle: true, minify: true, external: ['/vendor/*'], format: 'esm', target: ['es2022'], entryNames: '[name]-[hash]', outdir: out, metafile: true, logLevel: 'warning', legalComments: 'none',
 });
 if (warnings.length) throw new Error('build produced warnings');
 const names = Object.keys(metafile.outputs).map(p => basename(p));
@@ -22,6 +23,8 @@ for (const [source, prefix] of [['css/app.css', 'style'], ['js/boot.js', 'boot']
 }
 writeFileSync(join(out, 'index.html'), html);
 copyFileSync(join(from, 'favicon.svg'), join(out, 'favicon.svg'));
+// Lets the server notice that an update came after this build.
+writeFileSync(join(out, '.build'), buildId());
 
 // Nothing that looks like a provider key or the name of a server secret may ship to browsers.
 const secret = /sk-[A-Za-z0-9_-]{16,}|AIza[A-Za-z0-9_-]{30,}|gsk_[A-Za-z0-9]{20,}|xai-[A-Za-z0-9]{20,}|-----BEGIN|[A-Z]+_API_KEY|SUMAI_VAULT_KEY|SUMAI_WEB_USERS/;

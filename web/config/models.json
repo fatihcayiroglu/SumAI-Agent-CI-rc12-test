@@ -6,6 +6,7 @@
     {"provider": "gemini", "model": "gemini-3.8-flash", "label": "Gemini 3.8 Flash", "contextTokens": 1000000, "vision": true},
     {"provider": "gemini", "model": "gemini-4-neon", "label": "Gemini 4 Neon", "contextTokens": 1000000, "vision": true},
     {"provider": "openai", "model": "gpt-6-luna", "label": "GPT-6 Luna", "contextTokens": 272000, "default": true},
+    {"provider": "openai", "model": "gpt-6.1-terra", "label": "GPT-6.1 Terra", "contextTokens": 272000},
     {"provider": "openai", "model": "gpt-6.2-sol", "label": "GPT-6.2 Sol", "contextTokens": 272000},
     {"provider": "openai", "model": "gpt-6.3-astra", "label": "GPT-6.3 Astra", "contextTokens": 272000},
     {"provider": "openai", "model": "gpt-4o-mini", "label": "GPT-4o mini", "contextTokens": 128000, "shutdownOn": "2027-01-14"},
@@ -18,6 +19,9 @@
     {"provider": "xai", "model": "grok-4.3", "label": "Grok 4.3", "contextTokens": 200000},
     {"provider": "groq", "model": "openai/gpt-oss-120b", "label": "GPT-OSS 120B (Groq)", "contextTokens": 131072},
     {"provider": "groq", "model": "openai/gpt-oss-20b", "label": "GPT-OSS 20B (Groq)", "contextTokens": 131072},
+    {"provider": "mistral", "model": "mistral-small-2603", "label": "Mistral Small 4", "contextTokens": 256000},
+    {"provider": "mistral", "model": "mistral-5-flash", "label": "Mistral 5 Flash", "contextTokens": 1000000},
+    {"provider": "mistral", "model": "mistral-large-4-0", "label": "Mistral Large 4", "contextTokens": 1000000},
     {"provider": "ollama", "model": "llama3", "label": "Llama 3 (Ollama)", "contextTokens": 8192, "default": true}
   ]
 }

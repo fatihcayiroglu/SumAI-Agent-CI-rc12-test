@@ -1,11 +1,13 @@
 // @ts-check
 import {createHash} from 'node:crypto';
-import {existsSync} from 'node:fs';
+import {readFileSync} from 'node:fs';
 import {join} from 'node:path';
+import {fileURLToPath} from 'node:url';
 import express from 'express';
 import multer from 'multer';
 import {AppError, safeCode} from './errors.mjs';
 import {accessTokens} from './auth.mjs';
+import {buildId, proof, NONCE} from './instance.mjs';
 import {rateLimiter, concurrencyGate} from './limits.mjs';
 import {planStore} from './plan-store.mjs';
 import {responseCache} from './response-cache.mjs';
@@ -65,7 +67,7 @@ export function createApp({config, fetcher, now = Date.now, log = entry => conso
   const vault = keyVault({store, vaultKey: config.vaultKey, now});
   const plans = planStore({ttlMs: config.planTtlMs, now}), cache = responseCache({ttlMs: config.cacheTtlMs, now}), incidents = incidentLog({now});
   const service = chatService({config, store, vault, plans, cache, incidents, fetcher, now});
-  const {limits} = config;
+  const {limits} = config, build = buildId();
   const perIp = rateLimiter({perMinute: limits.ipPerMinute, now}), perUser = rateLimiter({perMinute: limits.userPerMinute, now});
   const perExecution = rateLimiter({perMinute: limits.executePerMinute, now}), perUpload = rateLimiter({perMinute: limits.uploadsPerMinute, now});
   const running = concurrencyGate({perUser: limits.concurrentPerUser, global: limits.concurrentGlobal}), parsing = concurrencyGate({perUser: 1, global: 3});
@@ -77,6 +79,12 @@ export function createApp({config, fetcher, now = Date.now, log = entry => conso
   app.set('trust proxy', config.trustProxy);
   app.use(securityHeaders({config}));
   app.get('/healthz', (_req, res) => { res.set('Cache-Control', 'no-store').json({status: 'ok', engine: release.version}); });
+  // Lets the launcher recognise this user's running copy. Without the token it proves nothing.
+  if (access.single) app.get('/instance', (req, res, next) => {
+    const {nonce} = req.query;
+    if (typeof nonce !== 'string' || !NONCE.test(nonce) || !LOOPBACK_HOST.test(req.get('host') ?? '')) { next(); return; }
+    res.set('Cache-Control', 'no-store').json({build, proof: proof(/** @type {string} */ (access.single), nonce, build, req.socket.localPort ?? 0)});
+  });
 
   const api = express.Router();
   api.use((req, res, next) => { res.set('Cache-Control', 'no-store'); perIp(req.ip ?? 'unknown'); next(); });
@@ -117,7 +125,7 @@ export function createApp({config, fetcher, now = Date.now, log = entry => conso
       return entry ? {input: entry.rates.inputUsdPerMillion, output: entry.rates.outputUsdPerMillion, source: entry.source.reference, checkedOn: entry.retrievedAt, own: entry.source.kind === 'operator_entry'} : null;
     };
     res.json({
-      user: uid, engine: release.version,
+      user: uid, engine: release.version, build,
       providers: EXECUTABLE_PROVIDER_IDS.filter((/** @type {string} */ p) => (config.localModels || !isLocalProvider(p)) && (p !== 'custom' || config.customHosts.length)).map((/** @type {string} */ p) => {
         const key = isLocalProvider(p) ? null : service.keyOf(uid, p);
         return {id: p, label: LABELS[/** @type {'openai'} */ (p)], local: isLocalProvider(p), key: isLocalProvider(p) ? 'not_needed' : key?.source ?? 'missing', kind: PROVIDERS[/** @type {'openai'} */ (p)].kind};
@@ -235,7 +243,11 @@ export function createApp({config, fetcher, now = Date.now, log = entry => conso
   api.use((_req, _res, next) => { next(new AppError('not_found', 404)); });
   app.use('/api', api);
 
-  const site = config.production && existsSync(join(config.distDir, 'index.html')) ? config.distDir : config.publicDir;
+  // A build older than the program would mix two versions, so the unbundled page is served instead.
+  const built = () => { try { return readFileSync(join(config.distDir, '.build'), 'utf8'); } catch { return null; } };
+  const site = config.production && built() === build ? config.distDir : config.publicDir;
+  // Formulas in answers. The page loads it only when it needs it.
+  app.get('/vendor/katex.mjs', (_req, res) => { res.sendFile(fileURLToPath(import.meta.resolve('katex/dist/katex.mjs')), {headers: {'Cache-Control': 'no-cache'}, dotfiles: 'allow'}); });
   app.use(express.static(site, {index: 'index.html', dotfiles: 'deny', setHeaders: (res, path) => { res.set('Cache-Control', /-[A-Z0-9]{8}\.(?:js|css)$/.test(path) ? 'public, max-age=31536000, immutable' : 'no-cache'); }}));
   app.use((_req, res) => { res.status(404).json({error: 'not_found'}); });
 
@@ -260,7 +272,7 @@ export function createApp({config, fetcher, now = Date.now, log = entry => conso
   app.use(onError);
 
   return {
-    app, store, localToken: access.single,
+    app, store, localToken: access.single, staleBuild: config.production && ![null, build].includes(built()),
     internals: {plans, cache, running},
     async close() { shutdown.abort(); await store.close(); },
   };
