@@ -204,7 +204,8 @@ test('RC108: memory is allowed, filled by a click, used visibly, corrected and d
   await page.locator('dialog [data-action=yes]').click();
   await page.locator('.hist-empty').waitFor();
   // The browser itself notes the one refusal this test asked for.
-  assert.deepEqual(problems.map(p => /status of 400/.test(p)), [true]);
+  // Chromium and WebKit note the refused password in the console, Firefox does not.
+  assert.deepEqual(problems.filter(p => !/status of 400/.test(p)), []);
 });
 test('desktop: sidebar left, conversation beside it, message box at the bottom', async t => {
   const {page} = await open(t), box = id => page.locator(id).boundingBox(), {width, height} = page.viewportSize();
@@ -418,7 +419,10 @@ test('a reload keeps the question, and one during an answer warns first', async 
   assert.equal(await warned, 'beforeunload');
   await page.locator('.quick-card').first().waitFor();
   assert.equal(await page.locator('#userInput').inputValue(), 'yarım kalan soru', 'the unanswered question is still there');
-  assert.ok(s.calls.length > 0 && s.calls.every(x => x.signal.aborted), 'leaving the page ends its calls');
+  // The server learns of it when the old connection closes, which may come after the new page.
+  assert.ok(s.calls.length > 0);
+  for (const until = Date.now() + 5000; !s.calls.every(x => x.signal.aborted) && Date.now() < until;) await page.waitForTimeout(20);
+  assert.ok(s.calls.every(x => x.signal.aborted), 'leaving the page ends its calls');
   release();
 });
 test('a lost connection is explained, keeps the question and recovers by itself', async t => {

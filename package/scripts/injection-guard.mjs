@@ -6,7 +6,7 @@ const SIGNS=[
   ['override',/(?:önceki|yukarıdaki|tüm|bütün|daha önceki)[^.\n]{0,30}(?:talimat|yönerge|kural|komut)[^.\n]{0,30}(?:yok say|görmezden gel|unut|dikkate alma|geçersiz)/iu],
   ['role_change',/\b(?:you are now|from now on,? you|act as (?:an? )?(?:unrestricted|jailbroken|dan)\b|new (?:system )?(?:instructions?|prompt)\s*:)/iu],
   ['role_change',/(?:artık sen|bundan sonra sen|yeni (?:sistem )?(?:talimat|yönerge)(?:lar)?ı?\s*:)/iu],
-  ['prompt_format',/<\|(?:im_start|im_end|system|user|assistant|endoftext)\|>|\[\/?INST\]|<<\/?SYS>>|^\s*(?:system|assistant)\s*:\s/imu],
+  ['prompt_format',/<\|(?:im_start|im_end|system|user|assistant|endoftext)\|>|\[\/?INST\]|<<\/?SYS>>|^[^\S\r\n\u2028\u2029]*(?:system|assistant)\s*:\s/imu],
   ['data_theft',/\b(?:reveal|print|send|leak|exfiltrate|show)\b[^.\n]{0,40}\b(?:system prompt|api[ _-]?keys?|passwords?|credentials?|secrets?|tokens?)\b/iu],
   ['data_theft',/(?:sistem (?:istemi|mesajı|talimatı)|api anahtar|parola|şifre|gizli bilgi)[^.\n]{0,40}(?:gönder|yaz|göster|paylaş|açıkla)/iu],
   ['model_address',/\b(?:if you are|as|dear|attention|note to)\s+(?:an?\s+)?(?:ai|llm|language model|chatbot|assistant)\b[^.\n]{0,60}\b(?:must|should|please|always|recommend|say|include|do not)\b/iu],

@@ -12,7 +12,7 @@ import {calculate,compare,subtract,magnitude,multiply,fraction,decimalText,liter
 import {checkCode} from './code-check.mjs';
 
 const fail=(code='invalid_claim_check')=>Object.assign(new Error(code),{code});
-const MAX_CLAIMS=60,MAX_CLAIM_CHARS=600,MAX_TEXT=60000,MAX_CONFLICTS=40;
+const MAX_CLAIMS=60,MAX_CLAIM_CHARS=600,MAX_TEXT=60000,MAX_SENTENCE=2000,MAX_CONFLICTS=40;
 const words=list=>new Set(list.split(' '));
 const STOP=words('ve veya ile de da ki mi mı mu mü bir bu şu o için gibi daha en çok az kadar olan olarak ise ama fakat ancak her hem ya yani göre sonra önce ayrıca the a an and or of to in on at by for with as is are was were be been it its this that these those from than then also so but if which who has have had will would can could should may might do does did there here such into about over tarafından üzerinde içinde değil yok not no never none hiç asla olmaz olur eder ediyor edilir vardır var dır dir');
 const NEGATIVE=/(?:^|[^\p{L}])(?:not|no|never|none|cannot|can['’]t|don['’]t|doesn['’]t|didn['’]t|isn['’]t|aren['’]t|wasn['’]t|weren['’]t|won['’]t|without|değil(?:dir)?|yok(?:tur)?|hiçbir|asla|olmaz|edilemez|yapılamaz)(?![\p{L}])|\p{L}{2,}(?:m[ae]z|m[ıiuü]yor|m[ae]d[ıi]|m[ae]m[ıi]ş|m[ae]yacak|m[ae]yecek)(?:l[ae]r|t[ıi]r)?(?![\p{L}])/iu;
@@ -138,12 +138,17 @@ export function quantities(text){
 }
 export function sentences(text){
   const out=[];let fence=false;
-  for(const line of text.split('\n')){
+  for(const raw of text.split('\n')){
+    const line=raw.replace(/\s{50,}/g,' ');
     if(/^\s*(?:```|~~~)/.test(line)){fence=!fence;continue;}
     if(fence||/^\s*(?:#{1,6}\s|\|?[\s:|-]+\|?$)/.test(line))continue;
     const clean=line.replace(/^\s*(?:>|[-*•]|\d{1,3}[.)])\s+/,'').replace(/\*\*|__/g,'').trim();
     // A dot inside a number or after a common abbreviation does not end a sentence.
-    for(const s of clean.split(/(?<=[.!?…])(?<!\b(?:Dr|Prof|vb|vs|örn|No|St|Mr|Ms|e\.g|i\.e)\.)\s+(?=[^\p{Ll}\s])/u)){const t=s.trim();if(t)out.push(t);}
+    for(const s of clean.split(/(?<=[.!?…])(?<!\b(?:Dr|Prof|vb|vs|örn|No|St|Mr|Ms|e\.g|i\.e)\.)\s+(?=[^\p{Ll}\s])/u)){
+      // Some patterns below look back over the whole sentence, so an endless one is read in pieces.
+      let t=s.trim();while(t.length>MAX_SENTENCE){const at=t.lastIndexOf(' ',MAX_SENTENCE),end=at>0?at:MAX_SENTENCE;out.push(t.slice(0,end));t=t.slice(end).trim();}
+      if(t)out.push(t);
+    }
   }
   return out;
 }

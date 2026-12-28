@@ -7,6 +7,9 @@ import {runBuiltIn,permission,setPermission,bounded,callDigest,TOOLS} from '../s
 import {checkWorkflow,startRun,advance,reopen,checkSchedule,nextRun} from '../scripts/automation.mjs';
 import {listMcpTools,callMcpTool,mcpEndpoint} from '../scripts/mcp-client.mjs';
 
+import {checkClaims} from '../scripts/claim-check.mjs';
+import {injectionSigns,guardText} from '../scripts/injection-guard.mjs';
+import {sensitiveKinds} from '../scripts/sensitive.mjs';
 const code=c=>({code:c}),run=(id,input)=>runBuiltIn(id,input),data=(id,input)=>JSON.parse(run(id,input).text);
 test('built-in tools: calculation, tables, json, text, comparison, code',()=>{
   for(const [e,v] of [['0.1 + 0.2','0.3'],['0,1 + 0,2','0.3'],['max(1,2)','2'],['max(1,5; 0,2)','1.5']])assert.equal(run('calculate',{expression:e}).text,v);
@@ -21,6 +24,18 @@ test('built-in tools: calculation, tables, json, text, comparison, code',()=>{
   assert.deepEqual(data('compare',{before:'a\nb\nc',after:'a\nx\nc'}).changes.map(c=>c.change).sort(),['added','removed']);
   assert.equal(data('code_check',{text:'const a = ;'})[0].status,'failed');
   for(const [id,x,c] of [['json',{text:'{'},'invalid_json'],['json',{text:'{}',path:'__proto__'},'json_path_not_found'],['table',{text:'a'},'table_needs_rows'],['text',{text:'a',extra:1},'invalid_tool_input'],['code_run',{code:'1'},'unknown_tool'],['constructor',{},'unknown_tool']])assert.throws(()=>run(id,x),code(c),id+c);
+});
+test('RC110: the longest allowed text takes every tool only a moment',()=>{
+  const n=400000,texts=['`','~','`\n','``` ',' ','\t','(','[','{','"','\\','a','1','1,','1.','.','=','-','\n','//','/*','${','http://','ğ','\u0301','a b ','export ','```js\n'].map(x=>x.repeat(n/x.length).slice(0,n)),slow=[];
+  for(const text of texts)for(const [id,input] of [['code_check',{text}],['text',{text}],['text',{text,find:'zz'}],['table',{text}],['json',{text}],['compare',{before:text,after:text+'x'}]]){
+    const began=performance.now();try{run(id,input);}catch(e){assert.match(e.code??'',/^[a-z_]+$/);}
+    const ms=performance.now()-began;if(ms>1500)slow.push([id,text.slice(0,6),Math.round(ms)]);
+  }
+  // The same for what reads answers and pages.
+  for(const text of [...texts,...['ğ','1.000','ignore ','system','Ab ','1+1=','- ','|'].map(x=>x.repeat(n/x.length))])for(const [name,work] of [['claims',()=>checkClaims({answers:[{id:'a',text:text.slice(0,60000)+'.'},{id:'b',text:text.slice(1,60000)+'! 5'}]})],['signs',()=>injectionSigns(text)],['guard',()=>guardText(text)],['sensitive',()=>sensitiveKinds(text)]]){
+    const began=performance.now();work();const ms=performance.now()-began;if(ms>1500)slow.push([name,text.slice(0,6),Math.round(ms)]);
+  }
+  assert.deepEqual(slow,[]);
 });
 test('only tools without effects can be allowed for good',()=>{
   assert.equal(permission('calculate'),'allow');assert.equal(permission('ask_model'),'ask');assert.equal(permission('mcp:srv:do'),'ask');

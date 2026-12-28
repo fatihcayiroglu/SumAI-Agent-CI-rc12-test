@@ -9,12 +9,21 @@ function scriptSource(code){
   if(/^\s*import[\s{*'"]/m.test(code)||/^\s*export\s*(?:\{|\*)/m.test(code))return null;
   return code.replace(/(^|[;}])(\s*)export\s+(?:default\s+(?=(?:async\s+)?function\s*[\w$*]|class\s+[\w$])|(?=(?:async\s+)?function|const|let|var|class))/gm,'$1$2');
 }
+// Line by line, so that the time grows with the length of the text and not with its square.
 export function codeBlocks(text){
-  const out=[];
-  for(const m of text.matchAll(/^[ \t]*(```+|~~~+)[ \t]*([\w+#.-]*)[^\n]*\n([\s\S]*?)(?:^[ \t]*\1[`~]*[ \t]*$|(?![\s\S]))/gm)){
-    if(out.length===MAX_BLOCKS)break;
-    out.push({language:m[2].toLowerCase().slice(0,20),code:m[3],closed:/(?:```|~~~)\s*$/.test(m[0])});
+  const out=[];let open=null;
+  const close=closed=>{out.push({language:open.language,code:open.lines.map(l=>l+'\n').join(''),closed});open=null;};
+  for(const line of text.split('\n')){
+    const body=line.replace(/^[ \t]+/,'');
+    if(open){
+      if(body.startsWith(open.fence)&&/^[`~]+[ \t\r]*$/.test(body)){close(true);if(out.length===MAX_BLOCKS)break;}
+      else open.lines.push(line);
+    }else{
+      const fence=/^(?:`{3,}|~{3,})/.exec(body)?.[0];
+      if(fence)open={fence,language:/^[ \t]*([\w+#.-]{0,40})/.exec(body.slice(fence.length))[1].toLowerCase().slice(0,20),lines:[]};
+    }
   }
+  if(open&&out.length<MAX_BLOCKS)close(false);
   return out;
 }
 export function checkCode(text){
