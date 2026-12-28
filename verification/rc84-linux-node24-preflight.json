@@ -1,0 +1,29 @@
+{
+  "status": "offline_preflight_pass",
+  "version": "1.0-rc84",
+  "recordedAt": "2026-12-17T07:09:30.417Z",
+  "environment": {
+    "platform": "linux",
+    "arch": "x64",
+    "node": "24.24.0"
+  },
+  "integrity": {
+    "status": "integrity_ok",
+    "files": 176,
+    "manifestSha256": "d2cd8c3fefa42ac7d5afc7202b211efc342fb7b0158284b411b5c9bed1547f0f",
+    "disclaimer": "Unsigned checksum manifest; no authenticity guarantee. Verify against a separately trusted release digest. Run in a stable trusted directory."
+  },
+  "regression": {
+    "tests": 1137,
+    "pass": 1137,
+    "fail": 0,
+    "cancelled": 0,
+    "skipped": 0,
+    "todo": 0
+  },
+  "localPlan": "planned_not_run",
+  "liveProviders": "not_run",
+  "agentHosts": "not_run",
+  "marketplace": "not_verified",
+  "disclaimer": "Packaged fixtures and loopback only; not live inference, an independent audit, publisher authentication or commercial approval. Report is unsigned."
+}

@@ -1,27 +1,21 @@
-# SumAI RC12 — özel GitHub Actions uyumluluk testi
+# SumAI Agent 1.0-rc84 — private engineering checkpoint
 
-Orijinal RC12 satış adayı ZIP'i payload/ altında, değiştirilmeden saklanıyor. GitHub Actions matrisi Windows, Linux ve macOS üzerinde Node.js 22.24.0, 24.24.0, 26.15.0 ile toplam dokuz iş çalıştırır. Node 27 kapsam dışıdır. Her iş platformu, tam Node sürümünü, SHA-256 özetini ve 343 testin geçmesini doğrular. Bu testler canlı API ve agent testleri değildir.
+Latest source imported from the owner's `SumAI-Agent-v1.0-rc84.zip`, preserving the exact extracted byte contents of all 177 files in `package/`. The package is a release candidate, not a published or commercially approved product.
 
-## Özel test deposunu başlatma (Windows PowerShell / Linux / macOS)
+- ZIP SHA-256: `f1884b85471361bbfe1dd5b9603eed1141eaa837fbf7fa36cab3f06e2d41c3c2` (353,927 bytes).
+- Manifest SHA-256: `d2cd8c3fefa42ac7d5afc7202b211efc342fb7b0158284b411b5c9bed1547f0f`.
+- All 177 Git blob hashes were independently compared with the extracted source; no mismatch.
+- Local Linux x64 / Node.js 24.24.0: **1137/1137 passed, 0 failed/skipped/cancelled/todo**, and offline preflight passed.
+- The original Windows Node.js 26.13.0 report in `package/CHECKPOINT.md`: 1136/1137; one symlink fixture creation EPERM. It still needs Windows verification.
 
-Gereksinimler: Node.js 22+, Git ve GitHub CLI (gh), Git kimliği ve GitHub Actions kullanım hakkı. Özel depoda Actions dakika kotası veya ücret uygulanabilir; çalıştırmadan önce hesabınızın kotasını kontrol edin. GitHub CLI ile giriş yapın (`gh auth login --hostname github.com`).
+Start in `package/`:
 
-Arşivi açın, bu dizine geçin. Önce yalnızca plan:
-
-```
-node start-private-ci.mjs fatihcayiroglu/SumAI-Agent-CI-rc12
-```
-
-Yeni özel depo oluşturup kodu yüklemeyi ve Actions kullanımını kabul ediyorsanız:
-
-```
-node start-private-ci.mjs fatihcayiroglu/SumAI-Agent-CI-rc12 --execute
+```sh
+node scripts/integrity.mjs
+node scripts/test-all.mjs
+node scripts/preflight.mjs
 ```
 
-Var olan depoyu yeniden kullanmaz; açık depoya yükleme yapmaz. Yüklemeden önce özel görünürlüğü iki kez denetler. GitHub'da Actions sayfasındaki dokuz işin tamamını ve artifact raporlarını inceleyin. Başlatıcı mevcut SumAI web deposuna dokunmaz. Başlatıcı yalnızca dry-run modunda yerel olarak sınanmıştır; gerçek GitHub yazma işlemi henüz yapılmamıştır. Başarısız oluşturma sonrası boş özel depo kalabilir; kullanıcı incelemelidir. Ticari kaynak kodunu herkese açık depoya yüklemeyin.
+Read [CLAUDE_HANDOFF.md](CLAUDE_HANDOFF.md) for the full autonomous takeover mission and [package/CHECKPOINT.md](package/CHECKPOINT.md) for the previous engineering record. The independently executed offline preflight result is in `verification/rc84-linux-node24-preflight.json`.
 
-## Zorunlu toplu kabul kapısı
-
-`acceptance` işi dokuz matris işinin tamamının başarıyla bitmesini ve her artifact içindeki `archive.json` ile `result.json` raporlarının doğru platform, tam Node sürümü, arşiv özeti, 343/343 sonuç ve sıfır atlanan/iptal edilen/todo test içermesini zorunlu kılar. Tek bir eksik veya başarısız rapor matrisi reddeder. Raporlar imzasızdır; gerçek CI provenance için GitHub Actions run ve job kayıtları da incelenmelidir.
-
-Yerel kontrol: `node --test --test-reporter=tap matrix-gate.test.mjs` (sentetik raporlar, gerçek Windows/macOS testi değildir). GitHub'dan indirilen artifact klasörleri için: `node matrix-gate.mjs ARTIFACT_DIRECTORY`. Bu sürüm yalnızca CI sarmalayıcısını değiştirir; RC12 ürün ZIP'i aynıdır.
+The nine-environment matrix, live providers, real host invocation, live payments, marketplace/Agensi integration and owner commercial decisions are still open. No automatic workflow activation, billable model tests, credential transfers or marketplace publication are part of this snapshot. Package files use byte-preserving Git attributes; regenerate their manifest only after deliberate package changes. Keep logs and test artifacts outside `package/`.
