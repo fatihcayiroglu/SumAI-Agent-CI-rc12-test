@@ -392,3 +392,24 @@ holds require manual review; do not try to bypass them. A recommended
 alternative is not an approved request. Choose at most one, replan and
 obtain fresh explicit approval. No command execution or automatic retry,
 and no authenticated history or invoice guarantee. See references/setup.md.
+
+### Recent operational performance (RC99)
+
+Use `performance-monitor.mjs --record` only on explicitly supplied race reports
+to project dated per-target outcome and latency metadata; no response text,
+prompt, automatic telemetry or persistence. Group genuine comparable records
+by caller-declared task, and use `--analyze` to compare disjoint recent and
+baseline UTC windows. Counts, dates, task labels and run IDs are unauthenticated;
+duplicate IDs are rejected, but repeated underlying measurements and selection
+bias cannot be detected. Skips/missing targets are not attempts; uncertain
+attempts count against completion and suppress incomplete latency estimates.
+
+Optional `routing.policy:"recent-performance"` uses the same explicit dated
+evidence and policy to prefer adequately sampled, non-degraded models meeting
+the requested conservative completion bound. Include the exact plan and day
+pin in approval. Below-preference and unmeasured targets remain in the approved
+pool; this is an ordering preference, never a quality admission gate or
+autonomous provider switch. Existing consent, capability, privacy, budget,
+retry, circuit and reference checks still apply. No factual-accuracy or
+statistical-significance claim. Custom endpoints and mixed accuracy/stickiness
+policies are unsupported. See references/setup.md.

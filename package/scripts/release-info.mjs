@@ -1,3 +1,3 @@
 ﻿// Single source of release identity for offline evidence. Update deliberately at freeze.
-export const release = Object.freeze({version:'1.0-rc98',testCount:1508});
+export const release = Object.freeze({version:'1.0-rc99',testCount:1545});
 

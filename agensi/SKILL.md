@@ -43,6 +43,7 @@ Every file in `scripts/` is a standalone Node.js ES module that imports only Nod
 | `scripts/trace-export.mjs [--save-new <path>]` | Opt-in redacted trace of one race report: no prompt, response text replaced by SHA-256 unless `includeText:true`, optional `hashModels:true` | `{"optIn":true,"report":{…}}` |
 | `scripts/quality-audit.mjs` | Offline reference-grounded model quality, incorrect exact agreement and sample coverage | see `references/evaluation.md` |
 | `scripts/resource-check.mjs` | Offline engine resource fixture; no model calls | none |
+| `scripts/performance-monitor.mjs --record / --analyze` | Redacted operational measurements and dated performance windows | see `references/setup.md` |
 | `scripts/recovery-advice.mjs --plan` | Offline recovery alternatives, never automatic retry | see `references/setup.md` |
 | `scripts/workflow-plan.mjs --plan`, `scripts/workflow-session.mjs --plan` | Offline stage graph and handoff plans | see `references/setup.md` |
 
@@ -179,3 +180,17 @@ journal. Unknown dispatch, cancellation, security incidents and blocked
 or refusal responses require manual review. Never generate new consent
 or run all alternatives; obtain fresh approval for at most one after
 replanning. See references/setup.md.
+
+### Dated operational evidence
+
+`scripts/performance-monitor.mjs --record` extracts minimal per-target
+completion/latency metadata from an explicitly supplied race report;
+`--analyze` compares disjoint recent and baseline UTC windows with sample
+minimums, coverage, descriptive Wilson completion bounds and latency alarms.
+No background telemetry, authenticated measurements, or factual-accuracy
+claims. Use only comparable genuine caller-provided results. Optional
+`routing.policy:"recent-performance"` orders existing approved targets
+using this evidence with a mandatory host-current UTC day pin. Review the
+exact plan before approval; do not bypass capability, privacy, budget,
+recovery or reference gates. Neither insufficient evidence nor degradation
+automatically removes a target or authorizes calls. See references/setup.md.

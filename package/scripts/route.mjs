@@ -2,12 +2,13 @@ import {snapshotFields} from './request-data.mjs';
 import {hasDenseEntries} from './dense-array.mjs';
 import {compareCosts} from './estimate.mjs';
 import {performanceOrder} from './policy.mjs';
+import {performanceWindow} from './performance-monitor.mjs';
 import {accuracyOrder,accuracyEvidence,wilsonInterval95,DIFFICULTIES,freshEvidence} from './accuracy-profile.mjs';
 import {PROVIDERS as PROVIDER_CATALOG,selectCapableTargets} from './providers.mjs';
 // User-configured capabilities, not inferred model intelligence or benchmarks.
 const fail=(code='invalid_routing')=>Object.assign(new Error(code),{code});
 const TASKS=['general','code','math','writing','analysis'];
-const POLICIES=['given-order','local-first','lowest-estimate','task-fit','observed-performance','observed-accuracy','accuracy-cost','difficulty-adaptive','adaptive-cascade'];
+const POLICIES=['given-order','local-first','lowest-estimate','task-fit','observed-performance','recent-performance','observed-accuracy','accuracy-cost','difficulty-adaptive','adaptive-cascade'];
 // RC87: optional session stickiness. A caller that continues a conversation can name the
 // target it used last; if that target is still configured and eligible it is moved to the
 // front, so fallback keeps the same provider (and any provider-side prompt cache) instead of
@@ -22,19 +23,20 @@ function sticky(ordered,session){
 }
 export function route(configs, costs, routing, context={}){
   if(routing===undefined)return {ordered:configs,policy:'given-order',task:null};
-  routing=snapshotFields(routing,{policy:"invalid_routing",task:"invalid_routing",capabilities:"invalid_routing",history:"invalid_routing",minSamples:"invalid_routing",accuracyProfile:"invalid_routing",requirements:"invalid_routing",session:"invalid_routing",minAccuracyPercent:"invalid_routing",difficulty:"invalid_routing",difficultyProfiles:"invalid_routing",cascade:"invalid_routing",evidenceTimeline:"invalid_routing",maxEvidenceAgeDays:"invalid_routing",evidenceAsOf:"invalid_routing"},"invalid_routing");
+  routing=snapshotFields(routing,{policy:"invalid_routing",task:"invalid_routing",capabilities:"invalid_routing",history:"invalid_routing",minSamples:"invalid_routing",accuracyProfile:"invalid_routing",requirements:"invalid_routing",session:"invalid_routing",minAccuracyPercent:"invalid_routing",difficulty:"invalid_routing",difficultyProfiles:"invalid_routing",cascade:"invalid_routing",evidenceTimeline:"invalid_routing",maxEvidenceAgeDays:"invalid_routing",evidenceAsOf:"invalid_routing",performanceEvidence:"invalid_routing",performancePolicy:"invalid_routing"},"invalid_routing");
   const {session,...rest}=routing;
   // Do not let cache continuity override an explicitly selected accuracy/cost policy.
-  if(['accuracy-cost','difficulty-adaptive','adaptive-cascade'].includes(rest.policy)&&session!==undefined)throw fail();
+  if(['accuracy-cost','difficulty-adaptive','adaptive-cascade','recent-performance'].includes(rest.policy)&&session!==undefined)throw fail();
   const out=policyRoute(configs,costs,rest,context);
   if(session===undefined)return out;
   const s=sticky(out.ordered,session);
   return {...out,ordered:s.ordered,session:s.session};
 }
 function policyRoute(configs,costs,routing,context){
-  const {policy='given-order',task,capabilities={},history,minSamples,accuracyProfile,requirements,minAccuracyPercent,difficulty,difficultyProfiles,cascade,evidenceTimeline,maxEvidenceAgeDays,evidenceAsOf}=routing;
+  const {policy='given-order',task,capabilities={},history,minSamples,accuracyProfile,requirements,minAccuracyPercent,difficulty,difficultyProfiles,cascade,evidenceTimeline,maxEvidenceAgeDays,evidenceAsOf,performanceEvidence,performancePolicy}=routing;
   if(!POLICIES.includes(policy)|| (task!==undefined&&!TASKS.includes(task))||!capabilities||typeof capabilities!=='object'||Array.isArray(capabilities))throw fail();
   if(policy==='task-fit'&&task===undefined)throw fail();
+  if((performanceEvidence!==undefined||performancePolicy!==undefined)&&policy!=='recent-performance')throw fail();
   if((evidenceTimeline!==undefined||maxEvidenceAgeDays!==undefined||evidenceAsOf!==undefined)&&!['adaptive-cascade','difficulty-adaptive'].includes(policy))throw fail();
   if((evidenceTimeline!==undefined||maxEvidenceAgeDays!==undefined||evidenceAsOf!==undefined)&&(difficultyProfiles!==undefined||evidenceTimeline===undefined||maxEvidenceAgeDays===undefined))throw fail();
   for(const [id,tasks] of Object.entries(capabilities))if(!configs.some(p=>p.targetId===id)||!Array.isArray(tasks)||tasks.length>5||!hasDenseEntries(tasks)||tasks.some(t=>!TASKS.includes(t))||new Set(tasks).size!==tasks.length)throw fail();
@@ -71,6 +73,16 @@ function policyRoute(configs,costs,routing,context){
     return {ordered:accuracyOrder(pool,accuracyProfile,task,minSamples),policy,task};
   }
   if(accuracyProfile!==undefined)throw fail();
+  if(policy==='recent-performance'){
+    if(task===undefined||history!==undefined||minSamples!==undefined||Object.keys(capabilities).length!==0||performanceEvidence===undefined||performancePolicy===undefined)throw fail();
+    const monitor=performanceWindow({
+      targets:configs.map(p=>({id:p.targetId,provider:p.id,model:p.model})),task,evidence:performanceEvidence,policy:performancePolicy
+    },{}, {now:()=>context.nowMs,knownKeys:context.knownKeys??[]});
+    const byId=new Map(pool.map(p=>[p.targetId,p]));
+    const ordered=monitor.orderedTargetIds.filter(id=>byId.has(id)).map(id=>byId.get(id));
+    return {ordered,policy,task,decision:{...monitor,orderedTargetIds:ordered.map(p=>p.targetId),targets:monitor.targets.filter(r=>byId.has(r.targetId)),
+      recentHistory:monitor.recentHistory.filter(h=>ordered.some(p=>p.id===h.provider&&p.model===h.model))}};
+  }
   if(policy==='observed-performance'){
     if(Object.keys(capabilities).length!==0)throw fail();
     return {ordered:performanceOrder(pool,history,minSamples),policy,task:task??null};
