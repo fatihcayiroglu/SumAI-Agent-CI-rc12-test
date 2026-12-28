@@ -39,11 +39,19 @@ export function parseStrictJson(text,{exactNumbers=false}={}){
       checkNumber(text.slice(start,i+1));
     }
     else if(c==='"'){
-      const start=i++;
-      for(;i<text.length;i++){
-        if(text[i]==='\\'){i++;continue;}
-        if(text[i]==='"')break;
-      }
+      const start=i;
+      // JSON.parse already established valid string syntax. Jump directly to each
+      // quotation mark instead of walking every code unit in large response strings.
+      // A quote closes the string only after an even run of backslashes.
+      let quote=start;
+      do{
+        quote=text.indexOf('"',quote+1);
+        if(quote<0)throw new SyntaxError('invalid_json');
+        let backslashes=0;
+        for(let j=quote-1;j>start&&text.charCodeAt(j)===92;j--)backslashes++;
+        if(backslashes%2===0)break;
+      }while(true);
+      i=quote;
       const keys=stack.at(-1);
       if(keys){
         let next=i+1;while(next<text.length&&/[\x20\t\r\n]/.test(text[next]))next++;

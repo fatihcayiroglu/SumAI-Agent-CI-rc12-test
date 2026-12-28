@@ -311,8 +311,18 @@ async function call(p,config,fetcher,{timeoutMs=config.timeoutMs,signal:external
 function compare(results){
   const candidates=results.filter(r=>r.status==='ok');
   // Structural diagnostics are not factual correctness or semantic agreement scores.
-  const matrix=similarityMatrix(candidates),trimmed=candidates.map(r=>r.text.trim());
-  return candidates.map((r,i)=>({candidateId:`C${i+1}`,provider:r.provider,targetId:r.targetId,model:r.model,verification:r.verification,lexicalSimilarity:isComplete(r)?matrix[i].filter(pair=>isComplete(candidates[Number(pair.candidateId.slice(1))-1])):[],completion:isComplete(r)?'complete':isTruncated(r)?'truncated':'unknown',characters:characterCount(r.text),latencyMs:r.latencyMs,exactMatchWith:candidates.flatMap((other,j)=>i!==j&&isComplete(r)&&isComplete(other)&&trimmed[i]===trimmed[j]?[`C${j+1}`]:[])}));
+  const completed=candidates.map(isComplete),matrix=similarityMatrix(candidates,completed);
+  // Group complete candidates once by full trimmed text. No hash approximation,
+  // no comparison for incomplete candidates, and no data retained after this run.
+  const groups=new Map(),labels=candidates.map((_,i)=>`C${i+1}`);
+  const memberships=candidates.map((r,i)=>{
+    if(!completed[i])return [];
+    const key=r.text.trim();
+    let group=groups.get(key);
+    if(!group){group=[];groups.set(key,group);}
+    group.push(labels[i]);return group;
+  });
+  return candidates.map((r,i)=>({candidateId:labels[i],provider:r.provider,targetId:r.targetId,model:r.model,verification:r.verification,lexicalSimilarity:matrix[i],completion:completed[i]?'complete':isTruncated(r)?'truncated':'unknown',characters:characterCount(r.text),latencyMs:r.latencyMs,exactMatchWith:memberships[i].filter(label=>label!==labels[i])}));
 }
 // A passed numeric or text reference is independent of the candidate votes, not
 // proof that the caller's reference is correct. Failed identical complete answers
