@@ -78,7 +78,7 @@ export function createApp({config, fetcher, now = Date.now, log = entry => conso
   const service = chatService({config, store, vault, plans, cache, incidents, fetcher, now});
   const verify = verification({config, store, plans, service, fetcher, now}), sources = sourceResearch({config, store, plans, service, now, transport});
   const learned = learning({store, now}), memory = memories({store, now});
-  const tools = toolbox({config, store, plans, service, fetcher, verify, now, transport, dataDir: config.dataDir});
+  const tools = toolbox({config, store, plans, service, vault, fetcher, verify, now, transport, dataDir: config.dataDir});
   const tasks = taskRunner({config, store, plans, service, fetcher, now, tools, dataDir: config.dataDir});
   const agents = agentTeams({config, store, plans, service, fetcher, now});
   const {limits} = config, build = buildId();
@@ -215,10 +215,14 @@ export function createApp({config, fetcher, now = Date.now, log = entry => conso
   api.post('/tools/plan', large, (req, res) => { res.json(tools.plan(res.locals.uid, req.body)); });
   api.post('/tools/run', large, (req, res) => execute(res, (signal, emit) => tools.run({uid: res.locals.uid, body: req.body, signal, emit})));
   api.delete('/tools/history', async (_req, res) => { res.json(await tools.clearHistory(res.locals.uid)); });
-  api.post('/tools/servers/plan', json, (req, res) => { res.json(tools.serverPlan(res.locals.uid, req.body)); });
-  api.post('/tools/servers', json, (req, res) => execute(res, (signal, emit) => tools.connect({uid: res.locals.uid, body: req.body, signal, emit})));
-  api.put('/tools/servers/:id', json, async (req, res) => { res.json(await tools.enable(res.locals.uid, req.params.id, req.body)); });
-  api.delete('/tools/servers/:id', async (req, res) => { res.json(await tools.disconnect(res.locals.uid, req.params.id)); });
+  api.post('/tools/servers/plan', json, async (req, res) => { res.json(await tools.servers.plan(res.locals.uid, req.body)); });
+  api.post('/tools/servers', json, (req, res) => execute(res, (signal, emit) => tools.servers.connect({uid: res.locals.uid, body: req.body, signal, emit}).then(() => tools.view(res.locals.uid))));
+  api.get('/tools/servers/discover', async (_req, res) => { res.json(await tools.servers.discover()); });
+  api.get('/tools/servers/isolation', async (_req, res) => { res.json(await tools.servers.isolation()); });
+  api.post('/tools/servers/:id/test', (req, res) => execute(res, (signal, emit) => tools.servers.test({uid: res.locals.uid, id: String(req.params.id), body: null, signal, emit})));
+  api.post('/tools/servers/:id/read', json, (req, res) => execute(res, (signal, emit) => tools.servers.read({uid: res.locals.uid, id: String(req.params.id), body: req.body, signal, emit})));
+  api.put('/tools/servers/:id', json, async (req, res) => { await tools.servers.change(res.locals.uid, req.params.id, req.body); res.json(tools.view(res.locals.uid)); });
+  api.delete('/tools/servers/:id', async (req, res) => { await tools.servers.remove(res.locals.uid, req.params.id); res.json(tools.view(res.locals.uid)); });
   api.post('/workflows', json, async (req, res) => { res.json(await tools.saveWorkflow(res.locals.uid, req.body)); });
   api.put('/workflows/:id', json, async (req, res) => { res.json(await tools.saveWorkflow(res.locals.uid, req.body, req.params.id)); });
   api.delete('/workflows/:id', async (req, res) => { res.json(await tools.removeWorkflow(res.locals.uid, req.params.id)); });

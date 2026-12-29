@@ -16,7 +16,7 @@ import {isMainModule} from './main-module.mjs';
 const fail=(code='invalid_tool_input',extra={})=>Object.assign(new Error(code),{code,...extra});
 export const TOOL_LIMITS=Object.freeze({inputChars:400000,outputChars:100000,rows:20000,columns:60});
 // What a tool can do outside this process, from nothing to something that cannot be taken back.
-export const RISKS=Object.freeze(['none','sandboxed','execute','network','paid','files','external']);
+export const RISKS=Object.freeze(['none','execute','network','paid','files','external']);
 const choices=['off','ask','allow'];
 const string=(x,max=TOOL_LIMITS.inputChars,required=true)=>{if(x===undefined&&!required)return '';if(typeof x!=='string'||required&&!x.trim()||x.length>max)throw fail();return x;};
 const pick=(x,options,fallback)=>{if(x===undefined)return fallback;if(!options.includes(x))throw fail();return x;};

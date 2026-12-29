@@ -485,7 +485,7 @@ function listen() {
 async function start() {
   useHooks({quick: text => { $('userInput').value = text; $('userInput').focus(); draft(); }, consentFor, refresh, openSettings});
   useSettingsHooks({consentFor, refresh, changed: () => { if (state.me) drawSidebar(); }, erased: () => { loadUser(state.uid); newChat(); }});
-  useWorkspaceHooks({consentFor, refresh, saveChats: saveSessions, addAnswer: (question, text, model) => {
+  useWorkspaceHooks({consentFor, refresh, saveChats: saveSessions, insert: text => { const box = $('userInput'); box.value = (box.value ? box.value + '\n\n' : '') + text; resize(); saveDraft(box.value); }, addAnswer: (question, text, model) => {
     if (running) { toast(t('waitAnswer')); return false; }
     const meta = {provider: model.provider, model: model.model};
     state.history.push({role: 'user', content: question}, {role: 'assistant', content: text, meta});

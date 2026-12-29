@@ -64,12 +64,14 @@ export function startTask(raw){
     pending:null,waiting:null,calls:[],used:{rounds:0,calls:0,outputTokens:0,costUsd:0,uncertainCost:false,ms:0},repeats:0,seq:0,asking:false,answer:null,answeredBy:null};
 }
 /** What happens with one proposed call. Only the person's own settings count, never the call's text. */
-export function toolDecision(run,id,input,policy={}){
+export function toolDecision(run,id,input,policy={},trusted=()=>false){
   const info=toolInfo(id);if(!info||!run.tools.some(t=>t.id===id))return 'off';
   let p;try{p=permission(id,policy);}catch{return 'off';}
   if(p==='off')return 'off';
   if(run.mode!=='auto')return 'ask';
-  if(info.risk==='none'||info.risk==='sandboxed')return p==='allow'?'run':'ask';
+  if(info.risk==='none')return p==='allow'?'run':'ask';
+  // Programs in an operating system sandbox, off the network, that the person opened by a setting.
+  if(id.startsWith('mcp:')&&trusted(id)===true)return 'run';
   // Sites the person approved for this task may be read; every other effect is asked about each time.
   if(id==='read_page'){const u=publicUrl(input?.url);return u.ok&&run.hosts.includes(u.host)?'run':'ask';}
   return 'ask';
@@ -93,7 +95,7 @@ export function fitted(messages,measure,max=TURN_CHARS){
 /** Works until the answer, an approval, a limit or a stop.
  * `ask({messages,tools,final,native,helper,signal})` makes one priced call to a model, `price(...)` says what it may cost,
  * `invoke(id,input,{signal})` runs a tool with effects, `answers` holds the person's yes or no per waiting call. */
-export async function advanceTask(run,{ask,price=()=>0,measure=r=>JSON.stringify([r.messages,r.tools]).length,invoke,policy={},answers={},signal,now=Date.now,save=async()=>{},onEvent=_event=>{}}={}){
+export async function advanceTask(run,{ask,price=()=>0,measure=r=>JSON.stringify([r.messages,r.tools]).length,invoke,policy={},trusted,answers={},signal,now=Date.now,save=async()=>{},onEvent=_event=>{}}={}){
   if(['completed','failed','stopped'].includes(run.status))throw fail('task_finished');
   const began=now(),spent=run.used.ms,stop=new AbortController(),forward=()=>stop.abort(),left=run.limits.ms-spent;
   if(signal?.aborted)stop.abort();else signal?.addEventListener('abort',forward,{once:true});
@@ -151,7 +153,7 @@ export async function advanceTask(run,{ask,price=()=>0,measure=r=>JSON.stringify
   }
   /** Reading and calculating run side by side; whatever acts runs alone and in order. */
   async function performAll(list,by){
-    const light=list.filter(c=>['none','network','sandboxed'].includes(c.risk)&&!TOOLS[c.tool]?.writes),rest=list.filter(c=>!light.includes(c));let next=0;
+    const light=list.filter(c=>['none','network'].includes(c.risk)&&!TOOLS[c.tool]?.writes),rest=list.filter(c=>!light.includes(c));let next=0;
     await Promise.all(Array.from({length:Math.min(TASK_LIMITS.parallel,light.length)},async()=>{while(next<light.length&&!stop.signal.aborted)await perform(light[next++],by);}));
     for(const c of rest)if(!stop.signal.aborted){if(c.risk!=='none')await save(run);await perform(c,by);}
   }
@@ -168,7 +170,7 @@ export async function advanceTask(run,{ask,price=()=>0,measure=r=>JSON.stringify
         spend(r);if(r.status!=='ok')return 'No answer: '+(r.error??'request_failed');
         if(!r.calls?.length||last)return r.text||'No answer.';
         const calls=admit(r.calls,offered,known,call.key+'/'+(n+1));run.calls.push(...calls);
-        const go=[];for(const c of calls)if(c.status==='waiting'){if(c.tool==='read_more'||toolDecision(run,c.tool,c.input,policy)==='run')go.push(c);else Object.assign(c,{status:'failed',error:'needs_approval_by_lead'});show(c,n);}
+        const go=[];for(const c of calls)if(c.status==='waiting'){if(c.tool==='read_more'||toolDecision(run,c.tool,c.input,policy,trusted)==='run')go.push(c);else Object.assign(c,{status:'failed',error:'needs_approval_by_lead'});show(c,n);}
         await performAll(go,call.key+'/'+(n+1));
         mine.push({role:'assistant',text:r.text,calls:r.calls,carry:r.carry},{role:'tool',results:calls.map(c=>({id:c.id,given:c.given,name:c.name,text:resultText(c),error:c.status!=='done'}))});
       }
@@ -190,7 +192,7 @@ export async function advanceTask(run,{ask,price=()=>0,measure=r=>JSON.stringify
           // The process ended while this call ran: it may have happened.
           const uncertain=c.status==='running'&&c.risk!=='none';
           if(!['waiting','running'].includes(c.status))continue;
-          const own=c.tool==='read_more'||c.tool==='delegate',d=own?'run':toolDecision(run,c.tool,c.input,policy);
+          const own=c.tool==='read_more'||c.tool==='delegate',d=own?'run':toolDecision(run,c.tool,c.input,policy,trusted);
           if(d==='off'){Object.assign(c,{status:'failed',error:'tool_switched_off'});show(c);continue;}
           // Yes is the digest of the call that was shown, so it cannot reach another one.
           const said=Object.hasOwn(answers,c.key)?answers[c.key]:undefined;

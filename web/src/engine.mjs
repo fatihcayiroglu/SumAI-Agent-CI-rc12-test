@@ -32,7 +32,8 @@ export {remember, recall, compress, suggest, exportMemory, importMemory, conflic
 export {TOOLS, TOOL_LIMITS, toolInfo, permission, setPermission, checkToolInput, callDigest, runBuiltIn, isPure, bounded} from '../../package/scripts/tools.mjs';
 export {checkWorkflow, startRun, advance, reopen, checkSchedule, nextRun, WORKFLOW_LIMITS} from '../../package/scripts/automation.mjs';
 export {TASK_LIMITS, TASK_DEFAULTS, offerTools, startTask, advanceTask, reopenTask} from '../../package/scripts/autonomy.mjs';
-export {listMcpTools, callMcpTool, mcpEndpoint} from '../../package/scripts/mcp-client.mjs';
+export {checkProgram, checkProgramEnv, programIsolation, programCommand} from '../../package/scripts/mcp-stdio.mjs';
+export {listMcpTools, callMcpTool, readMcpResource, getMcpPrompt, mcpEndpoint} from '../../package/scripts/mcp-client.mjs';
 export {readSource} from '../../package/scripts/web-source.mjs';
 export {publicUrl} from '../../package/scripts/source-check.mjs';
 export {sensitiveKinds} from '../../package/scripts/sensitive.mjs';

@@ -1,6 +1,6 @@
 {
   "name": "sumai-agent-web",
-  "version": "1.0.0-rc111",
+  "version": "1.0.0-rc112",
   "description": "Web app for SumAI Agent, running on the engine in ../package",
   "private": true,
   "main": "server.mjs",
@@ -36,6 +36,8 @@
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
+    "@modelcontextprotocol/server-everything": "1.0.0",
+    "@modelcontextprotocol/server-memory": "1.0.0",
     "@types/express": "^5.0.0",
     "@types/multer": "^2.0.0",
     "@types/node": "^22.0.0",

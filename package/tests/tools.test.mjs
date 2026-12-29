@@ -88,6 +88,7 @@ test('timetables follow the local clock through time changes',()=>{
 });
 async function mcp(t,{tools,stream=false,call=()=>({content:[{type:'text',text:'tamam'}]}),raw}={}){
   const seen=[],server=createServer((req,res)=>{let b='';req.on('data',d=>{b+=d;}).on('end',()=>{
+    if(req.method==='DELETE')return res.writeHead(200).end();
     const m=JSON.parse(b);seen.push({...m,headers:req.headers});
     if(raw)return raw(m,res);
     if(m.id===undefined){res.writeHead(202).end();return;}

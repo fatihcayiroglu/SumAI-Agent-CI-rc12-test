@@ -9,7 +9,7 @@ import {flowsTab, forgetFlows} from './flows.js';
 import {taskTab, taskBusy, stopTask, forgetTasks} from './tasks.js';
 import {teamTab, teamBusy, stopTeam, forgetTeam} from './team.js';
 
-/** @typedef {{consentFor: (providers: string[]) => Promise<any>, refresh: () => Promise<void>, saveChats: () => void, addAnswer: (question: string, text: string, model: import('./state.js').Model) => boolean}} WorkspaceHooks */
+/** @typedef {{consentFor: (providers: string[]) => Promise<any>, refresh: () => Promise<void>, saveChats: () => void, insert: (text: string) => void, addAnswer: (question: string, text: string, model: import('./state.js').Model) => boolean}} WorkspaceHooks */
 /** @type {WorkspaceHooks} */
 let hooks;
 export const useWorkspaceHooks = (/** @type {WorkspaceHooks} */ h) => { hooks = h; };

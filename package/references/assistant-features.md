@@ -167,8 +167,7 @@ embeddings and calls no model. Standard input is one operation:
   the input shown, are never set to run unasked, and steps that cost money or act on something are never retried by themselves.
 - From the command line a workflow ends at the first such step with `waiting_approval` and shows its input. The person's
   agent may do that step with its own tools after asking. The web app runs them itself after a click.
-- Tool servers (MCP over HTTP), saved workflows, the timetable and the history exist only in the web app. Local MCP programs
-  (stdio) are not supported, because starting one runs a command on the computer.
+- Tool servers (MCP), saved workflows, the timetable and the history exist only in the web app.
 
 ## RC111 — tasks in which a model chooses its tools
 
@@ -188,6 +187,24 @@ the sites, the limits and one of three modes: off, ask every time, automatic. Th
 
 A tool's result is exact only as far as the tool is; the model's reading of it is not verified.
 
+## RC112 — tool servers (MCP)
+
+Web app only (`scripts/mcp-client.mjs`, `scripts/mcp-stdio.mjs` are the engine).
+
+- Connections: Streamable HTTP with sessions, resumed event streams and a proper end; the older HTTP form with a separate
+  event stream, found by itself; and programs on this computer (stdio) in single-user mode.
+- Tools, resources and prompts. Resources and prompts are read by the person and may be put into the message box. All text of a
+  server is data: hidden characters and sentences that address a model are cut and counted.
+- A lost stream is taken up with its last event number. Without one, the call ends with `mcp_connection_lost`; it is never sent twice.
+- A server cannot use a model, list files or ask the person anything. Those requests are refused.
+- Programs start only in an isolation: bubblewrap on Linux, the built-in sandbox on macOS (`os`), or the permission model of
+  Node.js 25+ for JavaScript programs (`node`, also on Windows). Otherwise they are refused with `isolation_unavailable`.
+  No network, no other files than their own, a private work folder and named folders; limits for memory, processor time, file size and output.
+  Node.js states that its permission model is no protection against hostile code; the page says so before a start.
+- Each server has a rule: ask (default), off, or run unasked. The last is possible only for `os` isolation without a writable folder.
+- Tokens and environment values are encrypted when `SUMAI_VAULT_KEY` is set, otherwise kept in memory for at most 12 hours.
+- `npx` and `uvx` lines are not started, because they download code. Install the package first, then name its folder.
+
 ## RC110 — what this copy can and cannot do
 
 | Ability | Source tree and web app | Marketplace scripts |
@@ -196,7 +213,7 @@ A tool's result is exact only as far as the tool is; the model's reading of it i
 | Second opinion, teams of agents | yes | yes, with the person's own keys or local models |
 | Reading approved pages | yes | yes, if the host allows direct HTTPS; pages behind a proxy or sign-in are not read |
 | Running code from an answer | yes, in a restricted child process | no, candidate code stays disabled |
-| Tool servers (MCP over HTTP) | yes, in the web app | no; use the host agent's own connections |
+| Tool servers (MCP over HTTP, and isolated local programs) | yes, in the web app | no; use the host agent's own connections |
 | Saved workflows, timetables, history, memory storage | yes, in the web app | no; the scripts keep nothing between runs |
 | Web page and settings | yes | no |
 

@@ -70,7 +70,7 @@ export function taskRunner({store, plans, service, tools, now, dataDir}) {
     const turn = (/** @type {any} */ r, /** @type {AbortSignal} */ s) => service.turn(uid, entry.model, entry.spend, {messages: r.messages, tools: r.tools, final: r.final, native: r.native, maxTokens: entry.maxTokens}, s);
     try {
       await advanceTask(entry.run, /** @type {any} */ ({
-        answers, signal: stop.signal, policy: tools.policy(uid), now, save, onEvent: emit,
+        answers, signal: stop.signal, policy: tools.policy(uid), trusted: (/** @type {string} */ id) => tools.mayRun(uid, id) === 'allow', now, save, onEvent: emit,
         measure: (/** @type {any} */ r) => turnSize({target: entry.model, messages: r.messages, tools: r.tools, final: r.final, native: r.native}),
         price: (/** @type {any} */ r) => turn(r, stop.signal).plannedUsd,
         async ask(/** @type {any} */ r) {

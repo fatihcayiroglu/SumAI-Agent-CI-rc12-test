@@ -4,6 +4,7 @@ import {startServer, reply, json, token} from '../helpers/server.mjs';
 import {openBrowser, allowCloud, ask, engine} from '../helpers/browser.mjs';
 import {fakeWeb, wiki} from '../helpers/pages.mjs';
 import {toolServer} from '../helpers/mcp.mjs';
+import {officialServer} from '../helpers/official.mjs';
 import {readFileSync} from 'node:fs';
 import {PNG} from '../helpers/files.mjs';
 
@@ -837,6 +838,7 @@ test('RC109: tools run, ask before an effect, and a workflow is saved, approved,
   await box.locator('#toolRun').click();
   await box.locator('#toolOut .tool-text', {hasText: '0.3'}).waitFor();
   // A tool server: connected after a question, its tools are off until chosen.
+  await box.locator('#serverNew').click();
   await box.locator('#serverUrl').fill(m.url);
   await box.locator('#serverAdd').click();
   await yes.click();
@@ -958,5 +960,34 @@ test('RC111: a task waits for the person before it writes a file; a refusal is r
   await page.locator('[data-file="bir.txt"]').waitFor();
   assert.equal(await page.locator('[data-file]').count(), 1);
   assert.equal(await page.evaluate(() => { const p = document.querySelector('#workspaceDialog'); return p.scrollWidth <= p.clientWidth; }), true);
+  assert.deepEqual(problems, []);
+});
+test('RC112: a tool server in the page: connect, look, test, read a prompt into the message box, change and remove', async t => {
+  const url = await officialServer(t, 'streamableHttp'), {page, problems} = await open(t, {keys: []}), box = page.locator('#workspaceDialog'), yes = page.locator('dialog [data-action=yes]');
+  await page.locator('#workspaceBtn').click();
+  await box.locator('[data-tab=tools]').click();
+  await box.locator('#serverNew').click();
+  await box.locator('#serverUrl').fill(url);
+  await box.locator('#serverName').fill('Örnek');
+  await box.locator('#serverAdd').click();
+  await yes.click();
+  const row = box.locator('[data-server]');
+  await row.locator('h4').first().waitFor();
+  assert.match(await row.innerText(), /Örnek[\s\S]*araç[\s\S]*kaynak[\s\S]*istem/);
+  await row.locator('[data-act=test]').click();
+  await row.locator('[role=status]', {hasText: 'Bağlantı çalışıyor'}).waitFor();
+  await row.locator('[data-act=edit]').click();
+  await box.locator('#serverName').fill('Yeni ad');
+  await box.locator('#serverAdd').click();
+  await yes.click();
+  await row.locator('strong', {hasText: 'Yeni ad'}).waitFor();
+  await row.locator('[data-prompt=simple-prompt]').click();
+  await row.locator('[data-act=insert]').click();
+  await page.waitForFunction(() => /** @type {any} */ (document.querySelector('#userInput')).value.length > 10);
+  await page.locator('#workspaceBtn').click();
+  await box.locator('[data-tab=tools]').click();
+  await row.locator('[data-act=remove]').click();
+  await yes.click();
+  await row.waitFor({state: 'detached'});
   assert.deepEqual(problems, []);
 });

@@ -6,6 +6,7 @@ import {api, explain, ApiError} from './api.js';
 import {state, usableModels, modelLabel, keyOf} from './state.js';
 import {group, field, choose} from './settings.js';
 import {usd, seconds, when} from './format.js';
+import {serverPart, forgetServers} from './servers.js';
 
 /** @typedef {{id: string, risk: string, input: string[], permission: string, label?: string, server?: string, fields?: {name: string, type: string, required: boolean, description: string}[]}} Tool */
 export const toolName = (/** @type {string} */ id, /** @type {Tool[]} */ tools = []) => has('tool.' + id) ? t('tool.' + id) : tools.find(x => x.id === id)?.label ?? id.split(':').at(-1) ?? id;
@@ -13,9 +14,9 @@ export const toolProblem = (/** @type {unknown} */ e) => explain(e, id => id);
 const fieldName = (/** @type {string} */ tool, /** @type {string} */ name) => t('toolField.' + (name === 'name' && tool.startsWith('file') ? 'file' : name));
 const LONG = new Set(['text', 'before', 'after', 'code', 'cases', 'prompt', 'schema']), FILES = new Set(['text', 'before', 'after']);
 const OPTIONS = {output: ['summary', 'markdown', 'json']}, OPTIONAL = new Set(['path', 'schema', 'find', 'separator', 'output']);
-const blank = () => ({tool: 'calculate', input: /** @type {Record<string, any>} */ ({}), result: /** @type {any} */ (null), url: ''});
+const blank = () => ({tool: 'calculate', input: /** @type {Record<string, any>} */ ({}), result: /** @type {any} */ (null)});
 let kept = blank();
-export const forgetTools = () => { kept = blank(); };
+export const forgetTools = () => { kept = blank(); forgetServers(); };
 
 /** Reads a text, table or document file into a field. @param {(text: string) => void} use */
 function fileButton(use) {
@@ -73,8 +74,8 @@ export async function approve(plan, input, tools) {
 export const resultView = (text, facts = {}) => el('div', {class: 'tool-result'}, facts.outside && el('div', {class: 'hint'}, t('toolOutside')), (facts.removedParts ?? 0) > 0 && el('div', {class: 'notice bad'}, t('toolCleaned')), el('pre', {class: 'tool-text', tabIndex: 0}, text || t('toolNothing')), facts.truncated && el('div', {class: 'hint'}, t('toolCut')),
   el('button', {class: 'link-btn', type: 'button', onclick: async () => toast(t(await copyText(text) ? 'copied' : 'copyFailed'))}, t('copy')));
 
-/** @param {{hooks: import('./workspace.js').WorkspaceHooks, redraw: () => void}} context */
-export async function toolsTab({hooks, redraw}) {
+/** @param {{hooks: import('./workspace.js').WorkspaceHooks, redraw: () => void, close: () => void}} context */
+export async function toolsTab({hooks, redraw, close}) {
   /** @type {any} */
   let d;
   try { d = await api('GET', '/api/tools'); } catch (e) { return [el('div', {class: 'notice bad', role: 'alert'}, toolProblem(e))]; }
@@ -83,7 +84,7 @@ export async function toolsTab({hooks, redraw}) {
   if (!usable.some(x => x.id === kept.tool)) Object.assign(kept, {tool: usable[0]?.id ?? '', input: {}, result: null});
   const act = async (/** @type {() => Promise<any>} */ work) => { try { await work(); } catch (e) { toast(toolProblem(e)); } redraw(); };
   let history = historyPart();
-  return [runPart(), policyPart(), d.localTools && filePart(), serverPart(), history];
+  return [runPart(), policyPart(), d.localTools && filePart(), serverPart(d, {act, hooks, redraw, close}), history];
 
   function filePart() {
     const list = el('div'), show = (/** @type {any} */ r) => list.replaceChildren(...(r.files.length ? r.files.map((/** @type {any} */ f) => el('div', {class: 'note', dataset: {file: f.name}}, el('div', {class: 'note-text'}, f.name), el('div', {class: 'hint'}, `${Math.ceil(f.bytes / 1024)} KB · ${when(f.changedAt)}`), el('div', {class: 'note-actions'},
@@ -129,21 +130,6 @@ export async function toolsTab({hooks, redraw}) {
       const pick = choose([...(x.risk === 'none' ? ['allow'] : []), 'ask', 'off'].map(v => ({value: v, label: t('toolMay.' + v)})), x.permission, {dataset: {policy: x.id}, onchange: () => act(() => api('PUT', '/api/tools/policy', {tool: x.id, value: pick.value}))});
       return field(toolName(x.id), pick);
     }));
-  }
-  function serverPart() {
-    const url = el('input', {type: 'url', id: 'serverUrl', value: kept.url, placeholder: 'https://', oninput: () => { kept.url = url.value; }}), token = el('input', {type: 'password', autocomplete: 'off'});
-    const connect = (/** @type {string} */ address, /** @type {string} */ secret) => act(async () => {
-      if (state.prefs.localOnly && !/^http:/.test(address)) throw new ApiError('privacy_local_only_violation', 0);
-      const plan = await api('POST', '/api/tools/servers/plan', {url: address});
-      if (await ask({title: t('serverConnect'), body: [t('serverAsk', {host: plan.host})], actions: [{label: t('cancel'), value: ''}, {label: t('serverConnect'), value: 'yes', kind: 'primary'}]}) !== 'yes') return;
-      await api('POST', '/api/tools/servers', {url: address, ...(secret ? {token: secret} : {}), planId: plan.planId});
-      kept.url = '';
-    });
-    return group(t('serverTitle'), t(d.localTools ? 'serverHintLocal' : 'serverHint'), ...d.servers.map((/** @type {any} */ s) => el('div', {class: 'note', dataset: {server: s.id}}, el('div', {class: 'note-text'}, el('strong', null, s.name), ' ' + s.host),
-      ...s.tools.map((/** @type {any} */ x) => { const on = el('input', {type: 'checkbox', checked: x.enabled, onchange: () => act(() => api('PUT', '/api/tools/servers/' + s.id, {tool: x.name, enabled: on.checked}))}); return el('div', null, el('label', {class: 'check'}, on, el('span', null, x.name)), x.description && el('div', {class: 'hint'}, x.description), x.suspicious.length > 0 && el('div', {class: 'notice bad'}, t('serverSuspicious'))); }),
-      !s.tools.length && el('div', {class: 'hint'}, t('serverNoTools')),
-      el('div', {class: 'note-actions'}, el('button', {class: 'link-btn', type: 'button', onclick: () => connect(s.url, '')}, t('serverRefresh')), el('button', {class: 'link-btn danger', type: 'button', onclick: () => act(() => api('DELETE', '/api/tools/servers/' + s.id))}, t('serverRemove'))))),
-    field(t('serverUrl'), url), field(`${t('serverToken')} (${t('optional')})`, token, t('serverTokenHint')), el('div', {class: 'actions'}, el('button', {class: 'btn', type: 'button', id: 'serverAdd', onclick: () => { if (!url.value.trim()) { url.focus(); return; } connect(url.value.trim(), token.value); }}, t('serverConnect'))));
   }
   function historyPart() {
     return group(t('toolHistory'), t('toolHistoryHint'), ...d.history.slice(0, 50).map((/** @type {any} */ h) => el('div', {class: 'note'}, el('div', {class: 'tags'}, el('span', {class: 'tag ' + (h.status === 'done' ? 'good' : 'bad')}, t(h.status === 'done' ? 'step.done' : 'step.failed')), el('strong', null, toolName(h.tool, tools))),

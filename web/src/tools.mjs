@@ -8,18 +8,19 @@ import {UserStore} from './store.mjs';
 import {digest} from './plan-store.mjs';
 import {only} from './verify.mjs';
 import {workFiles} from './files.mjs';
+import {serverDesk} from './servers.mjs';
 import {TOOLS, toolInfo, permission, setPermission, checkToolInput, callDigest, runBuiltIn, isPure, bounded, checkWorkflow, startRun, advance, reopen, checkSchedule, nextRun, WORKFLOW_LIMITS,
-  listMcpTools, callMcpTool, mcpEndpoint, readSource, publicUrl, sensitiveKinds, isLocalProvider, isolationCapabilities} from './engine.mjs';
+  readSource, publicUrl, sensitiveKinds, isLocalProvider, isolationCapabilities} from './engine.mjs';
 
-/** @typedef {{id: string, url: string, host: string, local: boolean, name: string, tools: any[]}} Server */
+/** @typedef {import('./servers.mjs').Server} Server */
 /** @typedef {{uid: string, body: any, signal: AbortSignal, emit: (event: unknown) => void}} Call */
-const LIMITS = {servers: 8, workflows: 20, runs: 30, history: 100, schedules: 5, runChars: 4_000_000, workflowChars: 200_000}, HOUR = 3600_000;
+const LIMITS = {workflows: 20, runs: 30, history: 100, schedules: 5, runChars: 4_000_000, workflowChars: 200_000}, HOUR = 3600_000;
 const CODES = new Set(['unknown_tool', 'tool_needs_approval', 'invalid_tool_policy', 'invalid_tool_input', 'tool_switched_off', 'invalid_json', 'invalid_schema', 'json_path_not_found', 'table_too_large', 'table_not_closed', 'table_needs_rows', 'invalid_expression', 'division_by_zero', 'number_too_large', 'expression_too_deep', 'invalid_number', 'undefined_result', 'unsupported_exponent', 'unsupported_factorial',
-  'invalid_workflow', 'unknown_reference', 'retry_not_allowed', 'invalid_workflow_input', 'workflow_finished', 'invalid_schedule', 'invalid_mcp_url', 'local_mcp_not_allowed', 'invalid_mcp_token', 'mcp_needs_access', 'mcp_http_error', 'mcp_bad_response', 'mcp_response_too_large', 'mcp_error', 'mcp_version_unsupported',
+  'invalid_workflow', 'unknown_reference', 'retry_not_allowed', 'invalid_workflow_input', 'workflow_finished', 'invalid_schedule', 'invalid_mcp_url', 'local_mcp_not_allowed', 'invalid_mcp_token', 'mcp_needs_access', 'mcp_session_lost', 'mcp_connection_lost', 'invalid_program', 'invalid_program_env', 'program_not_found', 'program_not_supported', 'program_folder_missing', 'program_folder_not_allowed', 'program_folder_full', 'program_failed', 'program_ended', 'programs_not_allowed', 'isolation_unavailable', 'isolation_needs_os', 'isolation_changed', 'mcp_http_error', 'mcp_bad_response', 'mcp_response_too_large', 'mcp_error', 'mcp_version_unsupported',
   'mcp_timeout', 'mcp_unreachable', 'mcp_tool_missing', 'mcp_tool_changed', 'mcp_tool_failed', 'unsafe_address', 'host_not_found', 'credential_in_input', 'invalid_source_url', 'host_not_approved', 'source_timeout', 'source_http_error', 'source_unreachable', 'source_too_large', 'source_has_no_text', 'unsupported_content',
   'invalid_file_name', 'file_not_found', 'file_too_large', 'too_many_files', 'file_not_text', 'files_disabled', 'redirect_to_other_host', 'too_many_redirects', 'unsafe_redirect']);
 /** @param {unknown} e @returns {never} */
-const known = e => { const code = safeCode(e); if (e instanceof AppError || !code || !CODES.has(code)) throw e; throw new AppError(code, code === 'workflow_finished' ? 409 : 400, /** @type {any} */ (e).host ? {host: /** @type {any} */ (e).host} : undefined); };
+const known = e => { const code = safeCode(e); if (e instanceof AppError || !code || !CODES.has(code)) throw e; throw new AppError(code, code === 'workflow_finished' ? 409 : 400, /** @type {any} */ (e).host ? {host: /** @type {any} */ (e).host} : code === 'program_ended' && /** @type {any} */ (e).detail ? {detail: /** @type {any} */ (e).detail} : undefined); };
 /** @template T @param {() => T} work @returns {T} */
 const checked = work => { try { return work(); } catch (e) { return known(e); } };
 const id = (/** @type {string} */ p) => p + randomBytes(6).toString('hex');
@@ -27,23 +28,27 @@ const empty = () => ({schemaVersion: 1, policy: {}, servers: [], workflows: [], 
 /** Kept for the person to look back at; secrets are not written down. @param {unknown} x @param {number} max */
 const note = (x, max) => { const s = typeof x === 'string' ? x : JSON.stringify(x) ?? ''; return sensitiveKinds(s.slice(0, 20_000)).length ? null : s.slice(0, max); };
 
-/** @param {import('./verify.mjs').Deps & {dataDir: string, verify: any, transport?: any}} deps */
-export function toolbox({config, plans, service, verify, now, transport, dataDir}) {
+/** @param {import('./verify.mjs').Deps & {dataDir: string, verify: any, vault: import('./vault.mjs').KeyVault, transport?: any}} deps */
+export function toolbox({config, plans, service, vault, verify, now, transport, dataDir}) {
   /** @type {any} */
   const records = new UserStore({dir: dataDir, folder: 'tools', empty});
-  /** @type {Map<string, string>} access tokens of tool servers: this process only, never on disk */
-  const tokens = new Map();
   /** @type {Map<string, {uid: string, stop: AbortController}>} */
   const active = new Map();
   const get = (/** @type {string} */ uid) => records.get(uid);
   const missing = (/** @type {any} */ x) => { if (!x) throw new AppError('not_found', 404); return x; };
   const mcpOf = (/** @type {string} */ uid, /** @type {string} */ tool) => {
-    const [, server, ...rest] = tool.split(':'), s = get(uid).servers.find((/** @type {Server} */ x) => x.id === server), one = s?.tools.find((/** @type {any} */ x) => x.name === rest.join(':'));
-    if (!one?.enabled) throw new AppError('tool_switched_off');
+    const [, id, ...rest] = tool.split(':'), s = get(uid).servers.find((/** @type {Server} */ x) => x.id === id), one = s?.tools.find((/** @type {any} */ x) => x.name === rest.join(':'));
+    if (!one?.enabled || s.permission === 'off') throw new AppError('tool_switched_off');
     return {server: /** @type {Server} */ (s), one};
   };
   const files = workFiles(dataDir);
-  const mcpOptions = (/** @type {string} */ uid, /** @type {string | null} */ server) => ({...transport, allowLocal: config.localTools, token: server === null ? null : tokens.get(uid + ' ' + server) ?? null});
+  const desk = serverDesk({config, plans, vault, service, now, transport, dataDir, get, save: uid => records.save(uid), checked, known, missing});
+  /** A tool server's own rule counts for its tools. @param {string} uid @param {string} tool @returns {string} */
+  function mayRun(uid, tool) {
+    if (!tool.startsWith('mcp:')) return checked(() => permission(tool, get(uid).policy));
+    const s = get(uid).servers.find((/** @type {Server} */ x) => x.id === tool.split(':')[1]);
+    return !s || s.permission === 'off' ? 'off' : s.permission === 'allow' && desk.sealed(s) ? 'allow' : 'ask';
+  }
   /** What one call with an effect would do, and the call itself.
    * @param {string} uid @param {string} tool @param {any} raw @param {boolean} localOnly */
   function effect(uid, tool, raw, localOnly) {
@@ -80,7 +85,7 @@ export function toolbox({config, plans, service, verify, now, transport, dataDir
     }
     const {server, one} = mcpOf(uid, tool);
     if (!server.local) leaves();
-    return {details: {host: server.host, server: server.name, description: one.description, claims: one.claims, sends: !server.local}, run: (/** @type {AbortSignal} */ signal) => callMcpTool(server.url, {name: one.name, args: input, digest: one.digest}, /** @type {any} */ ({...mcpOptions(uid, server.id), approved: true, knownKeys: service.secrets(uid), signal}))};
+    return {details: {host: server.host, server: server.name, description: one.description, claims: one.claims, sends: !server.local, ...(server.level ? {isolation: server.level} : {})}, run: (/** @type {AbortSignal} */ signal) => desk.call(uid, server, one, input, signal)};
   }
   const bind = (/** @type {string} */ uid, /** @type {string} */ tool, /** @type {any} */ input, /** @type {boolean} */ localOnly, /** @type {any} */ details, run = '') => digest({kind: 'tool', uid, tool, call: callDigest(tool, input), localOnly, details, run});
   /** @param {string} uid @param {any} row */
@@ -138,10 +143,10 @@ export function toolbox({config, plans, service, verify, now, transport, dataDir
   /** @param {string} uid */
   const view = uid => {
     const r = get(uid);
-    return {limits: {...LIMITS, steps: WORKFLOW_LIMITS.steps}, localTools: config.localTools, history: r.history, runs: r.runs.map((/** @type {any} */ x) => runView(x)), workflows: r.workflows,
-      servers: r.servers.map((/** @type {Server} */ s) => ({...s, hasToken: tokens.has(uid + ' ' + s.id)})),
+    return {limits: {...LIMITS, steps: WORKFLOW_LIMITS.steps}, localTools: config.localTools, localPrograms: config.localPrograms, platform: process.platform, history: r.history, runs: r.runs.map((/** @type {any} */ x) => runView(x)), workflows: r.workflows,
+      servers: desk.view(uid),
       tools: [...Object.values(TOOLS).filter(x => (x.id !== 'code_run' || config.codeRun && isolationCapabilities().permissionModel) && (x.id !== 'read_page' || config.research) && (!x.id.startsWith('file') || config.localTools)).map(x => ({...x, permission: permission(x.id, r.policy)})),
-        ...r.servers.flatMap((/** @type {Server} */ s) => s.tools.filter(x => x.enabled).map(x => ({id: `mcp:${s.id}:${x.name}`, risk: 'external', input: x.fields.map((/** @type {any} */ f) => f.name), fields: x.fields, schema: x.schema, description: x.description, label: x.name, server: s.name, permission: 'ask'})))]};
+        ...r.servers.flatMap((/** @type {Server} */ s) => (s.permission === 'off' ? [] : s.tools).filter(x => x.enabled).map(x => ({id: `mcp:${s.id}:${x.name}`, risk: 'external', input: x.fields.map((/** @type {any} */ f) => f.name), fields: x.fields, schema: x.schema, description: x.description, label: x.name, server: s.title || s.name, permission: mayRun(uid, `mcp:${s.id}:${x.name}`)})))]};
   };
   /** @param {string} uid */
   const stopAll = uid => { for (const a of active.values()) if (a.uid === uid) a.stop.abort(); };
@@ -157,7 +162,7 @@ export function toolbox({config, plans, service, verify, now, transport, dataDir
     /** What a call would do; nothing happens yet. @param {string} uid @param {any} b */
     plan(uid, b) {
       if (!only(b, ['tool', 'input', 'localOnly', 'planId']) || typeof b.tool !== 'string' || !toolInfo(b.tool)) throw new AppError('unknown_tool');
-      const risk = toolInfo(b.tool)?.risk, p = checked(() => permission(b.tool, get(uid).policy));
+      const risk = toolInfo(b.tool)?.risk, p = mayRun(uid, b.tool);
       if (p === 'off') throw new AppError('tool_switched_off');
       const {details} = isPure(b.tool) ? {details: {sends: false}} : effect(uid, b.tool, b.input, b.localOnly === true);
       return {...plans.issue(uid, bind(uid, b.tool, b.input, b.localOnly === true, details)), tool: b.tool, risk, permission: p, ...details};
@@ -165,7 +170,7 @@ export function toolbox({config, plans, service, verify, now, transport, dataDir
     /** @param {Call} call */
     async run({uid, body: b, signal}) {
       if (!only(b, ['tool', 'input', 'localOnly', 'planId']) || typeof b.tool !== 'string' || !toolInfo(b.tool)) throw new AppError('unknown_tool');
-      const p = checked(() => permission(b.tool, get(uid).policy)), none = isPure(b.tool);
+      const p = mayRun(uid, b.tool), none = isPure(b.tool);
       if (p === 'off') throw new AppError('tool_switched_off');
       const call = none ? null : effect(uid, b.tool, b.input, b.localOnly === true);
       if (p !== 'allow') plans.redeem(uid, b.planId, bind(uid, b.tool, b.input, b.localOnly === true, call?.details ?? {sends: false}));
@@ -174,37 +179,7 @@ export function toolbox({config, plans, service, verify, now, transport, dataDir
     /** @param {string} uid */
     async clearHistory(uid) { get(uid).history = []; await records.save(uid); return view(uid); },
 
-    /** @param {string} uid @param {any} b */
-    serverPlan(uid, b) {
-      if (!only(b, ['url'])) throw new AppError('invalid_mcp_url');
-      const e = checked(() => mcpEndpoint(b.url, {allowLocal: config.localTools}));
-      return {...plans.issue(uid, digest({kind: 'mcp', uid, url: e.url})), host: e.host, local: e.local};
-    },
-    /** Reads a server's list of tools. All of them start switched off. @param {Call} call */
-    async connect({uid, body: b, signal}) {
-      if (!only(b, ['url', 'token', 'planId']) || ![undefined, null].includes(b.token) && typeof b.token !== 'string') throw new AppError('invalid_mcp_url');
-      const e = checked(() => mcpEndpoint(b.url, {allowLocal: config.localTools})), old = get(uid).servers.find((/** @type {Server} */ s) => s.url === e.url);
-      if (!old && get(uid).servers.length >= LIMITS.servers) throw new AppError('too_many_servers');
-      plans.redeem(uid, b.planId, digest({kind: 'mcp', uid, url: e.url}));
-      const token = b.token || (old ? tokens.get(uid + ' ' + old.id) : null) || null, serverId = old?.id ?? id('s');
-      const found = await listMcpTools(e.url, /** @type {any} */ ({...mcpOptions(uid, null), token, signal})).catch(known);
-      const before = get(uid).servers.find((/** @type {Server} */ s) => s.id === serverId), entry = {id: serverId, ...e, name: found.name, tools: found.tools.map((/** @type {any} */ x) => ({...x, enabled: before?.tools.some((/** @type {any} */ o) => o.digest === x.digest && o.enabled) ?? false}))};
-      get(uid).servers = [...get(uid).servers.filter((/** @type {Server} */ s) => s.id !== serverId), entry];
-      if (token) tokens.set(uid + ' ' + serverId, token);
-      await records.save(uid);
-      return view(uid);
-    },
-    /** @param {string} uid @param {string} serverId @param {any} b */
-    async enable(uid, serverId, b) {
-      const s = missing(get(uid).servers.find((/** @type {Server} */ x) => x.id === serverId));
-      if (!only(b, ['tool', 'enabled']) || typeof b.enabled !== 'boolean') throw new AppError('invalid_tool_policy');
-      missing(s.tools.find((/** @type {any} */ x) => x.name === b.tool)).enabled = b.enabled;
-      await records.save(uid);
-      return view(uid);
-    },
-    /** @param {string} uid @param {string} serverId */
-    async disconnect(uid, serverId) { get(uid).servers = get(uid).servers.filter((/** @type {Server} */ s) => s.id !== serverId); tokens.delete(uid + ' ' + serverId); await records.save(uid); return view(uid); },
-
+    servers: desk, mayRun,
     /** @param {string} uid @param {any} b @param {string} [workflowId] */
     async saveWorkflow(uid, b, workflowId) {
       const r = get(uid), old = workflowId ? missing(r.workflows.find((/** @type {any} */ w) => w.id === workflowId)) : undefined;
@@ -294,7 +269,7 @@ export function toolbox({config, plans, service, verify, now, transport, dataDir
       return started.length;
     },
     /** @param {string} uid */
-    async erase(uid) { stopAll(uid); for (const k of tokens.keys()) if (k.startsWith(uid + ' ')) tokens.delete(k); await files.erase(uid); await records.erase(uid); },
+    async erase(uid) { stopAll(uid); await desk.erase(uid); await files.erase(uid); await records.erase(uid); },
     async close() { for (const a of active.values()) a.stop.abort(); await records.close(); },
   };
 }
