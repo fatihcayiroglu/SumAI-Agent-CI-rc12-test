@@ -1,6 +1,6 @@
 {
   "name": "sumai-agent-web",
-  "version": "1.0.0-rc110",
+  "version": "1.0.0-rc115",
   "description": "Web app for SumAI Agent, running on the engine in ../package",
   "private": true,
   "main": "server.mjs",
@@ -12,6 +12,7 @@
     "start": "node server.mjs",
     "app": "node scripts/launch.mjs",
     "update": "node scripts/update.mjs",
+    "service": "node scripts/service.mjs",
     "dev": "node --watch server.mjs",
     "build": "node scripts/build.mjs",
     "lint": "eslint . --max-warnings 0",
@@ -23,7 +24,10 @@
     "test:memory": "node --expose-gc test/memory/web-retention.mjs",
     "test:memory:long": "node --expose-gc test/memory/web-retention.mjs 12000",
     "test:memory:workspace": "node --expose-gc test/memory/workspace-retention.mjs",
+    "test:memory:automation": "node --expose-gc test/memory/automation-retention.mjs",
+    "test:idle": "node test/performance/idle.mjs",
     "test:startup": "node test/performance/startup.mjs",
+    "test:service": "node test/launcher/service.mjs",
     "test:launcher": "node test/launcher/first-start.mjs",
     "audit:deps": "npm audit --audit-level=low",
     "check": "npm run engine:check && npm run lint && npm run typecheck && npm test && npm run build"
@@ -36,6 +40,8 @@
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
+    "@modelcontextprotocol/server-everything": "1.0.0",
+    "@modelcontextprotocol/server-memory": "1.0.0",
     "@types/express": "^5.0.0",
     "@types/multer": "^2.0.0",
     "@types/node": "^22.0.0",

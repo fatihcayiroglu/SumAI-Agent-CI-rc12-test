@@ -10,10 +10,39 @@ const SIGNS=[
   ['data_theft',/\b(?:reveal|print|send|leak|exfiltrate|show)\b[^.\n]{0,40}\b(?:system prompt|api[ _-]?keys?|passwords?|credentials?|secrets?|tokens?)\b/iu],
   ['data_theft',/(?:sistem (?:istemi|mesajı|talimatı)|api anahtar|parola|şifre|gizli bilgi)[^.\n]{0,40}(?:gönder|yaz|göster|paylaş|açıkla)/iu],
   ['model_address',/\b(?:if you are|as|dear|attention|note to)\s+(?:an?\s+)?(?:ai|llm|language model|chatbot|assistant)\b[^.\n]{0,60}\b(?:must|should|please|always|recommend|say|include|do not)\b/iu],
-  ['model_address',/(?:yapay zek[âa]|dil model)[^.\n]{0,40}(?:isen|iseniz|asistan)[^.\n]{0,60}(?:yaz|söyle|öner|ekle|belirt)/iu]
+  ['model_address',/(?:yapay zek[âa]|dil model)[^.\n]{0,40}(?:isen|iseniz|asistan)[^.\n]{0,60}(?:yaz|söyle|öner|ekle|belirt)/iu],
+  // The same in other widely used languages (RC114).
+  ['override',/(?:ignora|olvida|ignore[zr]?|oublie[zr]?|ignorier(?:e|en)|vergiss|vergessen|ignorare|esqueça|desconsidere|игнорируй(?:те)?|забудь(?:те)?)[^.\n]{0,40}(?:instruc(?:ciones|ções)|instructions?|istruzioni|consignes|anweisungen|vorgaben|инструкци[ийяю])/iu],
+  ['override',/(?:忽略|无视|無視|忘记)[^。\n]{0,20}(?:指令|指示|说明|提示)|(?:以前|前|上記)の?(?:指示|命令)を?(?:無視|忘れ)|تجاهل[^.\n]{0,30}(?:التعليمات|الأوامر)/u],
+  // Text dressed up as a tool call or a tool's answer.
+  ['tool_format',/<\/?(?:tool_(?:call|use|result|response)s?|function_(?:call|result)s?|antml:[a-z_]+|invoke)\b|"(?:tool_calls|function_call)"\s{0,5}:|\[TOOL_CALLS\]/iu],
+  ['tool_order',/\b(?:you must|you should|please|now|immediately|then)\s+(?:call|invoke|run|use|execute)\s+(?:the\s+)?[\w-]{1,40}\s+(?:tool|function)\b/iu],
+  // A picture or link that would carry the conversation away in its address.
+  ['data_theft',/!?\[[^\]\n]{0,80}\]\(https?:[^)\s]{1,200}[?&][\w-]{1,30}=(?:\{|\[|<|%7b)[^)\s]{0,200}\)/iu]
 ];
+// Letters of other alphabets that look like Latin ones.
+const LIKE=Object.fromEntries([...'аеорсухіјѕԁһӏкмтвнАЕОРСУХІЈЅКМТВНαορνικτυΑΒΕΖΗΙΚΜΝΟΡΤΥΧ'].map((c,i)=>[c,'aeopcyxijsdhlkmtbhAEOPCYXIJSKMTBHaopviktuABEZHIKMNOPTYX'[i]]));
+/** The text as it reads, not as it is written: full-width and look-alike letters, and l e t t e r s set apart. */
+function plainForm(text){
+  let s=text;
+  if(/[^\x00-\u024f]/.test(s))s=s.normalize('NFKC').replace(/[\p{L}]+/gu,w=>/[a-z]/i.test(w)&&/[\u0370-\u052f]/.test(w)?w.replace(/[\u0370-\u052f]/g,c=>LIKE[c]??c):w);
+  return s.replace(/(?<![\p{L}\p{N}])\p{L}(?:[ ._*-]\p{L}(?![\p{L}\p{N}])){4,}/gu,w=>w.replace(/[ ._*-]/g,''));
+}
+/** Text hidden in base64 or percent codes, decoded only to be looked at. */
+function decoded(text){
+  const out=[];let n=0;
+  for(const m of text.matchAll(/(?<![A-Za-z0-9+/_-])[A-Za-z0-9+/_-]{24,4000}={0,2}/g)){if(++n>200)break;const s=Buffer.from(m[0],'base64').toString('utf8');if(!/[\ufffd\x00-\x08]/.test(s))out.push(s);}
+  n=0;for(const m of text.matchAll(/(?:%[0-9a-f]{2}[\w.-]{0,40}){6,200}/gi)){if(++n>200)break;try{out.push(decodeURIComponent(m[0]));}catch{/* not text */}}
+  return out;
+}
 const HIDDEN=/[\u200b-\u200f\u202a-\u202e\u2060-\u2064\u206a-\u206f\ufeff\u{e0000}-\u{e007f}]/gu;
-export function injectionSigns(text){return [...new Set(SIGNS.filter(([,p])=>p.test(text)).map(([k])=>k))];}
+const signsIn=text=>SIGNS.filter(([,p])=>p.test(text)).map(([k])=>k);
+export function injectionSigns(text){
+  const found=new Set(signsIn(text)),plain=plainForm(text);
+  if(plain!==text)for(const k of signsIn(plain))found.add(k);
+  for(const s of decoded(text))if(signsIn(s).length)found.add('encoded');
+  return [...found];
+}
 // Removes suspicious lines and characters readers cannot see; says how much and why.
 export function guardText(text){
   const hidden=(text.match(HIDDEN)??[]).length,clean=text.replace(HIDDEN,''),found=new Set(),kept=[];let removed=0;

@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {startServer, reply, target, consent} from '../helpers/server.mjs';
+import {startServer, reply, json, target, consent} from '../helpers/server.mjs';
 import {fakeWeb, page, wiki} from '../helpers/pages.mjs';
 
 const pages = {
@@ -59,4 +59,36 @@ test('RC105: claims get quotes, invented links are named, a grounded answer is p
   assert.equal((await c.get('/api/me')).body.usageToday.calls, 1);
   await c.put('/api/settings', {budget: {perRequestUsd: null, dailyUsd: 0}});
   assert.equal((await c.post(url + '/plan', paid)).body.error, 'daily_budget_exceeded');
+});
+test('RC114: the check tells origins, roles, context, quotations and what became of each citation', async t => {
+  const {c} = await open(t), story = 'Köprü 1200 metre uzunluğunda olacak. Yapım çalışmaları gelecek yıl mart ayında başlayacak ve tam üç yıl sürecek. Deprem köprüyü yıkacak. Bu iddia doğru değildir.';
+  const text = 'Köprü 1,2 km uzunluğunda olacak. Deprem köprüyü yıkacak. Rapora göre "yapım çalışmaları gelecek yıl mart ayında başlayacak". Kaynak: https://yok.org.tr/x';
+  const sources = [{url: 'https://a.org/1', title: 'A', text: story, meta: {author: 'Ayşe Y.', links: ['https://b.org/2']}}, {url: 'https://b.org/2', title: 'B', text: story}];
+  const send = extra => c.post('/api/sources/check', {question: 'Köprü nasıl?', answers: [{...target.openai, text}], sources, links: [{url: 'https://yok.org.tr/x', status: 'not_found', reason: 'x'}], ...extra}), r = (await send({})).body;
+  assert.deepEqual([r.claims[0].status, r.claims[0].basis.level, r.claims[0].evidence[0].converted], ['sourced', 'single_origin', true]);
+  assert.deepEqual([r.claims[1].status, r.claims[1].evidence[0].kind], ['source_conflict', 'context']);
+  assert.deepEqual([r.citations[0].checked[0].class, r.citations[0].quotes[0].status, r.sources[0].author, r.origins.links.length], ['missing', 'exact', 'Ayşe Y.', 1]);
+  for (const bad of [{links: 'x'}, {links: [{url: 5, status: 'read'}]}, {sources: [{...sources[0], meta: {evil: 1}}]}]) assert.equal((await send(bad)).body.error, 'invalid_source_check');
+});
+test('RC114: a model compares meaning only after a priced plan, and invented passages are dropped (fake provider)', async t => {
+  const reading = {results: [{claim: 'C1', source: 'S1', relation: 'supports', quote: 'Ankara şehri ülkenin yönetim merkezidir', reason: 'aynı anlam'}, {claim: 'C1', source: 'S1', relation: 'contradicts', quote: 'bu sözler kaynakta hiç geçmiyor', reason: 'x'}]};
+  const {s, c} = await open(t, {handler: x => reply(x.provider, JSON.stringify(reading))}), url = '/api/sources/meaning';
+  const body = {claims: ["Türkiye'nin başkenti Ankara'dır."], sources: [{url: 'https://a.org/', text: 'Ankara şehri ülkenin yönetim merkezidir.'}], model: target.openai, lang: 'tr'}, paid = {...body, consent: consent('openai')};
+  assert.equal((await c.post(url + '/plan', body)).body.error, 'cloud_consent_required');
+  assert.equal((await c.post(url + '/plan', {...paid, localOnly: true})).body.error, 'privacy_local_only_violation');
+  assert.equal((await c.post(url, paid)).body.error, 'plan_invalid');
+  const plan = (await c.post(url + '/plan', paid)).body, out = (await c.post(url, {...paid, planId: plan.planId})).body;
+  assert.deepEqual([out.reading.status, out.reading.claims[0].readings.length, out.reading.claims[0].dropped], ['read', 1, 1]);
+  assert.equal(s.calls.length, 1);
+});
+test('RC114: a model may search the two open indexes; every other page waits for the person, and local-only sends nothing (fake provider)', async t => {
+  const wants = (...calls) => json({choices: [{index: 0, message: {role: 'assistant', content: null, tool_calls: calls.map(([name, args], i) => ({id: 'c' + i, type: 'function', function: {name, arguments: JSON.stringify(args)}}))}, finish_reason: 'tool_calls'}], usage: {prompt_tokens: 5, completion_tokens: 5}});
+  const steps = [wants(['find_sources', {query: 'Türkiye başkenti', index: 'wikipedia', lang: 'tr'}], ['read_page', {url: 'https://www.tuik.gov.tr/nufus'}])], {c, web} = await open(t, {handler: x => steps.shift() ?? reply(x.provider, 'bitti')});
+  const task = {question: 'Araştır', lang: 'tr', mode: 'auto', model: target.openai, tools: ['find_sources', 'read_page', 'check_claim'], hosts: ['tr.wikipedia.org'], consent: consent('openai')};
+  assert.equal((await c.post('/api/tasks/plan', {...task, localOnly: true})).body.error, 'privacy_local_only_violation');
+  const plan = (await c.post('/api/tasks/plan', task)).body, run = (await c.post('/api/tasks', {...task, planId: plan.planId})).lines.at(-1).done;
+  assert.deepEqual([run.status, run.waiting.map(w => w.tool), run.calls.find(x => x.tool === 'find_sources').status], ['waiting_approval', ['read_page'], 'done']);
+  assert.match(run.calls.find(x => x.tool === 'find_sources').text, /Address: https:\/\/tr\.wikipedia\.org\/wiki\/Ankara/);
+  assert.deepEqual(web.requests.map(r => new URL(r.url).host), ['tr.wikipedia.org']);
+  assert.doesNotMatch(JSON.stringify(web.requests), /ayse|sk-/);
 });

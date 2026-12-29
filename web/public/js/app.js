@@ -1,4 +1,5 @@
 // @ts-check
+import {sendTask} from './tasks.js';
 import {$, el, ask, toast, icon} from './dom.js';
 import {t, useLang, currentLang, translate} from './i18n.js';
 import {api, ApiError, explain, useToken, onExpired} from './api.js';
@@ -86,7 +87,7 @@ function drawModels() {
       }}, icon('close')));
   }));
 }
-/** @param {string} id @param {{value: string, label: string}[]} options @param {'strategy' | 'policy' | 'difficulty' | 'task'} key */
+/** @param {string} id @param {{value: string, label: string}[]} options @param {'strategy' | 'policy' | 'difficulty' | 'task' | 'toolMode'} key */
 function control(id, options, key) {
   const node = choose(options, state.prefs[key], {id, onchange: () => { state.prefs[key] = node.value; savePrefs(); drawRouting(); }});
   if (node.value !== state.prefs[key]) node.value = state.prefs[key] = options[0].value;
@@ -97,6 +98,8 @@ function drawRouting() {
   control('policy', POLICIES.map(v => ({value: v, label: t('policy.' + v)})), 'policy');
   control('difficulty', ['auto', 'simple', 'standard', 'complex'].map(v => ({value: v, label: t('difficulty.' + v)})), 'difficulty');
   control('task', ['auto', 'general', 'code', 'math', 'writing', 'analysis'].map(v => ({value: v, label: t('task.' + v)})), 'task');
+  control('toolMode', ['off', 'ask', 'auto'].map(v => ({value: v, label: t('taskMode.' + v)})), 'toolMode');
+  $('toolHint').replaceChildren(t(state.prefs.toolMode === 'off' ? 'taskOffHint' : 'taskOnHint'), ' ', el('button', {class: 'link-btn', type: 'button', onclick: () => openWorkspace('task')}, t('taskSettings')));
   const {strategy, policy} = state.prefs;
   $('policyField').dataset.learning = String(state.me.learning);
   const personal = strategy === 'sequential' && policy === 'personal-preference' && !state.me.learning;
@@ -276,6 +279,7 @@ async function send(preview = false) {
 }
 /** @param {string} question @param {AbortSignal} signal @param {boolean} preview @param {() => void} begin */
 async function sendText(question, signal, preview, begin) {
+  if (state.prefs.toolMode !== 'off' && !preview && !state.document) return sendTask(question, signal, begin, {consentFor: async (/** @type {string[]} */ p) => { const c = await consentFor(p); if (!c) throw new Declined(); return c; }});
   const body = /** @type {any} */ (chatRequest(question)), cloud = [...new Set(body.targets.map((/** @type {any} */ x) => x.provider).filter((/** @type {string} */ p) => !provider(p).local))];
   if (cloud.length && !body.localOnly) {
     const consent = await consentFor(/** @type {string[]} */ (cloud));
@@ -481,7 +485,7 @@ function listen() {
 async function start() {
   useHooks({quick: text => { $('userInput').value = text; $('userInput').focus(); draft(); }, consentFor, refresh, openSettings});
   useSettingsHooks({consentFor, refresh, changed: () => { if (state.me) drawSidebar(); }, erased: () => { loadUser(state.uid); newChat(); }});
-  useWorkspaceHooks({consentFor, refresh, saveChats: saveSessions, addAnswer: (question, text, model) => {
+  useWorkspaceHooks({consentFor, refresh, saveChats: saveSessions, insert: text => { const box = $('userInput'); box.value = (box.value ? box.value + '\n\n' : '') + text; resize(); saveDraft(box.value); }, addAnswer: (question, text, model) => {
     if (running) { toast(t('waitAnswer')); return false; }
     const meta = {provider: model.provider, model: model.model};
     state.history.push({role: 'user', content: question}, {role: 'assistant', content: text, meta});

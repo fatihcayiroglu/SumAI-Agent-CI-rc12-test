@@ -6,6 +6,7 @@ import {snapshotRequest} from './request-data.mjs';
 import {calculation,literal,add,multiply,fraction,compare,decimalText} from './calc.mjs';
 import {readings} from './claim-check.mjs';
 import {checkCode} from './code-check.mjs';
+import {compareWithText} from './source-check.mjs';
 import {validateSchema,checkSchema} from './schema-check.mjs';
 import {guardText} from './injection-guard.mjs';
 import {sensitiveKinds} from './sensitive.mjs';
@@ -16,7 +17,7 @@ import {isMainModule} from './main-module.mjs';
 const fail=(code='invalid_tool_input',extra={})=>Object.assign(new Error(code),{code,...extra});
 export const TOOL_LIMITS=Object.freeze({inputChars:400000,outputChars:100000,rows:20000,columns:60});
 // What a tool can do outside this process, from nothing to something that cannot be taken back.
-export const RISKS=Object.freeze(['none','execute','network','paid','external']);
+export const RISKS=Object.freeze(['none','execute','network','paid','files','external']);
 const choices=['off','ask','allow'];
 const string=(x,max=TOOL_LIMITS.inputChars,required=true)=>{if(x===undefined&&!required)return '';if(typeof x!=='string'||required&&!x.trim()||x.length>max)throw fail();return x;};
 const pick=(x,options,fallback)=>{if(x===undefined)return fallback;if(!options.includes(x))throw fail();return x;};
@@ -88,13 +89,20 @@ const BUILT_IN={
     if(x.find){const q=string(x.find,200).toLocaleLowerCase('tr'),hits=lines.flatMap((l,i)=>l.toLocaleLowerCase('tr').includes(q)?[`${i+1}: ${l.trim().slice(0,300)}`]:[]);return {text:hits.slice(0,300).join('\n')||'0',data:{matches:hits.length}};}
     return {text:pretty({characters:[...s].length,words:s.match(/[\p{L}\p{N}]+(?:['’-][\p{L}\p{N}]+)*/gu)?.length??0,lines:lines.length,paragraphs:s.split(/\n\s*\n/).filter(p=>p.trim()).length,sensitive:sensitiveKinds(s)})};}},
   compare:{input:['before','after'],run:x=>({text:pretty(differences(string(x.before),string(x.after)))})},
+  check_claim:{input:['claim','text'],run:x=>{const claim=string(x.claim,600);if(!claim.trim())throw fail();return {text:pretty(compareWithText(claim,string(x.text)))};}},
   code_check:{input:['text'],run:x=>{const s=string(x.text),blocks=checkCode(/^[ \t]*(?:```|~~~)/m.test(s)?s:'```js\n'+s+'\n```');return {text:pretty(blocks)};}}
 };
 export const TOOLS=Object.freeze({
   ...Object.fromEntries(Object.entries(BUILT_IN).map(([id,t])=>[id,Object.freeze({id,risk:'none',input:t.input})])),
   code_run:Object.freeze({id:'code_run',risk:'execute',input:['code','name','cases']}),
+  find_sources:Object.freeze({id:'find_sources',risk:'network',input:['query','index','lang']}),
   read_page:Object.freeze({id:'read_page',risk:'network',input:['url']}),
-  ask_model:Object.freeze({id:'ask_model',risk:'paid',input:['provider','model','prompt']})
+  ask_model:Object.freeze({id:'ask_model',risk:'paid',input:['provider','model','prompt']}),
+  // Text files in one folder of the user. Reading stays inside this computer; changing is always asked about.
+  files_list:Object.freeze({id:'files_list',risk:'none',hosted:true,input:[]}),
+  file_read:Object.freeze({id:'file_read',risk:'none',hosted:true,input:['name']}),
+  file_write:Object.freeze({id:'file_write',risk:'files',writes:true,input:['name','text']}),
+  file_delete:Object.freeze({id:'file_delete',risk:'files',writes:true,input:['name']})
 });
 const MCP=/^mcp:[\w-]{1,40}:[\w./-]{1,100}$/;
 // A connected server describes itself; nothing it says about being harmless is believed.
@@ -118,6 +126,8 @@ export function checkToolInput(id,raw){
   return input;
 }
 const sorted=x=>Array.isArray(x)?x.map(sorted):x&&typeof x==='object'?Object.fromEntries(Object.keys(x).sort().map(k=>[k,sorted(x[k])])):x;
+/** Runs right here, on text only. */
+export const isPure=id=>Object.hasOwn(BUILT_IN,id);
 export const callDigest=(id,input)=>createHash('sha256').update(JSON.stringify([id,sorted(input)])).digest('hex');
 export function runBuiltIn(id,raw,policy={}){
   if(!Object.hasOwn(BUILT_IN,id))throw fail('unknown_tool');

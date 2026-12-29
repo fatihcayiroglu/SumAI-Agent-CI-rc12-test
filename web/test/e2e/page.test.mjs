@@ -4,6 +4,7 @@ import {startServer, reply, json, token} from '../helpers/server.mjs';
 import {openBrowser, allowCloud, ask, engine} from '../helpers/browser.mjs';
 import {fakeWeb, wiki} from '../helpers/pages.mjs';
 import {toolServer} from '../helpers/mcp.mjs';
+import {officialServer} from '../helpers/official.mjs';
 import {readFileSync} from 'node:fs';
 import {PNG} from '../helpers/files.mjs';
 
@@ -414,13 +415,15 @@ test('a reload keeps the question, and one during an answer warns first', async 
   await page.locator('#sendBtn').click();
   await allowCloud(page);
   await page.locator('.typing').waitFor();
+  // The page shows that it works before the call has left the server; this is about a call under way.
+  for (const until = Date.now() + 5000; !s.calls.length && Date.now() < until;) await page.waitForTimeout(20);
+  assert.ok(s.calls.length > 0);
   const warned = new Promise(resolve => page.once('dialog', async d => { resolve(d.type()); await d.accept(); }));
   await page.reload();
   assert.equal(await warned, 'beforeunload');
   await page.locator('.quick-card').first().waitFor();
   assert.equal(await page.locator('#userInput').inputValue(), 'yarım kalan soru', 'the unanswered question is still there');
   // The server learns of it when the old connection closes, which may come after the new page.
-  assert.ok(s.calls.length > 0);
   for (const until = Date.now() + 5000; !s.calls.every(x => x.signal.aborted) && Date.now() < until;) await page.waitForTimeout(20);
   assert.ok(s.calls.every(x => x.signal.aborted), 'leaving the page ends its calls');
   release();
@@ -497,6 +500,27 @@ const RICH = ['## Başlık', 'Alan \\(a^2\\) ve $\\frac{1}{2}$, fiyat $5 ve $10.
   '```js', `const uzun = "${'x'.repeat(300)}";`, '  girinti();', '```', '| Model | Süre |', '|---|---:|', '| a | 12 |', '> alıntı', '---', 'Son.'].join('\n');
 const AXE = readFileSync(new URL('../../node_modules/axe-core/axe.min.js', import.meta.url), 'utf8') + ';0';
 
+/** What is cut, covered, too small to touch or not accessible on the page as it is now. */
+const layoutProblems = (page, width, touch) => page.evaluate(async ([w, touch]) => {
+  const small = touch && matchMedia('(pointer: coarse)').matches;
+  const out = [], root = document.querySelector('dialog:modal') ?? document;
+  if (document.documentElement.scrollWidth > w) out.push('page is ' + document.documentElement.scrollWidth);
+  for (const e of root.querySelectorAll('button, input, select, textarea, summary, .tag, h1, h2, h3, label, .metric')) {
+    if (!e.checkVisibility({visibilityProperty: true}) || e.closest('.sr-only')) continue;
+    const q = e.getBoundingClientRect(), id = (e.id || e.className || e.localName) + ' ' + e.textContent.slice(0, 20);
+    let box = e.parentElement;
+    while (box && !(/auto|scroll/.test(getComputedStyle(box).overflowX) && box.scrollWidth > box.clientWidth)) box = box.parentElement;
+    if (!box && !e.closest('.sidebar') && (q.right > w + 1 || q.left < -1)) out.push(`outside: ${id} ${Math.round(q.left)}-${Math.round(q.right)} in ${[e.parentElement, e.parentElement.parentElement].map(x => { const r = x.getBoundingClientRect(); return `${x.className} ${Math.round(r.left)}-${Math.round(r.right)} ${getComputedStyle(x).gridTemplateColumns}`; }).join(' in ')}`);
+    if (e.localName === 'button' && e.scrollWidth > e.clientWidth + 2) out.push('cut: ' + id);
+    if (e.id === 'updateBtn' || e.closest('.composer')) {
+      const chat = document.getElementById('messages').getBoundingClientRect();
+      if (root === document && q.top < chat.bottom - 1) out.push('covers the chat: ' + id);
+    }
+    if (small && /button|summary|select/.test(e.localName) && (q.height < 44 || q.width < 32)) out.push(`small ${Math.round(q.width)}x${Math.round(q.height)}: ${id}`);
+  }
+  const {violations} = await window.axe.run(document, {resultTypes: ['violations']});
+  return [...out, ...violations.map(v => `${v.id}: ${v.nodes.map(n => n.target).join(' ').slice(0, 200)}`)];
+}, [width, touch]);
 test('answers show formulas, nested lists, links and code, and nothing in a formula becomes active', async t => {
   const evil = '$$\\href{javascript:window.pwned=1}{x}$$\n$$\\includegraphics{https://evil.example/x.png}$$\n$$\\frac{$$\n[a](data:text/html,x)';
   const {page, outside, problems, s} = await open(t, {keys: ['openai'], handler: x => reply(x.provider, RICH)});
@@ -611,26 +635,7 @@ for (const [group, sizes] of Object.entries({'small phones': [[320, 568], [360, 
   await page.evaluate(() => { document.getElementById('updateBar').hidden = false; });
   await page.evaluate(AXE);
   const columns = [], check = async (/** @type {string} */ name, /** @type {number} */ width) => {
-    const found = await page.evaluate(async ([w, touch]) => {
-      const small = touch && matchMedia('(pointer: coarse)').matches;
-      const out = [], root = document.querySelector('dialog:modal') ?? document;
-      if (document.documentElement.scrollWidth > w) out.push('page is ' + document.documentElement.scrollWidth);
-      for (const e of root.querySelectorAll('button, input, select, textarea, summary, .tag, h1, h2, h3, label, .metric')) {
-        if (!e.checkVisibility({visibilityProperty: true}) || e.closest('.sr-only')) continue;
-        const q = e.getBoundingClientRect(), id = (e.id || e.className || e.localName) + ' ' + e.textContent.slice(0, 20);
-        let box = e.parentElement;
-        while (box && !(/auto|scroll/.test(getComputedStyle(box).overflowX) && box.scrollWidth > box.clientWidth)) box = box.parentElement;
-        if (!box && !e.closest('.sidebar') && (q.right > w + 1 || q.left < -1)) out.push('outside: ' + id);
-        if (e.localName === 'button' && e.scrollWidth > e.clientWidth + 2) out.push('cut: ' + id);
-        if (e.id === 'updateBtn' || e.closest('.composer')) {
-          const chat = document.getElementById('messages').getBoundingClientRect();
-          if (root === document && q.top < chat.bottom - 1) out.push('covers the chat: ' + id);
-        }
-        if (small && /button|summary|select/.test(e.localName) && (q.height < 44 || q.width < 32)) out.push(`small ${Math.round(q.width)}x${Math.round(q.height)}: ${id}`);
-      }
-      const {violations} = await window.axe.run(document, {resultTypes: ['violations']});
-      return [...out, ...violations.map(v => `${v.id}: ${v.nodes.map(n => n.target).join(' ').slice(0, 200)}`)];
-    }, [width, touch]);
+    const found = await layoutProblems(page, width, touch);
     if (touch && engine === 'chromium') assert.ok(await page.evaluate(() => matchMedia('(pointer: coarse)').matches));
     assert.deepEqual(found, [], `${name} at ${width}`);
   };
@@ -837,6 +842,7 @@ test('RC109: tools run, ask before an effect, and a workflow is saved, approved,
   await box.locator('#toolRun').click();
   await box.locator('#toolOut .tool-text', {hasText: '0.3'}).waitFor();
   // A tool server: connected after a question, its tools are off until chosen.
+  await box.locator('#serverNew').click();
   await box.locator('#serverUrl').fill(m.url);
   await box.locator('#serverAdd').click();
   await yes.click();
@@ -913,4 +919,186 @@ test('a failed refresh in the background neither looks like a failed answer nor 
   await page.unroute('**/api/me');
   await page.locator('#statusBtn').click();
   await page.locator('#spendTag', {hasText: /\$0,0/}).waitFor();
+});
+const wants = (...calls) => json({choices: [{index: 0, message: {role: 'assistant', content: null, tool_calls: calls.map(([name, args], i) => ({id: 'c' + i, type: 'function', function: {name, arguments: JSON.stringify(args)}}))}, finish_reason: 'tool_calls'}], usage: {prompt_tokens: 100, completion_tokens: 20, total_tokens: 120}});
+const toolTalk = (...turns) => { let n = 0; return () => { const x = turns[Math.min(n++, turns.length - 1)]; return typeof x === 'string' ? reply('openai', x) : wants(...x); }; };
+test('RC111: tools in the chat: off by default, then the model calculates and the calls can be read', async t => {
+  const {s, page, problems} = await open(t, {keys: ['openai'], handler: toolTalk([['calculate', {expression: '12*12'}]], 'Sonuç **144**.')});
+  assert.equal(await page.locator('#toolMode').inputValue(), 'off');
+  await page.locator('#toolMode').selectOption('auto');
+  await ask(page, '12 kere 12 kaç?');
+  await allowCloud(page);
+  const price = page.locator('dialog', {hasText: 'En yüksek tahmini maliyet'});
+  await price.waitFor();
+  assert.equal(s.calls.length, 0);
+  await price.locator('[data-action=yes]').click();
+  await answer(page);
+  assert.equal(s.calls.length, 2);
+  assert.match(await page.locator('.message.ai .bubble').innerText(), /Sonuç 144/);
+  await page.locator('[data-calls="1"] > summary').click();
+  await page.locator('[data-call] > summary').click();
+  assert.match(await page.locator('[data-call]').innerText(), /expression: 12\*12[\s\S]*144/);
+  await page.reload();
+  await page.locator('.quick-card').first().waitFor();
+  assert.equal(await page.locator('#toolMode').inputValue(), 'auto');
+  assert.deepEqual(problems, []);
+});
+test('RC111: a task waits for the person before it writes a file; a refusal is respected', async t => {
+  const {page, problems} = await open(t, {keys: ['openai'], env: {SUMAI_LOCAL_TOOLS: 'on'}, handler: toolTalk([['file_write', {name: 'bir.txt', text: 'birinci'}], ['file_write', {name: 'iki.txt', text: 'ikinci'}]], 'Bitti')});
+  await page.locator('#workspaceBtn').click();
+  await page.locator('[data-tab=task]').click();
+  await page.locator('[data-offer=file_write]').check();
+  await page.locator('#taskMode').selectOption('auto');
+  await page.locator('#taskQuestion').fill('İki dosya yaz');
+  await page.locator('#taskRun').click();
+  await allowCloud(page);
+  await page.locator('dialog [data-action=yes]').click();
+  const box = page.locator('dialog', {hasText: 'Onay bekleyen araç çağrıları (2)'});
+  await box.waitFor();
+  assert.match(await box.innerText(), /birinci[\s\S]*ikinci/);
+  await box.locator('[data-allow]').first().check();
+  await box.locator('[data-action=go]').click();
+  await page.locator('[data-task] .tag', {hasText: 'Tamamlandı'}).waitFor();
+  assert.match(await page.locator('[data-task]').innerText(), /Bitti[\s\S]*Araç çağrıları \(2\)/);
+  await page.locator('[data-tab=tools]').click();
+  await page.locator('[data-file="bir.txt"]').waitFor();
+  assert.equal(await page.locator('[data-file]').count(), 1);
+  assert.equal(await page.evaluate(() => { const p = document.querySelector('#workspaceDialog'); return p.scrollWidth <= p.clientWidth; }), true);
+  assert.deepEqual(problems, []);
+});
+test('RC112: a tool server in the page: connect, look, test, read a prompt into the message box, change and remove', async t => {
+  const url = await officialServer(t, 'streamableHttp'), {page, problems} = await open(t, {keys: []}), box = page.locator('#workspaceDialog'), yes = page.locator('dialog [data-action=yes]');
+  await page.locator('#workspaceBtn').click();
+  await box.locator('[data-tab=tools]').click();
+  await box.locator('#serverNew').click();
+  await box.locator('#serverUrl').fill(url);
+  await box.locator('#serverName').fill('Örnek');
+  await box.locator('#serverAdd').click();
+  await yes.click();
+  const row = box.locator('[data-server]');
+  await row.locator('h4').first().waitFor();
+  assert.match(await row.innerText(), /Örnek[\s\S]*araç[\s\S]*kaynak[\s\S]*istem/);
+  await row.locator('[data-act=test]').click();
+  await row.locator('[role=status]', {hasText: 'Bağlantı çalışıyor'}).waitFor();
+  await row.locator('[data-act=edit]').click();
+  await box.locator('#serverName').fill('Yeni ad');
+  await box.locator('#serverAdd').click();
+  await yes.click();
+  await row.locator('strong', {hasText: 'Yeni ad'}).waitFor();
+  await row.locator('[data-prompt=simple-prompt]').click();
+  await row.locator('[data-act=insert]').click();
+  await page.waitForFunction(() => /** @type {any} */ (document.querySelector('#userInput')).value.length > 10);
+  await page.locator('#workspaceBtn').click();
+  await box.locator('[data-tab=tools]').click();
+  await row.locator('[data-act=remove]').click();
+  await yes.click();
+  await row.waitFor({state: 'detached'});
+  assert.deepEqual(problems, []);
+});
+test('RC113: when a workflow starts by itself is chosen, paused and resumed in the page; the background service is explained', async t => {
+  const {page, problems, s} = await open(t, {keys: []}), box = page.locator('#workspaceDialog'), yes = page.locator('dialog [data-action=yes]');
+  await s.client('x').post('/api/workflows', {name: 'Rapor', inputs: ['ad'], steps: [{id: 'oku', tool: 'text', input: {text: '{{input.ad}}'}}, {id: 'soru', tool: 'ask_model', input: {provider: 'ollama', model: 'llama3', prompt: 'Özetle'}}]});
+  await page.locator('#workspaceBtn').click();
+  await box.locator('[data-tab=flows]').click();
+  const row = box.locator('[data-flow]');
+  await row.locator('[data-act=time]').click();
+  await page.locator('#flowEvery').selectOption('file');
+  await page.locator('#flowMatch').fill('*.txt');
+  await page.locator('#flowInto').selectOption('ad');
+  await page.locator('dialog fieldset input').check();
+  await yes.click();
+  await row.locator('[data-timing]', {hasText: '*.txt dosyası gelince'}).waitFor();
+  await row.locator('[data-act=hold]').click();
+  await row.locator('[data-timing]', {hasText: 'duraklatıldı'}).waitFor();
+  await row.locator('[data-act=hold]').click();
+  await row.locator('[data-timing]', {hasText: 'gelince'}).waitFor();
+  await row.locator('[data-act=time]').click();
+  assert.equal(await page.locator('dialog fieldset input').isChecked(), true);
+  await page.locator('#flowEvery').selectOption('month');
+  await page.locator('textarea[name=flow-ad]').fill('x');
+  await yes.click();
+  await row.locator('[data-timing]', {hasText: 'Sonraki'}).waitFor();
+  await box.locator('#background .tag').waitFor();
+  assert.match(await box.innerText(), /Bilgisayar kapalı veya uykudayken hiçbir iş çalışmaz/);
+  await box.locator('#pauseAll').check();
+  await page.waitForFunction(() => /** @type {any} */ (document.querySelector('#pauseAll'))?.checked);
+  assert.deepEqual(problems, []);
+});
+test('RC114: a model searches after a question, and origins, context, quotations and its reading are shown apart (fake provider and web)', async t => {
+  const text = "Türkiye'nin başkenti Ankara şehridir. Ankara 1923 yılında başkent ilan edildi ve o günden beri ülkenin yönetim merkezidir. Şehrin havası temizdir. Bu iddia doğru değildir.";
+  const web = fakeWeb({'tr.wikipedia.org': wiki({title: 'Ankara', text, url: 'https://tr.wikipedia.org/wiki/Ankara'}), 'https://tr.wikipedia.org/wiki/Ankara': [200, {'content-type': 'text/html'}, `<title>Ankara sayfası</title><p>${text}</p>`]});
+  const talk = toolTalk([['find_sources', {query: 'Ankara', index: 'wikipedia', lang: 'tr'}], ['read_page', {url: 'https://tr.wikipedia.org/wiki/Ankara'}]], 'Sayfa bunu söylüyor.');
+  const {page, problems} = await open(t, {keys: ['openai'], transport: web.transport, handler: x => x.text.includes('Compare each claim') ? reply('openai', JSON.stringify({results: [{claim: 'C1', source: 'S1', relation: 'contradicts', quote: 'Bu iddia doğru değildir', reason: 'Kaynak yalanlıyor.'}, {claim: 'C2', source: 'S1', relation: 'supports', quote: 'böyle bir cümle kaynakta yok', reason: 'x'}]})) : x.text.includes('check_claim') ? talk() : reply('openai', 'Türkiye\'nin başkenti Ankara şehridir. Şehrin havası temizdir. Kaynağa göre “Ankara 1923 yılında başkent ilan edildi”.')});
+  await page.setViewportSize({width: 390, height: 844});
+  await ask(page, 'Ankara nasıl bir yer?');
+  await allowCloud(page);
+  await answer(page);
+  const fold = page.locator('.verify-fold');
+  await fold.locator('summary').first().click();
+  await fold.locator('summary', {hasText: 'Kaynaklarla karşılaştır'}).click();
+  await fold.locator('#researchRun').click();
+  await page.locator('dialog[open]', {hasText: 'tr.wikipedia.org'}).waitFor();
+  assert.equal(web.requests.length, 0);
+  await page.locator('dialog[open] [data-action=yes]').click();
+  const price = page.locator('dialog[open]', {hasText: 'çağrı'}).locator('.btn.primary').last();
+  await Promise.race([price.waitFor().then(() => price.click()), fold.getByText('Model 1 sayfa okudu').waitFor()]);
+  await fold.getByText('Model 1 sayfa okudu').waitFor();
+  await fold.locator('button', {hasText: 'Kaynakları getir'}).click();
+  await page.locator('dialog[open] [data-action=yes]').click();
+  await fold.locator('.source').first().waitFor();
+  const shown = await fold.innerText();
+  for (const part of ['bağlamı tersini söylüyor', 'Aynen var', 'Tek kökenli dayanak']) assert.ok(shown.includes(part), part + '\n' + shown);
+  await fold.locator('button', {hasText: 'Anlamca karşılaştır'}).click();
+  await page.locator('dialog[open] [data-action=yes]').click();
+  await fold.locator('[data-relation=contradicts]').waitFor();
+  assert.ok((await fold.innerText()).includes('atılan yorum: 1'));
+  await page.evaluate(AXE);
+  const found = await page.evaluate(() => /** @type {any} */ (globalThis).axe.run('.verify-fold', {runOnly: ['wcag2a', 'wcag2aa']}));
+  assert.deepEqual(found.violations.map(v => v.id), []);
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  assert.deepEqual(problems, []);
+});
+for (const [group, sizes] of Object.entries({phones: [[320, 568], [390, 844], [740, 360]], 'tablets and 200 % zoom': [[768, 1024], [1024, 768], [640, 400]], 'desktop to 8K': [[1440, 900], [1920, 1080], [3840, 2160], [7680, 4320]]})) test('RC115: tools, servers, tasks, timetables and source checks fit and are accessible: ' + group, async t => {
+  const touch = group === 'phones', text = "Türkiye'nin başkenti Ankara şehridir. Ankara 1923 yılında başkent ilan edildi.", web = fakeWeb({'tr.wikipedia.org': wiki({title: 'Ankara', text, url: 'https://tr.wikipedia.org/wiki/Ankara'})});
+  const talk = toolTalk([['calculate', {expression: '2*21'}]], '**42**'), {page, s, problems} = await open(t, {keys: ['openai'], env: {SUMAI_LOCAL_TOOLS: 'on'}, transport: web.transport, handler: x => x.text.includes('GOREV') ? talk() : reply('openai', "Türkiye'nin başkenti Ankara şehridir. Kaynağa göre “Ankara 1924 yılında başkent ilan edildi” [S1]. Bkz. https://yok.org.tr/uzun-bir-adres-" + 'x'.repeat(120)), page: {hasTouch: touch, isMobile: touch, viewport: {width: sizes[0][0], height: sizes[0][1]}}});
+  const c = s.client('x'), long = 'uzunbirad'.repeat(6), flow = (await c.post('/api/workflows', {name: 'Rapor ' + long, inputs: ['ad'], steps: [{id: 'oku', tool: 'text', input: {text: '{{input.ad}}'}}]})).body;
+  await c.put(`/api/workflows/${flow.id}/schedule`, {schedule: {every: 'day', at: '08:00', timeZone: 'Europe/Istanbul'}, inputs: {ad: 'x'}});
+  await c.post(`/api/workflows/${flow.id}/runs`, {inputs: {ad: 'x'}});
+  await c.put('/api/files/' + long + '.txt', {text: 'x'});
+  const task = {question: 'GOREV ' + long, lang: 'tr', mode: 'auto', model: {provider: 'openai', model: 'gpt-6-luna'}, tools: ['calculate'], hosts: [], consent: {allowCloud: true, providers: ['openai']}}, plan = (await c.post('/api/tasks/plan', task)).body;
+  assert.equal((await c.post('/api/tasks', {...task, planId: plan.planId})).lines.at(-1).done.status, 'completed');
+  const url = await officialServer(t, 'streamableHttp'), added = {url, title: 'Örnek ' + long.slice(0, 40)}, seen = (await c.post('/api/tools/servers/plan', {url})).body;
+  assert.equal((await c.post('/api/tools/servers', {...added, planId: seen.planId})).status, 200);
+  await ask(page, 'Ankara?');
+  await allowCloud(page);
+  await answer(page);
+  const fold = page.locator('.verify-fold');
+  await fold.locator('summary').first().click();
+  await fold.locator('summary', {hasText: 'Kaynaklarla karşılaştır'}).click();
+  await fold.locator('button', {hasText: 'Kaynakları getir'}).click();
+  await page.locator('dialog[open] [data-action=yes]').click();
+  await fold.locator('.source').first().waitFor();
+  await page.evaluate(AXE);
+  const bad = [], look = async name => { for (const [width, height] of sizes) for (const theme of ['dark', 'light']) { await page.setViewportSize({width, height}); await page.evaluate(x => { document.documentElement.dataset.theme = x; }, theme); bad.push(...(await layoutProblems(page, width, touch)).map(x => `${name} ${width} ${theme}: ${x}`)); } };
+  const unfold = () => page.evaluate(() => { for (const d of (document.querySelector('dialog:modal') ?? document.querySelector('.verify-fold')).querySelectorAll('details')) d.open = true; });
+  await unfold();
+  await look('sources');
+  await page.setViewportSize({width: sizes[0][0], height: sizes[0][1]});
+  if (await page.locator('#menuBtn').isVisible()) await page.locator('#menuBtn').click();
+  await page.locator('#workspaceBtn').click();
+  const box = page.locator('#workspaceDialog');
+  for (const tab of await box.locator('[data-tab]').evaluateAll(x => x.map(e => e.dataset.tab))) {
+    await box.locator(`[data-tab=${tab}]`).click();
+    if (tab === 'tools') { await box.locator('[data-server]').first().waitFor(); await box.locator('#serverNew').click(); }
+    if (tab === 'flows') await box.locator('[data-flow]').first().waitFor();
+    if (tab === 'task') await box.locator('[data-task]').first().waitFor();
+    await unfold();
+    await look(tab);
+  }
+  await box.locator('[data-tab=flows]').click();
+  await box.locator('[data-act=time]').click();
+  await page.locator('#flowEvery').waitFor();
+  await look('timing');
+  assert.deepEqual([...new Set(bad)], []);
+  assert.deepEqual(problems, []);
 });

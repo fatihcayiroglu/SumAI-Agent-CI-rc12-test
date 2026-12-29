@@ -7,7 +7,7 @@ import {copyFileSync, cpSync, existsSync, mkdtempSync, renameSync, rmSync, statS
 import {join, resolve} from 'node:path';
 import {root, stop, settings, running} from './setup.mjs';
 
-if ((await running(settings())).state === 'mine') stop('SumAI Agent açık. Önce penceresini kapat, sonra yeniden dene.');
+if ((await running(settings())).state === 'mine') stop('SumAI Agent açık. Önce penceresini kapat (arka planda çalışıyorsa: npm run service -- stop), sonra yeniden dene.');
 const from = process.argv[2];
 if (from) {
   const old = resolve(from), isFolder = (/** @type {string} */ p) => existsSync(p) && statSync(p).isDirectory();

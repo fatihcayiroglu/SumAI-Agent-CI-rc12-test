@@ -6,18 +6,20 @@ import {learningTab} from './learning.js';
 import {memoryTab, forgetMemory} from './memory.js';
 import {toolsTab, forgetTools} from './tools.js';
 import {flowsTab, forgetFlows} from './flows.js';
+import {taskTab, taskBusy, stopTask, forgetTasks} from './tasks.js';
 import {teamTab, teamBusy, stopTeam, forgetTeam} from './team.js';
 
-/** @typedef {{consentFor: (providers: string[]) => Promise<any>, refresh: () => Promise<void>, saveChats: () => void, addAnswer: (question: string, text: string, model: import('./state.js').Model) => boolean}} WorkspaceHooks */
+/** @typedef {{consentFor: (providers: string[]) => Promise<any>, refresh: () => Promise<void>, saveChats: () => void, insert: (text: string) => void, addAnswer: (question: string, text: string, model: import('./state.js').Model) => boolean}} WorkspaceHooks */
 /** @type {WorkspaceHooks} */
 let hooks;
 export const useWorkspaceHooks = (/** @type {WorkspaceHooks} */ h) => { hooks = h; };
-export const workspaceBusy = () => teamBusy();
-export const forgetWorkspace = () => { forgetTeam(); forgetMemory(); forgetTools(); forgetFlows(); };
+export const workspaceBusy = () => teamBusy() || taskBusy();
+export const forgetWorkspace = () => { forgetTeam(); forgetTasks(); forgetMemory(); forgetTools(); forgetFlows(); };
 
 /** @type {Record<string, {label: string, draw: (context: {hooks: WorkspaceHooks, close: () => void, redraw: () => void}) => (Node | null | false)[] | Promise<(Node | null | false)[]>}>} */
 const TABS = {
   team: {label: 'tabTeam', draw: teamTab},
+  task: {label: 'tabTask', draw: taskTab},
   tools: {label: 'tabTools', draw: toolsTab},
   flows: {label: 'tabFlows', draw: flowsTab},
   memory: {label: 'tabMemory', draw: memoryTab},
@@ -41,9 +43,10 @@ export async function openWorkspace(first = 'team') {
   };
   const go = async (/** @type {string} */ id) => { if (id === current) return; current = id; await draw(); panel.scrollTop = 0; };
   const close = async () => {
-    if (teamBusy()) {
+    if (workspaceBusy()) {
       if (await ask({title: t('workspace'), body: [t('teamStopAsk')], actions: [{label: t('teamStopClose'), value: 'stop', kind: 'danger'}, {label: t('teamKeep'), value: '', kind: 'primary'}]}) !== 'stop') return;
       stopTeam();
+      stopTask();
     }
     box.close();
   };
@@ -56,7 +59,7 @@ export async function openWorkspace(first = 'team') {
   }}, ...Object.entries(TABS).map(([id, tab]) => el('button', {class: 'tab', role: 'tab', type: 'button', id: 'wtab-' + id, 'aria-controls': 'workspacePanel', dataset: {tab: id}, onclick: () => go(id)}, t(tab.label))));
   box.append(el('div', {class: 'dlg-head'}, el('h2', null, t('workspace')), el('button', {class: 'icon-btn', type: 'button', 'aria-label': t('close'), onclick: close}, icon('close'))), tabs, panel);
   box.addEventListener('close', () => dropDialog(box));
-  box.addEventListener('cancel', e => { if (e.target === box && teamBusy()) { e.preventDefault(); close(); } });
+  box.addEventListener('cancel', e => { if (e.target === box && workspaceBusy()) { e.preventDefault(); close(); } });
   document.body.append(box);
   await draw();
   box.showModal();

@@ -25,47 +25,56 @@ export function keyVault({store, vaultKey, now = Date.now}) {
     if (keys && !keys.size) memory.delete(uid);
     return memory.get(uid);
   };
+  /** @param {string} uid @param {string} name @param {string} value */
+  async function seal(uid, name, value) {
+    if (!vaultKey) {
+      let mine = own(uid);
+      if (!mine) {
+        if (memory.size >= MEMORY_MAX_USERS) memory.delete(/** @type {string} */ (memory.keys().next().value));
+        memory.set(uid, mine = new Map());
+      }
+      mine.set(name, {key: value, savedAt: now()});
+      return;
+    }
+    const iv = randomBytes(12), cipher = createCipheriv('aes-256-gcm', vaultKey, iv);
+    cipher.setAAD(aad(uid, name));
+    const data = Buffer.concat([cipher.update(value, 'utf8'), cipher.final()]);
+    store.get(uid).keys[name] = {iv: iv.toString('base64'), tag: cipher.getAuthTag().toString('base64'), data: data.toString('base64'), savedAt: now()};
+    await store.save(uid);
+  }
+  /** @param {string} uid @param {string} name */
+  async function drop(uid, name) {
+    memory.get(uid)?.delete(name);
+    const user = store.get(uid);
+    if (user.keys[name]) { delete user.keys[name]; await store.save(uid); }
+  }
+  /** @param {string} uid @param {string} name @returns {string | null} */
+  function open(uid, name) {
+    const held = own(uid)?.get(name);
+    if (held) return held.key;
+    const sealed = store.get(uid).keys[name];
+    if (!sealed || !vaultKey) return null;
+    try {
+      const d = createDecipheriv('aes-256-gcm', vaultKey, Buffer.from(sealed.iv, 'base64'), {authTagLength: 16});
+      d.setAAD(aad(uid, name));
+      d.setAuthTag(Buffer.from(sealed.tag, 'base64'));
+      return Buffer.concat([d.update(Buffer.from(sealed.data, 'base64')), d.final()]).toString('utf8');
+    } catch { return null; } // Rotated vault key or damaged record: treat as not configured.
+  }
   return {
     persistent: vaultKey !== null,
+    // Credentials of tool servers are kept in the same way, under a name no provider has.
+    seal, open, drop,
     /** @param {string} uid @param {unknown} rawProvider @param {unknown} key */
     async save(uid, rawProvider, key) {
       const provider = byokProvider(rawProvider);
       if (!usable(key)) throw new AppError('invalid_api_key');
-      if (!vaultKey) {
-        let mine = own(uid);
-        if (!mine) {
-          if (memory.size >= MEMORY_MAX_USERS) memory.delete(/** @type {string} */ (memory.keys().next().value));
-          memory.set(uid, mine = new Map());
-        }
-        mine.set(provider, {key: /** @type {string} */ (key), savedAt: now()});
-        return;
-      }
-      const iv = randomBytes(12), cipher = createCipheriv('aes-256-gcm', vaultKey, iv);
-      cipher.setAAD(aad(uid, provider));
-      const data = Buffer.concat([cipher.update(/** @type {string} */ (key), 'utf8'), cipher.final()]);
-      store.get(uid).keys[provider] = {iv: iv.toString('base64'), tag: cipher.getAuthTag().toString('base64'), data: data.toString('base64'), savedAt: now()};
-      await store.save(uid);
+      await seal(uid, provider, /** @type {string} */ (key));
     },
     /** @param {string} uid @param {unknown} rawProvider */
-    async remove(uid, rawProvider) {
-      const provider = byokProvider(rawProvider);
-      memory.get(uid)?.delete(provider);
-      const user = store.get(uid);
-      if (user.keys[provider]) { delete user.keys[provider]; await store.save(uid); }
-    },
+    remove: async (uid, rawProvider) => drop(uid, byokProvider(rawProvider)),
     /** @param {string} uid @param {string} provider @returns {string | null} */
-    read(uid, provider) {
-      const held = own(uid)?.get(provider);
-      if (held) return held.key;
-      const sealed = store.get(uid).keys[provider];
-      if (!sealed || !vaultKey) return null;
-      try {
-        const d = createDecipheriv('aes-256-gcm', vaultKey, Buffer.from(sealed.iv, 'base64'), {authTagLength: 16});
-        d.setAAD(aad(uid, provider));
-        d.setAuthTag(Buffer.from(sealed.tag, 'base64'));
-        return Buffer.concat([d.update(Buffer.from(sealed.data, 'base64')), d.final()]).toString('utf8');
-      } catch { return null; } // Rotated vault key or damaged record: treat as not configured.
-    },
+    read: open,
     /** @param {string} uid */
     forget(uid) { memory.delete(uid); },
   };

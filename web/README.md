@@ -1,6 +1,6 @@
 # SumAI Agent — web arayüzü
 
-SumAI Agent'ı tarayıcıdan kullanmak için küçük bir sunucu ve sayfa. Motor bu depodaki [`../package`](../package) klasörüdür (1.0-rc110): kopyası çıkarılmaz, değiştirilmez ve yalnızca [`src/engine.mjs`](src/engine.mjs) üzerinden kullanılır. `package/` ve `agensi/` bu klasöre bağımlı değildir.
+SumAI Agent'ı tarayıcıdan kullanmak için küçük bir sunucu ve sayfa. Motor bu depodaki [`../package`](../package) klasörüdür (1.0-rc115): kopyası çıkarılmaz, değiştirilmez ve yalnızca [`src/engine.mjs`](src/engine.mjs) üzerinden kullanılır. `package/` ve `agensi/` bu klasöre bağımlı değildir.
 
 ## Başlatma
 
@@ -24,11 +24,15 @@ Sunucuyu elle çalıştırmak için `npm ci && npm start` yeterlidir: `Open http
 - **İzin:** her çağrı 2 dakika geçerli, tek kullanımlık bir plana bağlıdır. Bulut izni sağlayıcı bazındadır; yalnızca yerel modunda bulut çağrısı yapılmaz.
 - **Anahtarlar:** tarayıcıya geri gönderilmez. `SUMAI_VAULT_KEY` varsa AES-256-GCM ile şifreli, yoksa en fazla 12 saat bellekte tutulur.
 - **Cevap denetimi:** cevaplar iddia iddia karşılaştırılır; çelişen sayılar ve ifadeler, hesaplar ve kod yazımı ücretsiz denetlenir. Modellerin aynı şeyi söylemesi kanıt sayılmaz. İkinci bir modelin görüşü ayrıca onaylanır.
-- **Kaynaklar:** izin verdiğin siteler okunur; iddialar kaynak metniyle eşleştirilir, uydurma bağlantılar ve çelişen kaynaklar gösterilir. İnternet yokken diğer her şey çalışır.
+- **Kaynaklar:** izin verdiğin siteler okunur; iddialar kaynak metniyle eşleştirilir, uydurma bağlantılar ve çelişen kaynaklar gösterilir. İnternet yokken diğer her şey çalışır. Birim ve tarih farkları, bağlamından koparılmış alıntılar ve aynı kökenden kopyalanmış sayfalar ayrı gösterilir. İstersen bir model senin izninle kaynak arar veya anlamca karşılaştırır.
 - **Görev ekibi:** büyük iş adımlara bölünür (planlayıcı, araştırmacı, uygulayıcı, eleştirmen, doğrulayıcı). Bütün ekip tek onay, tek bütçe ve tek token sınırıyla çalışır; durdurulabilir ve kaldığı yerden sürer.
 - **Tercihler:** oylarından yerel bir sıralama çıkarır; doğruluk ölçümüne karışmaz, kapatılıp silinebilir.
 - **Hafıza:** kapalı başlar. Notlar proje ve sohbete göre ayrılır; görülebilir, düzeltilebilir, dışa aktarılabilir. Şifre ve kart numarası gibi bilgiler reddedilir.
 - **Araçlar ve iş akışları:** hesap, tablo, JSON, metin ve kod araçları dışarıya veri göndermez. Sayfa okuma, modele sorma, kod çalıştırma ve MCP sunucuları her seferinde içeriği gösterip onay ister. İş akışları kaydedilir ve zamanlanır; zamanlama onay yerine geçmez.
+- **Araç kullanan görevler:** bir model, seçtiğin araçları kendisi çağırıp sonuçlarla cevap yazar (kapalı, her seferinde onaylı veya otomatik). Otomatik modda da dosya değiştirme, kod çalıştırma, ücretli çağrı, dış sunucular ve adını vermediğin siteler ayrıca sorulur. Görev özel bir dosyanı okuduysa izin verdiğin sitelere gitmeden önce de sorar. Çağrı, araç, süre, token ve maliyet sınırlıdır; her çağrı ve sonucu görülebilir.
+- **Otomasyon:** iş akışları bir kez, saatlik, günlük, haftalık, aylık, SumAI başlayınca, klasöre dosya gelince veya başka bir akış bitince başlayabilir. Kaçırılan zaman atlanır ya da açılınca bir kez çalışır; seçim sizindir. Ücretli veya veri gönderen adımlar her zaman onay bekler.
+- **Arka plan servisi (isteğe bağlı, tek kullanıcı):** `npm run service -- install` ya da İş akışları sekmesindeki **Kur** düğmesi. Yönetici hakkı gerekmez. `--no-autostart` ile oturum açılışında başlamaz; `stop`, `start`, `status`, `uninstall` komutları vardır. Kaldırınca verileriniz kalır. Bilgisayar kapalı veya uykudayken hiçbir iş çalışmaz. Linux'ta oturum açmadan çalışması için `loginctl enable-linger` gerekir.
+- **MCP sunucuları:** HTTP (güncel ve eski SSE biçimi) ile bu bilgisayardaki programlar bağlanır; araçlar, kaynaklar ve istemler kullanılır. Bağlantı denenebilir, düzenlenebilir, her sunucunun izni ayrı seçilir. Claude Desktop, Cursor ve VS Code ayarlarındaki sunucular bulunabilir.
 - Karşılaştırma, bağımsız değerlendirme, PDF/DOCX/PPTX/TXT ve resim, Türkçe/İngilizce, koyu/açık tema, 320 pikselden 8K'ya kadar ekranlar. Cevaplardaki tablo, liste, kod ve LaTeX formülleri ([KaTeX](https://katex.org), bu sunucudan) güvenli biçimde gösterilir; HTML hiçbir zaman çalıştırılmaz. Sayfa kendi sunucusu dışında hiçbir adrese bağlanmaz.
 
 ## Birden çok kullanıcı
@@ -42,8 +46,10 @@ Sunucuyu elle çalıştırmak için `npm ci && npm start` yeterlidir: `Open http
 | `npm run check` | motor bütünlüğü, lint, tipler, birim + HTTP + güvenlik testleri, üretim derlemesi |
 | `npm run test:engine` | `package/` regresyon testleri |
 | `npm run test:e2e` | gerçek tarayıcıda arayüz, ekran boyutları ve erişilebilirlik (`npx playwright install chromium` gerekir; `SUMAI_E2E_BROWSER=firefox` veya `webkit` ile diğerleri) |
-| `npm run test:memory`, `test:memory:long`, `test:memory -- 50004` | web katmanı üzerinden 6000, 12000 ve 50004 model çağrısında bellek artışı |
+| `npm run test:memory`, `test:memory:long`, `test:memory -- 50004`, `test:memory -- 100002` | web katmanı üzerinden 6000, 12000, 50004 ve 100002 model çağrısında bellek artışı |
 | `npm run test:memory:workspace` | araç, iş akışı, hafıza ve görev ekibi kullanımında bellek ve dosya büyümesi |
+| `npm run test:memory:automation` | araç kullanan görevler, kaynak denetimi ve zamanlanmış işlerde bellek ve dosya büyümesi |
+| `npm run test:idle` | arka plan servisinin boştayken kullandığı işlemci ve bellek (Linux) |
 | `npm run test:startup` | açılış süresi ve bellek; başka bir `web` klasörü verilirse onunla karşılaştırır |
 | `npm run test:launcher` | çift tıklama dosyasıyla ilk kurulum, ikinci açılış, yeniden başlatma ve güncelleme (ağ gerekir) |
 
@@ -54,8 +60,8 @@ Testlerdeki sağlayıcı cevapları **sahtedir**; gerçek sağlayıcılarla çal
 - Resim analizi yalnızca Gemini ile yapılır, çünkü motor metin içindir. Bütçe sınırı açıkken resim gönderilmez.
 - `config/pricing.json` içindeki fiyatlar 90 gün sonra “bilinmiyor” sayılır; dosyayı düzenli gözden geçir.
 - “Cevap başına en fazla token” en çok 2048 olabilir (motorun sınırı). Uzun düşünen modeller bu sınıra cevap yazmadan ulaşabilir; o durumda sayfa bunu söyler. xAI modellerinde düşünme bu sınıra girmez, bu yüzden gerçek maliyet tahmini aşabilir.
-- Modeller araçları kendiliğinden çağıramaz; araçları kullanıcı veya onun kaydettiği iş akışı çalıştırır. MCP yalnızca HTTP üzerinden desteklenir; bilgisayarda program başlatan (stdio) sunucular desteklenmez.
-- Zamanlanmış işler yalnızca sunucu açıkken çalışır; bir saatten çok geciken iş atlanır ve listede gösterilir.
+- Yerel MCP programları yalnızca yalıtılmış çalışır: Linux'ta `bubblewrap`, macOS'ta yerleşik kum havuzu, Windows'ta (ve ötekiler yoksa) Node.js 25+ izin modeli. Hiçbiri yoksa program başlatılmaz. Node.js izin modeli kötü niyetli koda karşı kesin koruma değildir. Çok kullanıcılı sunucuda programlar kapalıdır; `SUMAI_LOCAL_PROGRAMS=off` tek kullanıcıda da kapatır.
+- Zamanlanmış işler yalnızca bilgisayar açık ve SumAI (ya da arka plan servisi) çalışırken işler; gecikenlerin atlanmasını veya sonradan bir kez çalışmasını sen seçersin.
 - Kod çalıştırma Node.js izin modelini kullanır. Bu sürümlerin bir kısmı ağ erişimini kapatamaz; sayfa bunu onaydan önce söyler.
-- Kaynak eşleştirme metin benzerliğine dayanır. “Kaynakta var” o metnin kaynakta geçtiğini söyler, bilginin doğru olduğunu değil.
+- Kaynak denetimi sözcük, sayı, birim, tarih, ad, olumsuzluk ve yakın bağlamı karşılaştırır. Serbest anlatımı, örtük anlamı ve ironiyi çoğu zaman tanımaz; “bulunamadı” yanlış demek değildir. “Kaynakta var” o metnin bunu söylediğini belirtir, bilginin doğru olduğunu değil; kaynak sayısı da kanıt sayılmaz.
 - Ticari plan, lisans ve ödeme modülleri web'e bağlanmadı; web görev kotası uygulamaz.

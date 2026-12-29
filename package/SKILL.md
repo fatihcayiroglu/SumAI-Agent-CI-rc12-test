@@ -444,5 +444,15 @@ the consent, privacy, budget and call limits above.
 - `memory.mjs`: permitted notes with scope, source and date; sensitive data is refused.
 - `tools.mjs`, `automation.mjs`: offline text tools and fixed step lists. Anything with an
   effect stops for an approval of its exact input.
-- `mcp-client.mjs` (library only): tool servers over HTTP, public addresses or this
-  computer, pinned descriptions, one approval per call. No local programs are started.
+
+## RC111–RC115 — model-chosen tools, tool servers, background work and evidence
+
+- `autonomy.mjs` (library, used by the web app): a model proposes tool calls inside fixed
+  limits of rounds, calls, time, tokens and cost. Effects wait for an approval of that exact
+  call. After a task has read private files or a tool server, or when an address holds
+  sensitive data, even an approved site is asked about again.
+- `mcp-client.mjs`, `mcp-stdio.mjs` (library): tool servers over HTTP, and local programs only
+  inside an isolation; tools, resources and prompts are untrusted data.
+- Timetables and the background service belong to the web app. They approve nothing.
+- `source-check.mjs` compares units, dates, context, quotations and origins. Pages of one
+  origin count once. No number of sources and no model's reading proves a claim.

@@ -53,6 +53,14 @@ jobs:
       - name: Integrity
         working-directory: package
         run: node scripts/integrity.mjs
+      # Lets the tests start programs in an operating system sandbox. Ubuntu restricts the user namespaces it needs.
+      - name: Sandbox for programs (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update -q && sudo apt-get install -yq bubblewrap && (sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true)
+      - name: The isolation this system must offer
+        if: runner.os != 'Windows'
+        shell: bash
+        run: echo SUMAI_EXPECT_ISOLATION=os >> "$GITHUB_ENV"
       - name: Full regression suite
         working-directory: package
         run: node scripts/test-all.mjs

@@ -318,9 +318,10 @@ th { font-weight: 600; color: var(--ink-2); }
   .tabbed { width: 100vw; height: var(--view, 100dvh); max-height: none; padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); border: 0; border-radius: 0; }
   .tabbed .dlg-head { padding-block: 6px; }
 }
-/* Little height: the tabs share the line of the title, everything else scrolls. */
+/* Little height: the tabs share the line of the title, everything else scrolls. The column of the close button has a
+ * fixed width: WebKit does not measure it anew when a phone is turned while the window is open. */
 @media (max-height: 480px) and (min-width: 560px) {
-  .tabbed[open] { grid-template: auto minmax(0, 1fr) / minmax(0, 1fr) auto; }
+  .tabbed[open] { grid-template: auto minmax(0, 1fr) / minmax(0, 1fr) calc(var(--tap) + 16px); }
   .tabbed .dlg-head { grid-area: 1 / 2; padding: 0 8px; border-bottom: 1px solid var(--line); }
   .tabbed .dlg-head h2 { display: none; }
   .tabbed .tabs { grid-area: 1 / 1; }

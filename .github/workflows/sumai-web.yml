@@ -33,6 +33,14 @@ jobs:
         with:
           node-version: ${{ matrix.node }}
           package-manager-cache: false
+      # Lets the tests start programs in an operating system sandbox. Ubuntu restricts the user namespaces it needs.
+      - name: Sandbox for programs (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update -q && sudo apt-get install -yq bubblewrap && (sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true)
+      - name: The isolation this system must offer
+        if: runner.os != 'Windows'
+        shell: bash
+        run: echo SUMAI_EXPECT_ISOLATION=os >> "$GITHUB_ENV"
       - run: npm ci
       - run: npm run audit:deps
       # Engine integrity, lint, types, unit + HTTP + security tests, production build.
@@ -40,6 +48,18 @@ jobs:
       - run: npm run test:memory
       # The platform's own double-click file: first installation, second start, restart, update.
       - run: npm run test:launcher
+      # A real systemd user unit, LaunchAgent and Task Scheduler task on a throwaway machine.
+      - name: The background service of this system
+        shell: bash
+        env:
+          SUMAI_REAL_SERVICE: '1'
+        run: |
+          if [ "$RUNNER_OS" = Linux ]; then
+            sudo loginctl enable-linger "$USER"
+            export XDG_RUNTIME_DIR="/run/user/$(id -u)" DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$(id -u)/bus"
+            for i in $(seq 50); do systemctl --user show-environment >/dev/null 2>&1 && break; sleep 0.2; done
+          fi
+          npm run test:service
   engine:
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -59,7 +79,7 @@ jobs:
           node agensi/release-audit.mjs
   endurance:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
         with:
@@ -71,7 +91,10 @@ jobs:
       - run: npm ci
       - run: npm run test:memory:long
       - run: npm run test:memory -- 50004
+      - run: npm run test:memory -- 100002
       - run: npm run test:memory:workspace
+      - run: npm run test:memory:automation
+      - run: npm run test:idle
       - name: The engine alone, 12000 calls
         working-directory: package
         run: node --expose-gc scripts/memory-gate.mjs --extended-fetch-diagnostic

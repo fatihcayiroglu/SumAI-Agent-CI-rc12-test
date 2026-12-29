@@ -5,6 +5,7 @@ import {t, tCode, currentLang} from './i18n.js';
 import {api, stream, explain, ApiError} from './api.js';
 import {group, field, choose} from './settings.js';
 import {seconds, when} from './format.js';
+import {timing, timetable, backgroundPart} from './timing.js';
 import {toolName, toolProblem, toolFields, approve, resultView} from './tools.js';
 
 /** @typedef {{id: string | null, name: string, inputs: string, localOnly: boolean, steps: {id: string, tool: string, input: Record<string, any>, onError: string, retries: number}[]}} Draft */
@@ -22,7 +23,7 @@ export async function flowsTab({hooks, redraw}) {
   const status = el('div', {class: 'hint', role: 'status', id: 'flowStatus'}, kept.note), usable = d.tools.filter((/** @type {any} */ x) => x.permission !== 'off');
   const act = async (/** @type {() => Promise<any>} */ work) => { kept.note = ''; try { await work(); } catch (e) { kept.note = toolProblem(e); toast(kept.note); } redraw(); };
   if (kept.edit) return editor(kept.edit);
-  return [listPart(), runsPart()];
+  return [listPart(), runsPart(), backgroundPart({act, paused: d.automationPaused})];
 
   /** Follows a run and asks at each step that needs it, until it ends or the person declines. @param {() => Promise<any>} first */
   async function follow(first) {
@@ -47,9 +48,9 @@ export async function flowsTab({hooks, redraw}) {
   function listPart() {
     const add = (/** @type {Draft} */ x) => { kept.edit = x; kept.note = ''; redraw(); }, full = d.workflows.length >= d.limits.workflows;
     return group(t('tabFlows'), t('flowIntro'), ...d.workflows.map((/** @type {any} */ w) => el('div', {class: 'note', dataset: {flow: w.id}}, el('div', {class: 'note-text'}, el('strong', null, w.name)), el('div', {class: 'hint'}, w.steps.map((/** @type {any} */ s) => toolName(s.tool, d.tools)).join(' → ')),
-      w.schedule && el('div', {class: 'hint'}, w.schedule.paused ? t('flowPaused') : t('flowNext', {when: when(new Date(w.schedule.nextAt).toISOString())})),
+      w.schedule && el('div', {class: 'hint', dataset: {timing: w.id}}, timing(w.schedule, d.workflows)),
       el('div', {class: 'note-actions'}, el('button', {class: 'link-btn', type: 'button', disabled: kept.busy, dataset: {act: 'run'}, onclick: () => start(w)}, t('flowRun')), el('button', {class: 'link-btn', type: 'button', onclick: () => add({...structuredClone(copyOf(w)), id: w.id, inputs: w.inputs.join(', ')})}, t('memEdit')),
-        el('button', {class: 'link-btn', type: 'button', dataset: {act: 'time'}, onclick: () => timetable(w)}, t('flowSchedule')), el('button', {class: 'link-btn', type: 'button', onclick: () => {
+        el('button', {class: 'link-btn', type: 'button', dataset: {act: 'time'}, onclick: () => timetable(w, d.workflows, (/** @type {any} */ body) => act(() => api('PUT', `/api/workflows/${w.id}/schedule`, body)))}, t('flowSchedule')), w.schedule && !(w.schedule.nextAt === null && w.schedule.every && !w.schedule.paused) && el('button', {class: 'link-btn', type: 'button', dataset: {act: 'hold'}, onclick: () => act(() => api('PUT', `/api/workflows/${w.id}/schedule`, {paused: !w.schedule.paused}))}, t(w.schedule.paused ? 'flowUnpause' : 'flowPause')), el('button', {class: 'link-btn', type: 'button', onclick: () => {
           const url = URL.createObjectURL(new Blob([JSON.stringify(copyOf(w), null, 2)], {type: 'application/json'})), a = el('a', {href: url, download: 'sumai-workflow.json'});
           a.click();
           setTimeout(() => URL.revokeObjectURL(url), 10_000);
@@ -81,23 +82,14 @@ export async function flowsTab({hooks, redraw}) {
     const inputs = await inputsOf(w);
     if (inputs) await follow(() => stream(`/api/workflows/${w.id}/runs`, {inputs}, progress));
   }
-  async function timetable(/** @type {any} */ w) {
-    const s = w.schedule, every = choose([{value: '', label: t('every.never')}, ...['hour', 'day', 'week'].map(v => ({value: v, label: t('every.' + v)}))], s?.every ?? '', {id: 'flowEvery', onchange: () => show()});
-    const at = el('input', {type: 'time', value: s?.at ?? '09:00', required: true}), names = new Intl.DateTimeFormat(currentLang(), {weekday: 'long', timeZone: 'UTC'});
-    const day = choose([1, 2, 3, 4, 5, 6, 7].map(n => ({value: String(n), label: names.format(Date.UTC(2024, 0, n))})), String(s?.weekday ?? 1)), zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
-    const atField = field(t('flowAt'), at), dayField = field(t('flowDay'), day);
-    const show = () => { atField.hidden = !every.value; dayField.hidden = every.value !== 'week'; };
-    show();
-    const inputs = await inputsOf(w, s?.inputs, [el('p', {class: 'hint'}, t('flowScheduleHint', {zone})), field(t('flowEvery'), every), atField, dayField]);
-    if (inputs) await act(() => api('PUT', `/api/workflows/${w.id}/schedule`, every.value ? {schedule: {every: every.value, at: at.value, timeZone: zone, ...(every.value === 'week' ? {weekday: Number(day.value)} : {})}, inputs} : {schedule: null}));
-  }
   function runsPart() {
     return group(t('flowRuns'), null, ...d.runs.map((/** @type {any} */ r) => el('div', {class: 'note', dataset: {run: r.id}}, el('div', {class: 'tags'}, el('span', {class: 'tag ' + (TONE[/** @type {'done'} */ (r.status)] ?? '')}, t('run.' + (r.active ? 'running' : r.status))), el('strong', null, r.name)),
-      el('div', {class: 'hint'}, [when(r.startedAt), t(r.by === 'schedule' ? 'flowBySchedule' : 'flowByYou'), r.reason ? tCode('err', r.reason) : ''].filter(Boolean).join(' · ')), r.waiting && el('div', {class: 'hint'}, t('flowWaits', {tool: toolName(r.waiting.tool, d.tools)})),
+      el('div', {class: 'hint'}, [when(r.startedAt), t(r.by === 'schedule' ? 'flowBySchedule' : 'flowByYou') + (r.cause ? ` (${r.cause})` : ''), r.late ? t('flowLate') : '', r.retryAt ? t('flowRetryAt', {when: when(r.retryAt)}) : '', r.reason ? tCode('err', r.reason) : ''].filter(Boolean).join(' · ')), r.waiting && el('div', {class: 'hint'}, t('flowWaits', {tool: toolName(r.waiting.tool, d.tools)})),
       el('div', {class: 'note-actions'}, r.status === 'waiting_approval' && el('button', {class: 'link-btn', type: 'button', disabled: kept.busy, dataset: {act: 'review'}, onclick: () => follow(async () => r)}, t('flowReview')),
         (r.active || r.status === 'waiting_approval') && el('button', {class: 'link-btn danger', type: 'button', dataset: {act: 'stop'}, onclick: () => act(() => api('POST', `/api/runs/${r.id}/stop`))}, t('teamStop')),
         ['failed', 'stopped'].includes(r.status) && el('button', {class: 'link-btn', type: 'button', disabled: kept.busy, dataset: {act: 'retry'}, onclick: () => follow(() => stream(`/api/runs/${r.id}/retry`, null, progress))}, t('flowContinue')),
         r.steps.length > 0 && el('button', {class: 'link-btn', type: 'button', 'aria-expanded': String(kept.open === r.id), onclick: () => { kept.open = kept.open === r.id ? '' : r.id; redraw(); }}, t(kept.open === r.id ? 'flowHide' : 'flowShow')),
+        r.status === 'missed' && d.workflows.some((/** @type {any} */ w) => w.id === r.workflowId) && el('button', {class: 'link-btn', type: 'button', disabled: kept.busy, onclick: () => start(d.workflows.find((/** @type {any} */ w) => w.id === r.workflowId))}, t('flowRunNow')),
         !r.active && el('button', {class: 'link-btn danger', type: 'button', onclick: () => act(() => api('DELETE', '/api/runs/' + r.id))}, t('delete'))), kept.open === r.id && results(r.id))), !d.runs.length && el('div', {class: 'hint'}, t('flowNoRuns')));
   }
   function results(/** @type {string} */ id) {

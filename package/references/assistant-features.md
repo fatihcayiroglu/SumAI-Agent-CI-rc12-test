@@ -167,8 +167,68 @@ embeddings and calls no model. Standard input is one operation:
   the input shown, are never set to run unasked, and steps that cost money or act on something are never retried by themselves.
 - From the command line a workflow ends at the first such step with `waiting_approval` and shows its input. The person's
   agent may do that step with its own tools after asking. The web app runs them itself after a click.
-- Tool servers (MCP over HTTP), saved workflows, the timetable and the history exist only in the web app. Local MCP programs
-  (stdio) are not supported, because starting one runs a command on the computer. Models do not call tools by themselves.
+- Tool servers (MCP), saved workflows, the timetable and the history exist only in the web app.
+
+## RC111 — tasks in which a model chooses its tools
+
+Web app only (`scripts/autonomy.mjs`, `scripts/tool-protocol.mjs` are the engine). The person picks the model, the tools,
+the sites, the limits and one of three modes: off, ask every time, automatic. The plan shows the highest estimated cost.
+
+- Function calling is sent in the form of OpenAI and compatible services, Anthropic, Gemini and Ollama. A model without it
+  uses a strict written JSON form; text around that JSON is an answer, never a call.
+- Every call is checked: known tool, complete arguments, schema, not repeated, inside the limits. Wrong calls are explained to
+  the model and run nothing. The last allowed round forbids tools, so that it ends with an answer.
+- Automatic mode covers only tools without an effect and pages on sites named beforehand. Changing files, running code, paid
+  calls, outside servers and other sites wait for a yes to exactly the shown call. Nothing a model or a page says changes this.
+- Limits for a whole task, helpers included: 12 model calls, 40 tool calls, time, output tokens and cost. An unknown price
+  counts as too high. Helpers (up to 3 at once) cannot use tools that need an approval.
+- After a crash an unfinished effect is reported as unknown and asked about again; it is never repeated by itself.
+- File tools see one folder per user with plain file names. They exist only where local tools are switched on.
+
+A tool's result is exact only as far as the tool is; the model's reading of it is not verified.
+
+## RC113 — background service and automation
+
+Web app only. The schedule rules (`checkSchedule`, `nextRun`, `fits`) are in `scripts/automation.mjs`.
+
+- Starts: once, every hour, day, week or month; when SumAI starts; when a file arrives in the work folder; when another workflow ends.
+  Times keep their time zone. An hour that a clock change removes moves forward; one that it repeats counts once.
+- A start is written to disk before its first step, so it is known after a crash and is not made twice. A time missed by more than
+  an hour is skipped and listed, or carried out once after the start; the person chooses.
+- A run that was cut off goes on after the restart when the person chose that. Finished steps are kept. A step with an effect asks again.
+- New tries after an error wait 1, 5 and 15 minutes and exist only for steps that are free and without effect. Paid steps are never repeated by themselves.
+- A timetable still approves nothing. The person can allow two kinds of steps in advance: reading a page whose address is fixed,
+  and a model on the same computer. Changing the steps removes the permission. Every paid or sending step waits for the person.
+- Background service, single-user mode only: a systemd user unit (Linux), a LaunchAgent (macOS) or a task of the Task Scheduler (Windows),
+  for the current user, without administrator rights. It waits while the app window is open and takes over when it is closed.
+- One process holds a data folder at a time.
+- Nothing runs while the computer is off or asleep. Before the first sign-in, Linux needs `loginctl enable-linger`; macOS and Windows start at sign-in.
+- A Windows service in the strict sense (before sign-in, for all users) is not made; it would need administrator rights.
+
+## RC112 — tool servers (MCP)
+
+Web app only (`scripts/mcp-client.mjs`, `scripts/mcp-stdio.mjs` are the engine).
+
+- Connections: Streamable HTTP with sessions, resumed event streams and a proper end; the older HTTP form with a separate
+  event stream, found by itself; and programs on this computer (stdio) in single-user mode.
+- Tools, resources and prompts. Resources and prompts are read by the person and may be put into the message box. All text of a
+  server is data: hidden characters and sentences that address a model are cut and counted.
+- A lost stream is taken up with its last event number. Without one, the call ends with `mcp_connection_lost`; it is never sent twice.
+- A server cannot use a model, list files or ask the person anything. Those requests are refused.
+- Programs start only in an isolation: bubblewrap on Linux, the built-in sandbox on macOS (`os`), or the permission model of
+  Node.js 25+ for JavaScript programs (`node`, also on Windows). Otherwise they are refused with `isolation_unavailable`.
+  No network, no other files than their own, a private work folder and named folders; limits for memory, processor time, file size and output.
+  Node.js states that its permission model is no protection against hostile code; the page says so before a start.
+- Each server has a rule: ask (default), off, or run unasked. The last is possible only for `os` isolation without a writable folder.
+- Tokens and environment values are encrypted when `SUMAI_VAULT_KEY` is set, otherwise kept in memory for at most 12 hours.
+- `npx` and `uvx` lines are not started, because they download code. Install the package first, then name its folder.
+
+## RC115 — joint audit
+
+- Found and closed: in automatic mode a task that had read a private file could have put its content into the address of an approved site.
+  Network calls now ask again once a task has read private files or a tool server, and always when an address or search holds sensitive data.
+- Every web route is tested against strangers and against another signed-in person's records.
+- Long runs (fake providers): 6,000, 12,000, 50,004 and 100,002 model calls, tool workflows, and tasks with source checks and timetables.
 
 ## RC110 — what this copy can and cannot do
 
@@ -176,11 +236,26 @@ embeddings and calls no model. Standard input is one operation:
 | --- | --- | --- |
 | Answer checks, preferences, notes, text tools, workflow checks | yes | yes, offline |
 | Second opinion, teams of agents | yes | yes, with the person's own keys or local models |
+| Source checks with units, dates, context, quotations and origins | yes | yes, offline |
+| A model that chooses its own tools; background service | yes, in the web app | no; a script cannot ask the person during a run |
 | Reading approved pages | yes | yes, if the host allows direct HTTPS; pages behind a proxy or sign-in are not read |
 | Running code from an answer | yes, in a restricted child process | no, candidate code stays disabled |
-| Tool servers (MCP over HTTP) | yes, in the web app | no; use the host agent's own connections |
+| Tool servers (MCP over HTTP, and isolated local programs) | yes, in the web app | no; use the host agent's own connections |
 | Saved workflows, timetables, history, memory storage | yes, in the web app | no; the scripts keep nothing between runs |
 | Web page and settings | yes | no |
 
 Checks compare text. They do not know the truth: "in the source" means that the text is there, and a second model's view is
 an opinion. None of this was confirmed with paid cloud models.
+
+## RC114 — what a source really says
+`evidence-check.mjs` compares meaning by rules; `source-check.mjs` uses it for every claim.
+- Amounts are converted before they are compared (length, mass, time, temperature, percent, scale words), as exactly as they were written. Different currencies and different things counted are not compared. Dates are read in Turkish, English and numeric forms; an unclear order (03/04) stays open.
+- The sentence around the words counts: a denial, or a next sentence that takes it back, makes the passage a conflict (`kind: "context"`). A passage that only reports, asks, limits or doubts gives `source_unsure`, never `sourced`.
+- Each source has a `role` (primary, secondary, opinion, unknown) with reasons taken from the page itself, plus author, publisher, dates of publication and change. These are the page's own statements.
+- `origins`: pages with the same canonical address, shared text, one agency, one site, or a link from one to the other count as **one** origin. Each claim has a `basis` (`none`, `weak`, `opposed`, `disputed`, `single_origin`, `several_origins`) with notes. No level means "true", and claims that rest on opinion alone are not among the supported ones.
+- `citations[].checked` puts every cited address in one class: `invented` (cannot exist, no such site or DOI), `missing` (404: removed or never there), `unreachable`, `unreadable`, `unsupported`, `contradicted`, `unsure`, `supported`, `nothing_cited`, `unchecked`. `citations[].quotes` finds quotations word for word: `exact`, `out_of_context`, `altered`, `not_found`.
+- `meaningPrompt` / `readMeaning`: one separately approved model call that compares meaning. A reading without words that really stand in the source is dropped, and differing numbers are marked. The rest is labelled as one model's reading.
+- Tools for tasks: `check_claim` (pure) and `find_sources` (Wikipedia or Crossref; asks unless that site was approved for the task). A page address chosen by a model is asked about unless its site was approved. Local-only refuses both network tools.
+- `injection-guard.mjs` also looks for instructions in further languages, look-alike and full-width letters, spaced-out words, base64 and percent codes, fake tool calls and links that would carry data away.
+
+Limits: free paraphrases are mostly `not_found` for the rules; implicit statements, irony and pictures are not understood; role and origin are estimates from what the page shows; a copied text that was thoroughly rewritten counts as separate; the list of injection signs cannot be complete, which is why outside text stays labelled data and every effect stays behind an approval.

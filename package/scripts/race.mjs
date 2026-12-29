@@ -20,6 +20,7 @@ import {validateLimits,breaker} from './policy.mjs';
 import {validateRecovery,recoveryGate} from './recovery.mjs';
 import {reviewPacket,failureCategory,retryAfterSeconds} from './review.mjs';
 import {validateRetry,plannedAttempts,executeWithRetry,sleep as abortableSleep} from './resilience.mjs';
+import {turnBody,readCalls,readPlainCalls} from './tool-protocol.mjs';
 import {isMainModule} from './main-module.mjs';
 import {validatePrivacyPolicy,admitTargets} from './privacy-policy.mjs';
 import {validatePricingOptions,lookupPrice,categoryCost,PRICING_DISCLAIMER} from './pricing.mjs';
@@ -134,7 +135,7 @@ export function validate(input, env=process.env, {now=Date.now}={}) {
   const pricingSummary=pricing?{catalogVersion:pricing.catalog.catalogVersion,maxAgeDays:pricing.maxAgeDays,onStale:pricing.onStale,targets:pricingTargets,disclaimer:PRICING_DISCLAIMER}:null;
   return {prompt:effectivePrompt,contextSummary:packed?.summary??null,configs:routing.ordered,maxTokens,timeoutMs,mode,assumedInputTokens,estimates,plannedUsd,amounts,rates,cloudCount,check,routingPolicy:routing.policy,task:routing.task,routingSession:routing.session??null,routingDecision:routing.decision??null,cascadeAllowed:routing.cascadeAllowed??null,maxConcurrency,limits,knownKeys,recovery,retry,privacy,pricing:pricingSummary,priceEntries};
 }
-function request(p,prompt,maxTokens){
+function request(p,prompt,maxTokens,turn){
   const headers={'Content-Type':'application/json'};
   let url=p.url, body;
   const messages=[{role:'user',content:prompt}];
@@ -149,6 +150,8 @@ function request(p,prompt,maxTokens){
     if(p.key)headers.Authorization='Bearer '+p.key;
     body={model:p.model,messages,[p.kind==='openai'?'max_completion_tokens':'max_tokens']:maxTokens};
   }
+  // A conversation with tools replaces the single message; address, key and limits stay the same.
+  if(turn)Object.assign(body,turn);
   return {url,headers,body};
 }
 // The requests ask for one assistant response. Reject ambiguous or contradictory envelopes.
@@ -300,7 +303,7 @@ async function call(p,config,fetcher,{timeoutMs=config.timeoutMs,signal:external
   const dispose=r=>{try{void r?.body?.cancel().catch(()=>{});}catch{/* Best effort for external transports. */}};
   try{
     checkDeadline();
-    const {url,headers,body}=request(p,config.prompt,config.maxTokens);
+    const {url,headers,body}=request(p,config.prompt,config.maxTokens,config.turn?.body);
     const transport=fetcher===fetch?(p.id==='custom'?customFetch:LOCAL_IDS.has(p.id)?localFetch:(url,options)=>cloudFetch(p.id,url,options)):fetcher;
     const pending=Promise.resolve(transport(url,{method:'POST',headers,body:JSON.stringify(body),signal,redirect:'error'}));
     // A late response from a noncooperative transport must not be exposed.
@@ -334,17 +337,20 @@ async function call(p,config,fetcher,{timeoutMs=config.timeoutMs,signal:external
     // A provider can fail after it already answered 200; partial text is then not an answer.
     if(p.kind==='compatible'&&(data.choices?.[0]?.finish_reason==='error'||record(data.choices?.[0]?.error)))throw fail('provider_reported_error');
     const result=extract(p,data);
+    const asked=!config.turn?null:config.turn.native?readCalls(p.kind,data):{calls:readPlainCalls(typeof result.text==='string'?result.text:''),carry:null};
+    if(asked?.calls.length)result.text=config.turn.native&&typeof result.text==='string'?result.text:'';
+    const words=!asked?.calls.length;
     // Reasoning can use up the whole output limit before the first word of the answer.
-    if((typeof result.text!=='string'||!result.text.trim())&&TRUNCATED.has(result.finish))throw fail('output_limit_before_text');
-    if(typeof result.text!=='string'||!result.text.trim())throw fail('no_text_response');
+    if(words&&(typeof result.text!=='string'||!result.text.trim())&&TRUNCATED.has(result.finish))throw fail('output_limit_before_text');
+    if(words&&(typeof result.text!=='string'||!result.text.trim()))throw fail('no_text_response');
     if(result.text.length>100000)throw fail('response_too_large');
     // Reject responses echoing a configured credential rather than exposing it to the agent.
-    if(containsCredential(result.text,config.knownKeys)||config.knownKeys.some(key=>typeof result.finish==='string'&&result.finish.includes(key)))throw fail('credential_echo');
+    if(containsCredential(result.text,config.knownKeys)||!words&&containsCredential(JSON.stringify(asked.calls),config.knownKeys)||config.knownKeys.some(key=>typeof result.finish==='string'&&result.finish.includes(key)))throw fail('credential_echo');
     const usage=safeUsage(result.usage,p.kind,p.id);
     if((usage.visibleOutputTokens??usage.outputTokens)!==null&&(usage.visibleOutputTokens??usage.outputTokens)>config.maxTokens)throw fail('reported_output_limit_exceeded');
     const finish=FINISH_REASONS[p.kind].includes(result.finish)||['tool_calls','refusal','blocked','incomplete'].includes(result.finish)?result.finish:null;
     checkDeadline();
-    return {provider:p.id,targetId:p.targetId,model:p.model,status:'ok',latencyMs:elapsed(),text:result.text,finish,usage};
+    return {provider:p.id,targetId:p.targetId,model:p.model,status:'ok',latencyMs:elapsed(),text:result.text,finish,usage,...(asked??{})};
   }catch(e){
     // Avoid coercion, exception getters and arbitrary transport-supplied report data.
     let code;try{const d=e==null?null:Object.getOwnPropertyDescriptor(e,'code');if(d&&Object.hasOwn(d,'value')&&typeof d.value==='string')code=d.value;}catch{/* Untrusted exception metadata. */}
@@ -447,6 +453,23 @@ export async function race(input,{env=process.env,fetcher=fetch,random=Math.rand
   });
   return {limits:config.limits,...(config.contextSummary?{context:config.contextSummary}:{}),recovery:recovery.snapshot(),circuit:{scope:'single_run',states:circuit.snapshot()},routing:{policy:config.routingPolicy,task:config.task,orderedTargetIds:config.configs.map(p=>p.targetId),maxConcurrency:config.mode==='fallback'?1:config.maxConcurrency,...(config.routingDecision?{decision:config.routingDecision}:{})},selectionStatus:provisional?'provisional_complete':'no_complete_candidate',status:successful.length===0?'failed':successful.length<attempted.length?'partial':'ok',mode:config.mode,comparison:successful.filter(isComplete).length>=2?'available':'insufficient_candidates',selectionPolicy:config.check?'fastest complete response passing the requested limited check; not a truth score':'fastest complete response (provisional; not a quality or truth score)',verificationStatus:config.check?(complete.length?'passed':'no_complete_verified_candidate'):'not_requested',provisionalTargetId:provisional?.targetId??null,provisionalModel:provisional?.model??null,provisionalProvider:provisional?.provider??null,diagnostics:compare(results),...(['number','exact-text'].includes(config.check?.kind)?{referenceAgreement:referenceAgreement(results,config.check)}:{}),review:reviewPacket(results,config.check),...(config.retry?{retry:config.retry}:{}),budget:{plannedCloudCalls:config.cloudCount,attemptedCloudCalls,assumedInputTokens:config.assumedInputTokens,plannedEstimatedUsd:config.plannedUsd,perProviderEstimates:config.estimates,observedEstimatedUsd:observed.some(x=>x===null)?null:sumCosts(observed.flat()).value,disclaimer:'User-supplied rates and approximate token assumptions; not a hard monetary cap or verified invoice. Failed requests may be billed.',...(config.pricing?{pricing:config.pricing,observedByTarget:observedCategories}:{})},...(config.privacy?{privacy:config.privacy}:{}),...(config.routingSession?{session:config.routingSession}:{}),results};
 }
+// One turn of a conversation in which the model may ask for tools (RC111). The same validation, consent,
+// privacy, price and transport as every other call, to one model, never repeated by itself.
+export function toolTurn({target,messages,tools=[],final=false,native=true,...rest},{env=process.env,fetcher=fetch,signal}={}){
+  const kind=PROVIDERS[target?.provider]?.kind;if(!kind)throw fail('invalid_providers');
+  const body=turnBody(kind,{messages,tools,final,native});
+  // The whole conversation is what is sent, so all of it is measured, priced and searched for keys.
+  const config=validate({...rest,prompt:JSON.stringify(body),targets:[{id:'one',provider:target.provider,model:target.model}],maxTotalCalls:1},env);
+  config.turn={body,native};
+  return {plannedUsd:config.plannedUsd,async run(){
+    const r=await call(config.configs[0],config,fetcher,{signal}),rate=config.rates.one;
+    const known=r.status==='ok'&&rate&&r.usage.inputTokens!==null&&r.usage.outputTokens!==null&&r.usage.accountingComplete!==false;
+    return {...r,estimatedUsd:config.plannedUsd,observedUsd:!config.configs[0].key?0:known?sumCosts(usageCosts(r.usage.inputTokens,r.usage.outputTokens,rate)).value:null};
+  }};
+}
+export const TURN_CHARS=24000;
+/** How long a turn would be, with everything around the words. */
+export const turnSize=({target,...turn})=>JSON.stringify(turnBody(PROVIDERS[target.provider].kind,turn)).length;
 export function planDetails(input,env=process.env,options={}){
   const c=validate(input,env,options);
   return {amounts:c.amounts,planned:{status:'planned',limits:c.limits,...(c.contextSummary?{context:c.contextSummary}:{}),recovery:c.recovery,mode:c.mode,...(c.retry?{retry:c.retry,plannedAttempts:plannedAttempts(c.configs.length,c.retry)}:{}),routing:{policy:c.routingPolicy,task:c.task,maxConcurrency:c.mode==='fallback'?1:c.maxConcurrency,...(c.routingDecision?{decision:c.routingDecision}:{})},targets:c.configs.map(p=>({targetId:p.targetId,provider:p.id,model:p.model,estimatedUsd:c.estimates.find(e=>e.targetId===p.targetId).estimatedUsd})),maxTokens:c.maxTokens,timeoutMs:c.timeoutMs,...(c.check?.kind==='exact-text'?{referenceCheck:{kind:'exact-text',acceptedCount:c.check.accepted.length,transfer:'local_check_only'}}:{}),plannedCloudCalls:c.cloudCount,plannedEstimatedUsd:c.plannedUsd,...(c.pricing?{pricing:c.pricing}:{}),...(c.privacy?{privacy:c.privacy}:{}),...(c.routingSession?{session:c.routingSession}:{}),disclaimer:'No requests sent. Estimated cost only; not a guaranteed bill.'}};

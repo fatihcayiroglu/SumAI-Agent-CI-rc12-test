@@ -59,6 +59,8 @@ export function loadConfig(env = process.env) {
     research: env.SUMAI_RESEARCH !== 'off',
     // Tool servers on this computer; only where the computer belongs to the one user.
     localTools: env.SUMAI_LOCAL_TOOLS ? env.SUMAI_LOCAL_TOOLS === 'on' : !users,
+    // Tool servers that are programs on this computer, always inside an isolation; never where people share the server.
+    localPrograms: !users && env.SUMAI_LOCAL_TOOLS !== 'off' && env.SUMAI_LOCAL_PROGRAMS !== 'off',
     operatorKeyUsers: env.SUMAI_OPERATOR_KEYS || 'all',
     /** @type {Record<string, string>} */
     operatorKeys: Object.fromEntries(['OPENAI_API_KEY', 'ANTHROPIC_API_KEY', 'GEMINI_API_KEY', 'DEEPSEEK_API_KEY',

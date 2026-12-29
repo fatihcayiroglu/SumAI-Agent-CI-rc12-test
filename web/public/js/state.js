@@ -7,12 +7,14 @@
 export const keyOf = (/** @type {Model} */ m) => m.provider + ':' + m.model;
 export const sameModel = (/** @type {Model} */ a, /** @type {Model} */ b) => a.provider === b.provider && a.model === b.model;
 /** @typedef {{models: (Model & {on: boolean})[] | null, strategy: string, policy: string, difficulty: string, task: string, localOnly: boolean, retry: boolean, confirmCost: boolean,
- *   maxTokens: number, timeoutSec: number, minAccuracyPercent: number, maxP95LatencyMs: number, maxTargets: number, compress: boolean, consent: string[]}} Prefs */
+ *   maxTokens: number, timeoutSec: number, minAccuracyPercent: number, maxP95LatencyMs: number, maxTargets: number, compress: boolean, consent: string[],
+ *   toolMode: string, taskTools: string, taskHosts: string, taskHelpers: boolean, taskRounds: string}} Prefs */
 /** @returns {Prefs} */
 const defaults = () => ({
   models: null,
   strategy: 'parallel', policy: 'given-order', difficulty: 'auto', task: 'auto', localOnly: false, retry: false, confirmCost: false,
   maxTokens: 1024, timeoutSec: 60, minAccuracyPercent: 80, maxP95LatencyMs: 20000, maxTargets: 2, compress: true, consent: [],
+  toolMode: 'off', taskTools: '', taskHosts: '', taskHelpers: false, taskRounds: '6',
 });
 /** @typedef {{uid: string, mode: string, me: any, evidence: any, prefs: Prefs, sessions: Session[], session: number, chat: string, project: string | null, history: Turn[],
  *   document: {name: string, text: string} | null, image: {file: File, name: string, url: string} | null}} State `me` is the server's view: providers, models, budget. */

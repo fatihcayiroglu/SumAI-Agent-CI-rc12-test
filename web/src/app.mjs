@@ -20,6 +20,9 @@ import {sourceResearch} from './sources.mjs';
 import {agentTeams} from './agents.mjs';
 import {learning} from './learning.mjs';
 import {toolbox} from './tools.mjs';
+import {only} from './verify.mjs';
+import {backgroundService} from './background.mjs';
+import {taskRunner} from './tasks.mjs';
 import {memories} from './memory.mjs';
 import {extractDocument, imageMime} from './documents.mjs';
 import {evidenceSummary} from './evidence.mjs';
@@ -68,17 +71,19 @@ function sameOrigin(config) {
 }
 
 /**
- * @param {{config: import('./config.mjs').Config, fetcher?: typeof fetch, now?: () => number, log?: (entry: Record<string, unknown>) => void, transport?: any}} options transport: tests replace the network that reads web pages
+ * @param {{config: import('./config.mjs').Config, fetcher?: typeof fetch, now?: () => number, log?: (entry: Record<string, unknown>) => void, transport?: any, service?: {self?: boolean, stop?: () => Promise<void>, run?: import('./background.mjs').Runner, platform?: string, home?: string}}} options service: how this process was started; transport: tests replace the network that reads web pages
  */
-export function createApp({config, fetcher, now = Date.now, log = entry => console.log(JSON.stringify(entry)), transport}) {
+export function createApp({config, fetcher, now = Date.now, log = entry => console.log(JSON.stringify(entry)), transport, service: host = {}}) {
   const access = accessTokens(config), store = new UserStore({dir: config.dataDir});
   const vault = keyVault({store, vaultKey: config.vaultKey, now});
   const plans = planStore({ttlMs: config.planTtlMs, now}), cache = responseCache({ttlMs: config.cacheTtlMs, now}), incidents = incidentLog({now});
   const service = chatService({config, store, vault, plans, cache, incidents, fetcher, now});
   const verify = verification({config, store, plans, service, fetcher, now}), sources = sourceResearch({config, store, plans, service, now, transport});
   const learned = learning({store, now}), memory = memories({store, now});
-  const tools = toolbox({config, store, plans, service, fetcher, verify, now, transport, dataDir: config.dataDir});
+  const tools = toolbox({config, store, plans, service, vault, fetcher, verify, now, transport, log, dataDir: config.dataDir});
+  const tasks = taskRunner({config, store, plans, service, fetcher, now, tools, dataDir: config.dataDir});
   const agents = agentTeams({config, store, plans, service, fetcher, now});
+  const background = backgroundService({config, startedAt: new Date(now()).toISOString(), ...host});
   const {limits} = config, build = buildId();
   const perIp = rateLimiter({perMinute: limits.ipPerMinute, now}), perUser = rateLimiter({perMinute: limits.userPerMinute, now});
   const perExecution = rateLimiter({perMinute: limits.executePerMinute, now}), perUpload = rateLimiter({perMinute: limits.uploadsPerMinute, now});
@@ -213,13 +218,31 @@ export function createApp({config, fetcher, now = Date.now, log = entry => conso
   api.post('/tools/plan', large, (req, res) => { res.json(tools.plan(res.locals.uid, req.body)); });
   api.post('/tools/run', large, (req, res) => execute(res, (signal, emit) => tools.run({uid: res.locals.uid, body: req.body, signal, emit})));
   api.delete('/tools/history', async (_req, res) => { res.json(await tools.clearHistory(res.locals.uid)); });
-  api.post('/tools/servers/plan', json, (req, res) => { res.json(tools.serverPlan(res.locals.uid, req.body)); });
-  api.post('/tools/servers', json, (req, res) => execute(res, (signal, emit) => tools.connect({uid: res.locals.uid, body: req.body, signal, emit})));
-  api.put('/tools/servers/:id', json, async (req, res) => { res.json(await tools.enable(res.locals.uid, req.params.id, req.body)); });
-  api.delete('/tools/servers/:id', async (req, res) => { res.json(await tools.disconnect(res.locals.uid, req.params.id)); });
+  api.post('/tools/servers/plan', json, async (req, res) => { res.json(await tools.servers.plan(res.locals.uid, req.body)); });
+  api.post('/tools/servers', json, (req, res) => execute(res, (signal, emit) => tools.servers.connect({uid: res.locals.uid, body: req.body, signal, emit}).then(() => tools.view(res.locals.uid))));
+  api.get('/tools/servers/discover', async (_req, res) => { res.json(await tools.servers.discover()); });
+  api.get('/tools/servers/isolation', async (_req, res) => { res.json(await tools.servers.isolation()); });
+  api.post('/tools/servers/:id/test', (req, res) => execute(res, (signal, emit) => tools.servers.test({uid: res.locals.uid, id: String(req.params.id), body: null, signal, emit})));
+  api.post('/tools/servers/:id/read', json, (req, res) => execute(res, (signal, emit) => tools.servers.read({uid: res.locals.uid, id: String(req.params.id), body: req.body, signal, emit})));
+  api.put('/tools/servers/:id', json, async (req, res) => { await tools.servers.change(res.locals.uid, req.params.id, req.body); res.json(tools.view(res.locals.uid)); });
+  api.delete('/tools/servers/:id', async (req, res) => { await tools.servers.remove(res.locals.uid, req.params.id); res.json(tools.view(res.locals.uid)); });
   api.post('/workflows', json, async (req, res) => { res.json(await tools.saveWorkflow(res.locals.uid, req.body)); });
   api.put('/workflows/:id', json, async (req, res) => { res.json(await tools.saveWorkflow(res.locals.uid, req.body, req.params.id)); });
   api.delete('/workflows/:id', async (req, res) => { res.json(await tools.removeWorkflow(res.locals.uid, req.params.id)); });
+  // Only where the computer belongs to the one user.
+  const own = () => { if (config.users) throw new AppError('service_single_user', 403); };
+  api.get('/background', async (_req, res) => { own(); res.json(await background.status()); });
+  api.put('/background', json, async (req, res) => {
+    own();
+    if (!only(req.body, ['autostart']) || typeof req.body.autostart !== 'boolean') throw new AppError('invalid_request');
+    await background.install(req.body);
+    res.json(await background.status());
+  });
+  // When this process is the service, it answers first and ends then.
+  const leave = (/** @type {import('express').Response} */ res) => { if (host.self) res.once('finish', () => { setTimeout(() => { void host.stop?.(); }, 100); }); };
+  api.delete('/background', async (_req, res) => { own(); await background.unregister(); leave(res); res.json({...await background.status(), ending: host.self === true}); });
+  api.post('/background/stop', (_req, res) => { own(); if (!host.self) throw new AppError('service_not_running', 409); leave(res); res.json({ending: true, pid: process.pid}); });
+  api.put('/automation', json, async (req, res) => { res.json(await tools.automation(res.locals.uid, req.body)); });
   api.put('/workflows/:id/schedule', json, async (req, res) => { res.json(await tools.schedule(res.locals.uid, req.params.id, req.body)); });
   api.post('/workflows/:id/runs', json, (req, res) => execute(res, (signal, emit) => tools.start({uid: res.locals.uid, workflowId: String(req.params.id), body: req.body, signal, emit})));
   api.get('/runs/:id', (req, res) => { res.json(tools.show(res.locals.uid, req.params.id)); });
@@ -228,6 +251,21 @@ export function createApp({config, fetcher, now = Date.now, log = entry => conso
   api.post('/runs/:id/approve', json, (req, res) => execute(res, (signal, emit) => tools.approve({uid: res.locals.uid, runId: String(req.params.id), body: req.body, signal, emit})));
   api.post('/runs/:id/retry', (req, res) => execute(res, (signal, emit) => tools.retry({uid: res.locals.uid, runId: String(req.params.id), body: null, signal, emit})));
   api.post('/runs/:id/stop', async (req, res) => { res.json(await tools.stop(res.locals.uid, req.params.id)); });
+  api.get('/tasks', (_req, res) => { res.json(tasks.list(res.locals.uid)); });
+  api.post('/tasks/plan', json, (req, res) => { res.json(tasks.plan(res.locals.uid, req.body)); });
+  api.post('/tasks', json, (req, res) => execute(res, (signal, emit) => tasks.start({uid: res.locals.uid, body: req.body, signal, emit})));
+  api.get('/tasks/:id', (req, res) => { res.json(tasks.show(res.locals.uid, req.params.id)); });
+  api.delete('/tasks/:id', async (req, res) => { res.json(await tasks.remove(res.locals.uid, req.params.id)); });
+  api.post('/tasks/:id/approval', (req, res) => { res.json(tasks.approval(res.locals.uid, req.params.id)); });
+  api.post('/tasks/:id/decide', json, (req, res) => execute(res, (signal, emit) => tasks.decide({uid: res.locals.uid, id: String(req.params.id), body: req.body, signal, emit})));
+  api.post('/tasks/:id/more/plan', (req, res) => { res.json(tasks.resumePlan(res.locals.uid, req.params.id)); });
+  api.post('/tasks/:id/more', json, (req, res) => execute(res, (signal, emit) => tasks.resume({uid: res.locals.uid, id: String(req.params.id), body: req.body, signal, emit})));
+  api.post('/tasks/:id/stop', async (req, res) => { res.json(await tasks.stop(res.locals.uid, req.params.id)); });
+  const ownFiles = (/** @type {string} */ uid) => { if (!config.localTools) throw new AppError('files_disabled', 403); return uid; };
+  api.get('/files', async (_req, res) => { res.json({files: await tools.files.list(ownFiles(res.locals.uid))}); });
+  api.get('/files/:name', async (req, res) => { res.json({name: req.params.name, text: await tools.files.read(ownFiles(res.locals.uid), req.params.name)}); });
+  api.put('/files/:name', json, async (req, res) => { const uid = ownFiles(res.locals.uid); await tools.files.write(uid, req.params.name, req.body?.text); res.json({files: await tools.files.list(uid)}); });
+  api.delete('/files/:name', async (req, res) => { const uid = ownFiles(res.locals.uid); await tools.files.remove(uid, req.params.name); res.json({files: await tools.files.list(uid)}); });
   api.get('/memory', (_req, res) => { res.json(memory.view(res.locals.uid)); });
   api.put('/memory', json, async (req, res) => { res.json(await memory.configure(res.locals.uid, req.body)); });
   api.post('/memory', json, async (req, res) => { res.json(await memory.add(res.locals.uid, req.body)); });
@@ -245,6 +283,7 @@ export function createApp({config, fetcher, now = Date.now, log = entry => conso
     cache.forget(uid);
     plans.forget(uid);
     incidents.clear(uid);
+    await tasks.erase(uid);
     await tools.erase(uid);
     await store.erase(uid);
     res.json({erased: true});
@@ -267,6 +306,8 @@ export function createApp({config, fetcher, now = Date.now, log = entry => conso
   api.post('/sources/plan', json, (req, res) => { res.json(sources.plan(res.locals.uid, req.body)); });
   api.post('/sources', json, (req, res) => execute(res, signal => sources.fetch({uid: res.locals.uid, body: req.body, signal})));
   api.post('/sources/check', large, (req, res) => execute(res, async () => sources.check(req.body)));
+  api.post('/sources/meaning/plan', large, (req, res) => { res.json(sources.meaningPlan(res.locals.uid, req.body)); });
+  api.post('/sources/meaning', large, (req, res) => execute(res, signal => sources.meaning({uid: res.locals.uid, body: req.body, signal})));
   api.post('/sources/answer/plan', large, (req, res) => { res.json(sources.answerPlan(res.locals.uid, req.body)); });
   api.post('/sources/answer', large, (req, res) => execute(res, signal => sources.answer({uid: res.locals.uid, body: req.body, signal})));
 
@@ -332,7 +373,7 @@ export function createApp({config, fetcher, now = Date.now, log = entry => conso
   return {
     app, store, localToken: access.single, staleBuild: config.production && ![null, build].includes(built()),
     internals: {plans, cache, running},
-    async close() { shutdown.abort(); await tools.close(); await store.close(); },
+    async close() { shutdown.abort(); await tasks.close(); await tools.close(); await store.close(); },
     /** Starts scheduled workflows that are due. */
     tick: () => tools.tick(),
   };
