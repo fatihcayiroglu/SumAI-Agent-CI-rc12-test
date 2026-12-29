@@ -7,7 +7,7 @@ import {hasDenseEntries} from './dense-array.mjs';
 import {TOOLS,toolInfo,isPure,permission,callDigest,runBuiltIn,checkToolInput} from './tools.mjs';
 import {toolSchema} from './tool-protocol.mjs';
 import {validateSchema,checkSchema} from './schema-check.mjs';
-import {publicUrl} from './source-check.mjs';
+import {publicUrl,searchHost} from './source-check.mjs';
 import {TURN_CHARS} from './race.mjs';
 
 const fail=(code='invalid_task',extra={})=>Object.assign(new Error(code),{code,...extra});
@@ -23,6 +23,8 @@ const DESCRIBED={
   compare:['Shows the lines that differ between two texts.',shape({before:text('old text'),after:text('new text')})],
   code_check:['Checks JavaScript or JSON for syntax errors without running it.',shape({text:text('the code')})],
   code_run:['Runs one JavaScript function against test cases in an isolated process without files or network.',shape({code:text('the function source'),name:text('name of the function'),cases:text('JSON list like [{"args":[2,3],"expected":5}]')})],
+  check_claim:['Checks whether a text says a statement: finds the passage and tells differing numbers, units, dates, names, negation, and whether the text only reports or denies it. Use it before you cite a page.',shape({claim:text('one statement'),text:text('the text of the page')})],
+  find_sources:['Searches a public index for pages or studies on a topic. Send only search words, nothing private.',shape({query:text('search words'),index:text('wikipedia for general topics, crossref for studies',{enum:['wikipedia','crossref']}),lang:text('language of the pages',{enum:['tr','en']})},['query','index'])],
   read_page:['Reads the text of one public web page. The answer is what that page says, not proven fact.',shape({url:text('full https address')})],
   ask_model:['Asks another AI model one question. It knows nothing of this conversation.',shape({provider:text('provider id'),model:text('model id'),prompt:text('the complete question')})],
   files_list:['Lists the files in the user\'s work folder.',shape({})],
@@ -74,6 +76,7 @@ export function toolDecision(run,id,input,policy={},trusted=()=>false){
   if(id.startsWith('mcp:')&&trusted(id)===true)return 'run';
   // Sites the person approved for this task may be read; every other effect is asked about each time.
   if(id==='read_page'){const u=publicUrl(input?.url);return u.ok&&run.hosts.includes(u.host)?'run':'ask';}
+  if(id==='find_sources'){const h=searchHost(input?.index,input?.lang);return h&&run.hosts.includes(h)?'run':'ask';}
   return 'ask';
 }
 const codeOf=e=>/^[a-z][a-z0-9_]{0,63}$/.test(e?.code??'')?e.code:'tool_failed';

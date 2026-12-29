@@ -89,7 +89,7 @@ test('RC105: search uses keyless indexes and reads their results as data',async(
   const o={...n,send,approvedHosts:['tr.wikipedia.org','api.crossref.org']};
   assert.deepEqual((await searchSources('wikipedia','nüfus & x',{...o,lang:'tr'})).map(r=>[r.title,r.publishedOn]),[['A','2026-01-02'],['B',null]]);
   assert.match(n.seen[0].url,/gsrsearch=n%C3%BCfus\+%26\+x&/);
-  assert.deepEqual(await searchSources('crossref','x',o),[{url:'https://doi.org/10.1/x',title:'T',text:'Özet',publishedOn:'2020-03',type:'journal-article'}]);
+  assert.deepEqual(await searchSources('crossref','x',o),[{url:'https://doi.org/10.1/x',title:'T',text:'Özet',publishedOn:'2020-03',type:'journal-article',meta:{doi:'10.1/x'}}]);
 });
 test('RC105: research needs approval for every host, refuses local-only, and one bad page does not stop the rest',async()=>{
   const n=net({'https://a.org/':[200,html,'<p>Merhaba dünya</p>']}),input={urls:['https://a.org/','https://a.org/none','https://gone.org/']};

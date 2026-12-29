@@ -9,6 +9,7 @@ import {sourcesBox} from './sources.js';
 
 /** @type {{consentFor: (providers: string[]) => Promise<any>, refresh: () => Promise<void>, metrics: (m: any) => HTMLElement}} */
 let hooks;
+export const askConsent = (/** @type {string[]} */ providers) => hooks.consentFor(providers);
 export const useVerifyHooks = (/** @type {typeof hooks} */ h) => { hooks = h; };
 const TONE = {verified: 'good', refuted: 'bad', contradicted: 'warn', agreed_unverified: '', unverified: '', sourced: 'good', source_conflict: 'warn'};
 const splitId = (/** @type {string} */ id) => { const [p, ...rest] = id.split(':'); return {provider: p, model: rest.join(':')}; };

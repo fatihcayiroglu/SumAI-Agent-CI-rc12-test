@@ -237,7 +237,7 @@ export function assemble(raw){
     const same=report.claims.filter(o=>o!==c&&o.answerId!==c.answerId&&c.agreesWith.includes(o.answerId)&&o.agreesWith.includes(c.answerId)&&overlap(terms(o.text),terms(c.text))>=.6);
     for(const o of same)used.add(o.claimId);
     const row={text:c.text,status:c.status,sources:[c.answerId,...new Set(same.map(o=>o.answerId))],...(c.citations?{citations:c.citations}:{})};
-    (c.status==='verified'||c.status==='sourced'?supported:open).push(row);
+    (c.status==='verified'||c.status==='sourced'&&!c.basis?.notes.includes('only_opinion')?supported:open).push(row);
   }
   return {status:'assembled',result:report.reference?{expression:report.reference.expression,value:report.reference.computed}:null,supported,
     conflicts:report.conflicts.map(c=>({kinds:c.kinds,sides:c.claims.map(x=>({text:x.text,source:x.answerId}))})),unverified:open,removed:report.claims.filter(c=>c.status==='refuted').map(c=>({text:c.text,source:c.answerId,computed:c.arithmetic.find(a=>a.status==='refuted')?.computed??null})),

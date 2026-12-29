@@ -1,6 +1,6 @@
 # SumAI Agent — web arayüzü
 
-SumAI Agent'ı tarayıcıdan kullanmak için küçük bir sunucu ve sayfa. Motor bu depodaki [`../package`](../package) klasörüdür (1.0-rc113): kopyası çıkarılmaz, değiştirilmez ve yalnızca [`src/engine.mjs`](src/engine.mjs) üzerinden kullanılır. `package/` ve `agensi/` bu klasöre bağımlı değildir.
+SumAI Agent'ı tarayıcıdan kullanmak için küçük bir sunucu ve sayfa. Motor bu depodaki [`../package`](../package) klasörüdür (1.0-rc114): kopyası çıkarılmaz, değiştirilmez ve yalnızca [`src/engine.mjs`](src/engine.mjs) üzerinden kullanılır. `package/` ve `agensi/` bu klasöre bağımlı değildir.
 
 ## Başlatma
 
@@ -24,7 +24,7 @@ Sunucuyu elle çalıştırmak için `npm ci && npm start` yeterlidir: `Open http
 - **İzin:** her çağrı 2 dakika geçerli, tek kullanımlık bir plana bağlıdır. Bulut izni sağlayıcı bazındadır; yalnızca yerel modunda bulut çağrısı yapılmaz.
 - **Anahtarlar:** tarayıcıya geri gönderilmez. `SUMAI_VAULT_KEY` varsa AES-256-GCM ile şifreli, yoksa en fazla 12 saat bellekte tutulur.
 - **Cevap denetimi:** cevaplar iddia iddia karşılaştırılır; çelişen sayılar ve ifadeler, hesaplar ve kod yazımı ücretsiz denetlenir. Modellerin aynı şeyi söylemesi kanıt sayılmaz. İkinci bir modelin görüşü ayrıca onaylanır.
-- **Kaynaklar:** izin verdiğin siteler okunur; iddialar kaynak metniyle eşleştirilir, uydurma bağlantılar ve çelişen kaynaklar gösterilir. İnternet yokken diğer her şey çalışır.
+- **Kaynaklar:** izin verdiğin siteler okunur; iddialar kaynak metniyle eşleştirilir, uydurma bağlantılar ve çelişen kaynaklar gösterilir. İnternet yokken diğer her şey çalışır. Birim ve tarih farkları, bağlamından koparılmış alıntılar ve aynı kökenden kopyalanmış sayfalar ayrı gösterilir. İstersen bir model senin izninle kaynak arar veya anlamca karşılaştırır.
 - **Görev ekibi:** büyük iş adımlara bölünür (planlayıcı, araştırmacı, uygulayıcı, eleştirmen, doğrulayıcı). Bütün ekip tek onay, tek bütçe ve tek token sınırıyla çalışır; durdurulabilir ve kaldığı yerden sürer.
 - **Tercihler:** oylarından yerel bir sıralama çıkarır; doğruluk ölçümüne karışmaz, kapatılıp silinebilir.
 - **Hafıza:** kapalı başlar. Notlar proje ve sohbete göre ayrılır; görülebilir, düzeltilebilir, dışa aktarılabilir. Şifre ve kart numarası gibi bilgiler reddedilir.
@@ -61,5 +61,5 @@ Testlerdeki sağlayıcı cevapları **sahtedir**; gerçek sağlayıcılarla çal
 - Yerel MCP programları yalnızca yalıtılmış çalışır: Linux'ta `bubblewrap`, macOS'ta yerleşik kum havuzu, Windows'ta (ve ötekiler yoksa) Node.js 25+ izin modeli. Hiçbiri yoksa program başlatılmaz. Node.js izin modeli kötü niyetli koda karşı kesin koruma değildir. Çok kullanıcılı sunucuda programlar kapalıdır; `SUMAI_LOCAL_PROGRAMS=off` tek kullanıcıda da kapatır.
 - Zamanlanmış işler yalnızca bilgisayar açık ve SumAI (ya da arka plan servisi) çalışırken işler; gecikenlerin atlanmasını veya sonradan bir kez çalışmasını sen seçersin.
 - Kod çalıştırma Node.js izin modelini kullanır. Bu sürümlerin bir kısmı ağ erişimini kapatamaz; sayfa bunu onaydan önce söyler.
-- Kaynak eşleştirme metin benzerliğine dayanır. “Kaynakta var” o metnin kaynakta geçtiğini söyler, bilginin doğru olduğunu değil.
+- Kaynak denetimi sözcük, sayı, birim, tarih, ad, olumsuzluk ve yakın bağlamı karşılaştırır. Serbest anlatımı, örtük anlamı ve ironiyi çoğu zaman tanımaz; “bulunamadı” yanlış demek değildir. “Kaynakta var” o metnin bunu söylediğini belirtir, bilginin doğru olduğunu değil; kaynak sayısı da kanıt sayılmaz.
 - Ticari plan, lisans ve ödeme modülleri web'e bağlanmadı; web görev kotası uygulamaz.

@@ -11,14 +11,14 @@ import {workFiles} from './files.mjs';
 import {serverDesk} from './servers.mjs';
 import {timetable, grantable, SCHEDULE_LIMITS} from './timetable.mjs';
 import {TOOLS, toolInfo, permission, setPermission, checkToolInput, callDigest, runBuiltIn, isPure, bounded, checkWorkflow, startRun, advance, reopen, WORKFLOW_LIMITS,
-  readSource, publicUrl, sensitiveKinds, isLocalProvider, isolationCapabilities} from './engine.mjs';
+  readSource, searchSources, sourceText, searchHost, publicUrl, sensitiveKinds, isLocalProvider, isolationCapabilities} from './engine.mjs';
 
 /** @typedef {import('./servers.mjs').Server} Server */
 /** @typedef {{uid: string, body: any, signal: AbortSignal, emit: (event: unknown) => void}} Call */
 const LIMITS = {workflows: 20, runs: 30, history: 100, schedules: SCHEDULE_LIMITS.schedules, runChars: 4_000_000, workflowChars: 200_000};
 const CODES = new Set(['unknown_tool', 'tool_needs_approval', 'invalid_tool_policy', 'invalid_tool_input', 'tool_switched_off', 'invalid_json', 'invalid_schema', 'json_path_not_found', 'table_too_large', 'table_not_closed', 'table_needs_rows', 'invalid_expression', 'division_by_zero', 'number_too_large', 'expression_too_deep', 'invalid_number', 'undefined_result', 'unsupported_exponent', 'unsupported_factorial',
   'invalid_workflow', 'unknown_reference', 'retry_not_allowed', 'invalid_workflow_input', 'workflow_finished', 'invalid_schedule', 'schedule_in_past', 'invalid_mcp_url', 'local_mcp_not_allowed', 'invalid_mcp_token', 'mcp_needs_access', 'mcp_session_lost', 'mcp_connection_lost', 'invalid_program', 'invalid_program_env', 'program_not_found', 'program_not_supported', 'program_folder_missing', 'program_folder_not_allowed', 'program_folder_full', 'program_failed', 'program_ended', 'programs_not_allowed', 'isolation_unavailable', 'isolation_needs_os', 'isolation_changed', 'mcp_http_error', 'mcp_bad_response', 'mcp_response_too_large', 'mcp_error', 'mcp_version_unsupported',
-  'mcp_timeout', 'mcp_unreachable', 'mcp_tool_missing', 'mcp_tool_changed', 'mcp_tool_failed', 'unsafe_address', 'host_not_found', 'credential_in_input', 'invalid_source_url', 'host_not_approved', 'source_timeout', 'source_http_error', 'source_unreachable', 'source_too_large', 'source_has_no_text', 'unsupported_content',
+  'mcp_timeout', 'mcp_unreachable', 'mcp_tool_missing', 'mcp_tool_changed', 'mcp_tool_failed', 'unsafe_address', 'host_not_found', 'credential_in_input', 'invalid_source_url', 'invalid_search_query', 'invalid_search_engine', 'invalid_search_result', 'invalid_source_check', 'host_not_approved', 'source_timeout', 'source_http_error', 'source_unreachable', 'source_too_large', 'source_has_no_text', 'unsupported_content',
   'invalid_file_name', 'file_not_found', 'file_too_large', 'too_many_files', 'file_not_text', 'files_disabled', 'redirect_to_other_host', 'too_many_redirects', 'unsafe_redirect']);
 /** @param {unknown} e @returns {never} */
 const known = e => { const code = safeCode(e); if (e instanceof AppError || !code || !CODES.has(code)) throw e; throw new AppError(code, code === 'workflow_finished' ? 409 : 400, /** @type {any} */ (e).host ? {host: /** @type {any} */ (e).host} : code === 'program_ended' && /** @type {any} */ (e).detail ? {detail: /** @type {any} */ (e).detail} : undefined); };
@@ -70,7 +70,17 @@ export function toolbox({config, plans, service, vault, verify, now, transport, 
       leaves();
       const url = publicUrl(input.url);
       if (!url.ok) throw new AppError('invalid_source_url');
-      return {details: {host: url.host, sends: true}, run: async (/** @type {AbortSignal} */ signal) => { const page = await readSource(/** @type {string} */ (url.url), {...transport, approvedHosts: [url.host], knownKeys: service.secrets(uid), signal}); return bounded(/** @type {any} */ ({text: page.title + '\n' + page.text}), true); }};
+      return {details: {host: url.host, sends: true}, run: async (/** @type {AbortSignal} */ signal) => { const page = await readSource(/** @type {string} */ (url.url), {...transport, approvedHosts: [url.host], knownKeys: service.secrets(uid), signal}); return bounded(/** @type {any} */ ({text: sourceText(page)}), true); }};
+    }
+    if (tool === 'find_sources') {
+      if (!config.research) throw new AppError('research_disabled', 403);
+      leaves();
+      const lang = input.lang === 'tr' ? 'tr' : 'en', host = searchHost(input.index, lang);
+      if (!host || typeof input.query !== 'string' || !input.query.trim() || input.query.length > 300) throw new AppError('invalid_tool_input');
+      return {details: {host, sends: true}, run: async (/** @type {AbortSignal} */ signal) => {
+        const found = await searchSources(input.index, input.query, /** @type {any} */ ({lang, ...transport, approvedHosts: [host], knownKeys: service.secrets(uid), signal}));
+        return bounded(/** @type {any} */ ({text: found.map((/** @type {any} */ s) => sourceText({...s, text: s.text.slice(0, 1200)})).join('\n\n---\n\n') || 'Nothing found.'}), true);
+      }};
     }
     if (tool === 'code_run') {
       if (!config.codeRun) throw new AppError('code_run_disabled', 403);
@@ -147,7 +157,7 @@ export function toolbox({config, plans, service, vault, verify, now, transport, 
     const r = get(uid);
     return {limits: {...LIMITS, steps: WORKFLOW_LIMITS.steps}, localTools: config.localTools, localPrograms: config.localPrograms, platform: process.platform, history: r.history, runs: r.runs.map((/** @type {any} */ x) => runView(x)), workflows: r.workflows.map((/** @type {any} */ w) => ({...w, schedule: w.schedule && {...w.schedule, seen: undefined}, grantable: grantable(w)})), automationPaused: r.automationPaused === true,
       servers: desk.view(uid),
-      tools: [...Object.values(TOOLS).filter(x => (x.id !== 'code_run' || config.codeRun && isolationCapabilities().permissionModel) && (x.id !== 'read_page' || config.research) && (!x.id.startsWith('file') || config.localTools)).map(x => ({...x, permission: permission(x.id, r.policy)})),
+      tools: [...Object.values(TOOLS).filter(x => (x.id !== 'code_run' || config.codeRun && isolationCapabilities().permissionModel) && (x.risk !== 'network' || config.research) && (!x.id.startsWith('file') || config.localTools)).map(x => ({...x, permission: permission(x.id, r.policy)})),
         ...r.servers.flatMap((/** @type {Server} */ s) => (s.permission === 'off' ? [] : s.tools).filter(x => x.enabled).map(x => ({id: `mcp:${s.id}:${x.name}`, risk: 'external', input: x.fields.map((/** @type {any} */ f) => f.name), fields: x.fields, schema: x.schema, description: x.description, label: x.name, server: s.title || s.name, permission: mayRun(uid, `mcp:${s.id}:${x.name}`)})))]};
   };
   /** @param {string} uid */

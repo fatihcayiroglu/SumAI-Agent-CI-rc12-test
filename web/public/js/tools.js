@@ -13,7 +13,7 @@ export const toolName = (/** @type {string} */ id, /** @type {Tool[]} */ tools =
 export const toolProblem = (/** @type {unknown} */ e) => explain(e, id => id);
 const fieldName = (/** @type {string} */ tool, /** @type {string} */ name) => t('toolField.' + (name === 'name' && tool.startsWith('file') ? 'file' : name));
 const LONG = new Set(['text', 'before', 'after', 'code', 'cases', 'prompt', 'schema']), FILES = new Set(['text', 'before', 'after']);
-const OPTIONS = {output: ['summary', 'markdown', 'json']}, OPTIONAL = new Set(['path', 'schema', 'find', 'separator', 'output']);
+const OPTIONS = {output: ['summary', 'markdown', 'json'], index: ['wikipedia', 'crossref'], lang: ['tr', 'en']}, OPTIONAL = new Set(['lang', 'path', 'schema', 'find', 'separator', 'output']);
 const blank = () => ({tool: 'calculate', input: /** @type {Record<string, any>} */ ({}), result: /** @type {any} */ (null)});
 let kept = blank();
 export const forgetTools = () => { kept = blank(); forgetServers(); };
@@ -55,6 +55,7 @@ export function toolFields(tool, input, references = false) {
   function text(name) {
     const label = fieldName(tool.id, name) + (OPTIONAL.has(name) ? ` (${t('optional')})` : '');
     if (name === 'output') { const pick = choose(OPTIONS.output.map(v => ({value: v, label: t('toolOutput.' + v)})), input.output ?? 'summary', {onchange: () => { input.output = pick.value; }}); return field(label, pick); }
+    if (name === 'index' || name === 'lang') { input[name] ??= OPTIONS[name][0]; const pick = choose(OPTIONS[name].map(v => ({value: v, label: t(name === 'index' ? 'engine.' + v : 'pageLang.' + v)})), input[name], {onchange: () => { input[name] = pick.value; }}); return field(label, pick); }
     const set = () => { if (c.value) input[name] = c.value; else delete input[name]; };
     const props = {value: input[name] ?? '', name: 'tool-' + name, oninput: set, ...(name === 'cases' ? {placeholder: '[{"args":[2,3],"expected":5}]'} : {})};
     const c = LONG.has(name) ? el('textarea', props) : el('input', {type: 'text', ...props});

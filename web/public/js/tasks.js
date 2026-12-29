@@ -9,7 +9,7 @@ import {usd, number, seconds, when} from './format.js';
 import {renderMarkdown} from './markdown.js';
 import {toolName, resultView} from './tools.js';
 
-const START = ['calculate', 'table', 'json', 'text', 'compare', 'code_check', 'code_run', 'read_page'], TONE = {done: 'good', completed: 'good', failed: 'bad', stopped: 'warn', waiting_approval: 'warn'};
+const START = ['calculate', 'table', 'json', 'text', 'compare', 'code_check', 'code_run', 'check_claim', 'find_sources', 'read_page'], TONE = {done: 'good', completed: 'good', failed: 'bad', stopped: 'warn', waiting_approval: 'warn'};
 const blank = () => ({question: '', open: '', note: '', stop: /** @type {AbortController | null} */ (null), agreedUsd: 0});
 let kept = blank();
 export const taskBusy = () => kept.stop !== null;
@@ -59,13 +59,13 @@ const earlier = () => {
   for (const m of [...state.history].reverse().slice(0, 8)) { const line = `${m.role === 'user' ? 'User' : 'Assistant'}: ${m.content.slice(0, 1500)}\n`; if (text.length + line.length > 6000) break; text = line + text; }
   return text;
 };
-/** @param {{question: string, mode: string, model: import('./state.js').Model, chat: boolean}} o @param {any} hooks @param {AbortSignal} signal @param {(e: any) => void} progress @param {() => void} [begin] */
-async function run({question, mode, model, chat}, hooks, signal, progress, begin = () => {}) {
+/** @param {{question: string, mode: string, model: import('./state.js').Model, chat: boolean, tools?: string[], hosts?: string[]}} o @param {any} hooks @param {AbortSignal} signal @param {(e: any) => void} progress @param {() => void} [begin] */
+async function run({question, mode, model, chat, tools, hosts}, hooks, signal, progress, begin = () => {}) {
   const {prefs} = state, d = await api('GET', '/api/tools', undefined, {signal}), cloud = !provider(model.provider).local;
   const consent = cloud ? await hooks.consentFor([model.provider]) : undefined;
   if (consent === null) throw new ApiError('cloud_consent_required', 0);
   const history = chat ? earlier() : '';
-  const body = {question, lang: currentLang(), mode, model, tools: chosenTools(d.tools), hosts: prefs.localOnly ? [] : list(prefs.taskHosts).map(site), helpers: prefs.taskHelpers, limits: {rounds: Number(prefs.taskRounds)}, maxTokens: Math.max(256, prefs.maxTokens), localOnly: prefs.localOnly, ...(history ? {history} : {}), ...(consent ? {consent} : {})};
+  const body = {question, lang: currentLang(), mode, model, tools: tools ? tools.filter(id => d.tools.some((/** @type {any} */ x) => x.id === id && x.permission !== 'off')) : chosenTools(d.tools), hosts: prefs.localOnly ? [] : hosts ?? list(prefs.taskHosts).map(site), helpers: prefs.taskHelpers, limits: {rounds: Number(prefs.taskRounds)}, maxTokens: Math.max(256, prefs.maxTokens), localOnly: prefs.localOnly, ...(history ? {history} : {}), ...(consent ? {consent} : {})};
   const plan = await api('POST', '/api/tasks/plan', body, {signal});
   // The price of a task is several calls, so it is agreed to once; again only when it could be higher.
   if (cloud && (prefs.confirmCost || plan.estimatedUsd > kept.agreedUsd)) {
@@ -83,6 +83,17 @@ export async function sendTask(question, signal, begin, hooks) {
   const out = await run({question, mode: state.prefs.toolMode, model, chat: true}, hooks, signal, e => { const s = document.getElementById('typingText'); if (s) s.textContent = line(e); }, begin);
   const done = out.status === 'completed', {used} = out, usdValue = used.uncertainCost ? null : used.costUsd;
   return {task: out, status: done ? 'ok' : 'failed', error: out.reason, answer: done ? {provider: model.provider, model: model.model, text: out.answer} : null, latencyMs: used.ms, inputTokens: null, outputTokens: used.outputTokens, completion: out.truncated ? 'truncated' : 'complete', local: provider(model.provider).local, cost: {observedUsd: provider(model.provider).local ? 0 : usdValue, estimatedUsd: used.costUsd}};
+}
+
+/** A model looks for pages itself. Pages of the two indexes open without a question; every other page is asked about.
+ * What it says is not taken as checked: only the addresses it read go on to the check.
+ * @param {string} question @param {string[]} claims @param {import('./state.js').Model} model @param {any} hooks @param {(text: string) => void} progress */
+export async function researchTask(question, claims, model, hooks, progress) {
+  const lang = currentLang(), hosts = [...new Set([lang + '.wikipedia.org', 'en.wikipedia.org', 'api.crossref.org'])];
+  if (await ask({title: t('researchRun'), body: [t('researchAsk', {hosts: hosts.join(', '), model: modelLabel(model)})], actions: [{label: t('cancel'), value: ''}, {label: t('sourcesAllow'), value: 'yes', kind: 'primary'}]}) !== 'yes') return null;
+  const asked = `${t('researchPrompt')}\n\n${question.slice(0, 2000)}\n\n${claims.slice(0, 12).map((c, i) => `${i + 1}. ${c.slice(0, 400)}`).join('\n')}`, stop = new AbortController();
+  const out = await run({question: asked, mode: 'auto', model, chat: false, tools: ['find_sources', 'read_page', 'check_claim'], hosts}, hooks, stop.signal, e => progress(line(e)));
+  return {run: out, pages: [...new Set(out.calls.filter((/** @type {any} */ c) => c.tool === 'read_page' && c.status === 'done').map((/** @type {any} */ c) => c.input?.url).filter(Boolean))]};
 }
 
 /** @param {{hooks: import('./workspace.js').WorkspaceHooks, close: () => void, redraw: () => void}} context */

@@ -237,3 +237,16 @@ Web app only (`scripts/mcp-client.mjs`, `scripts/mcp-stdio.mjs` are the engine).
 
 Checks compare text. They do not know the truth: "in the source" means that the text is there, and a second model's view is
 an opinion. None of this was confirmed with paid cloud models.
+
+## RC114 — what a source really says
+`evidence-check.mjs` compares meaning by rules; `source-check.mjs` uses it for every claim.
+- Amounts are converted before they are compared (length, mass, time, temperature, percent, scale words), as exactly as they were written. Different currencies and different things counted are not compared. Dates are read in Turkish, English and numeric forms; an unclear order (03/04) stays open.
+- The sentence around the words counts: a denial, or a next sentence that takes it back, makes the passage a conflict (`kind: "context"`). A passage that only reports, asks, limits or doubts gives `source_unsure`, never `sourced`.
+- Each source has a `role` (primary, secondary, opinion, unknown) with reasons taken from the page itself, plus author, publisher, dates of publication and change. These are the page's own statements.
+- `origins`: pages with the same canonical address, shared text, one agency, one site, or a link from one to the other count as **one** origin. Each claim has a `basis` (`none`, `weak`, `opposed`, `disputed`, `single_origin`, `several_origins`) with notes. No level means "true", and claims that rest on opinion alone are not among the supported ones.
+- `citations[].checked` puts every cited address in one class: `invented` (cannot exist, no such site or DOI), `missing` (404: removed or never there), `unreachable`, `unreadable`, `unsupported`, `contradicted`, `unsure`, `supported`, `nothing_cited`, `unchecked`. `citations[].quotes` finds quotations word for word: `exact`, `out_of_context`, `altered`, `not_found`.
+- `meaningPrompt` / `readMeaning`: one separately approved model call that compares meaning. A reading without words that really stand in the source is dropped, and differing numbers are marked. The rest is labelled as one model's reading.
+- Tools for tasks: `check_claim` (pure) and `find_sources` (Wikipedia or Crossref; asks unless that site was approved for the task). A page address chosen by a model is asked about unless its site was approved. Local-only refuses both network tools.
+- `injection-guard.mjs` also looks for instructions in further languages, look-alike and full-width letters, spaced-out words, base64 and percent codes, fake tool calls and links that would carry data away.
+
+Limits: free paraphrases are mostly `not_found` for the rules; implicit statements, irony and pictures are not understood; role and origin are estimates from what the page shows; a copied text that was thoroughly rewritten counts as separate; the list of injection signs cannot be complete, which is why outside text stays labelled data and every effect stays behind an approval.

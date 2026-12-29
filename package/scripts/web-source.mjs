@@ -5,7 +5,7 @@ import {request} from 'node:https';
 import {lookup} from 'node:dns/promises';
 import {createBrotliDecompress,createGunzip} from 'node:zlib';
 import {resolvePublicIPv4} from './network.mjs';
-import {publicUrl} from './source-check.mjs';
+import {publicUrl,searchHost} from './source-check.mjs';
 import {containsCredential} from './credentials.mjs';
 import {looksLikeSecret} from './sensitive.mjs';
 const fail=(code,details)=>Object.assign(new Error(code),{code,...details});
@@ -71,9 +71,19 @@ const ENTITY={amp:'&',lt:'<',gt:'>',quot:'"',apos:"'",nbsp:' ',ndash:'–',mdash
 const unescape=s=>s.replace(/&(?:#(\d{1,7})|#x([\da-f]{1,6})|([a-z]{2,8}));/gi,(all,d,h,n)=>{if(n)return Object.hasOwn(ENTITY,n)?ENTITY[n]:all;const c=d?Number(d):parseInt(h,16);return c>31&&c<=0x10ffff&&!(c>=0xd800&&c<=0xdfff)?String.fromCodePoint(c):' ';});
 const RAW=['script','style','title','textarea','noscript','template'],DROP=['svg','nav','footer','aside','form','iframe'],IMPLIED=['p','li','td','th','tr','dd','dt','option'],VOID=/^(?:img|input|link|hr|source|wbr|area|base|col|embed|param|track)$/;
 const attribute=(tag,name)=>{const m=new RegExp('\\s'+name+'\\s*=\\s*(?:"([^"]*)"|\'([^\']*)\'|([^\\s>]+))','i').exec(tag);return m?unescape(m[1]??m[2]??m[3]):null;};
+// Who made a page, when it changed and what it links to, as the page itself says. Claims of the page, not facts.
+function about(html,meta,links){
+  const data=(key,max=300)=>new RegExp('"'+key+'"\\s{0,5}:\\s{0,5}(?:\\[\\s{0,5})?(?:\\{[^{}]{0,300}?"name"\\s{0,5}:\\s{0,5})?"([^"]{1,'+max+'})"').exec(html)?.[1];
+  const first=(...list)=>list.map(x=>typeof x==='string'?unescape(x).replace(/\s+/g,' ').trim():'').find(Boolean)?.slice(0,300)??null,person=first(meta.author,meta['article:author'],meta.citation_author,meta['dc.creator'],data('author')),day=first(meta['article:modified_time'],meta['og:updated_time'],meta.datemodified,meta['last-modified'],data('dateModified',40));
+  const kinds=[...html.matchAll(/"@type"\s{0,5}:\s{0,5}"([A-Za-z]{3,40})"/g)].slice(0,40).map(m=>m[1]).filter(k=>/article|posting|review|dataset|legislation|document|report|column/i.test(k));
+  return {author:person&&/^https?:/.test(person)?null:person,publisher:first(meta['og:site_name'],meta.citation_journal_title,meta['dc.publisher'],data('publisher')),modifiedOn:day&&/^\d{4}/.test(day)?day.replace(/\//g,'-').slice(0,10):null,canonical:/^https:/.test(meta.canonical??'')?meta.canonical.slice(0,1000):null,
+    type:first(kinds[0],meta['citation_doi']?'ScholarlyArticle':null,meta['og:type']),doi:first(meta.citation_doi,meta['dc.identifier.doi']),links:[...links].slice(0,100)};
+}
+// Nothing known is not written down.
+const known=({meta})=>{const m=Object.fromEntries(Object.entries(meta).filter(([,v])=>v?.length));return Object.keys(m).length?{meta:m}:{};};
 // Readable text of a page. One forward scan over tags, so hostile markup costs linear time.
 export function pageText(html){
-  const lower=html.toLowerCase(),meta={},out=[];let title='',at=0,budget=200000,skip=null,depth=0;
+  const lower=html.toLowerCase(),meta={},links=new Set(),out=[];let title='',at=0,budget=200000,skip=null,depth=0;
   while(at<html.length&&budget-->0){
     const open=html.indexOf('<',at);
     if(!skip)out.push(html.slice(at,open<0?html.length:open));
@@ -93,6 +103,8 @@ export function pageText(html){
     }
     if(closing){if(/^(?:p|div|li|h\d|tr|section|article|blockquote|dd|dt|table|ul|ol)$/.test(name))out.push('\n');else if(name==='td'||name==='th')out.push(' ');continue;}
     if(name==='meta'){const key=(attribute(tag,'property')??attribute(tag,'name')??attribute(tag,'itemprop')??'').toLowerCase();if(key&&!Object.hasOwn(meta,key)&&Object.keys(meta).length<100)meta[key]=(attribute(tag,'content')??'').slice(0,1000);continue;}
+    if(name==='link'){if(!meta.canonical&&/\brel\s*=\s*["']?canonical/i.test(tag))meta.canonical=attribute(tag,'href')??'';continue;}
+    if(name==='a'&&links.size<400){const h=attribute(tag,'href');if(h&&/^https:\/\//i.test(h)&&h.length<=1000)links.add(h);}
     if(name==='time'&&!meta.time){const d=attribute(tag,'datetime');if(d)meta.time=d;}
     if(name==='br'){out.push('\n');continue;}
     if(tag.endsWith('/>')||VOID.test(name))continue;
@@ -101,17 +113,18 @@ export function pageText(html){
   }
   const published=[meta['article:published_time'],meta['citation_publication_date'],meta['citation_date'],meta.datepublished,meta['dc.date'],meta.date,/"datePublished"\s*:\s*"([^"]{4,40})"/.exec(html)?.[1],meta.time].find(d=>typeof d==='string'&&/^\d{4}[-/]?/.test(d));
   return {title:(unescape(meta['og:title']||title)).replace(/\s+/g,' ').trim().slice(0,300),publishedOn:published?published.replace(/\//g,'-').slice(0,10):null,
+    ...known({meta:about(html,meta,links)}),
     text:unescape(out.join('')).replace(/[^\S\n]+/g,' ').replace(/ ?\n ?/g,'\n').replace(/\n{2,}/g,'\n').trim()};
 }
 export async function readSource(url,options){
   const r=await readUrl(url,options),html=/html/i.test(r.contentType??''),page=html?pageText(r.body):{title:'',publishedOn:null,text:r.body.trim()};
   if(!page.text)throw fail('source_has_no_text');
-  return {url:r.url,title:page.title||r.host,publishedOn:page.publishedOn,text:page.text.slice(0,200000)};
+  return {url:r.url,title:page.title||r.host,publishedOn:page.publishedOn,text:page.text.slice(0,200000),...(page.meta?{meta:page.meta}:{})};
 }
 // Free public indexes that need no key. The query is the only thing they receive.
 export const SEARCH_ENGINES=Object.freeze({
-  wikipedia:Object.freeze({host:lang=>(lang==='tr'?'tr':'en')+'.wikipedia.org',url:(query,lang)=>`https://${lang==='tr'?'tr':'en'}.wikipedia.org/w/api.php?`+new URLSearchParams({action:'query',generator:'search',gsrsearch:query,gsrlimit:'4',prop:'extracts|info|revisions',explaintext:'1',exintro:'1',exlimit:'max',inprop:'url',rvprop:'timestamp',format:'json',formatversion:'2'})}),
-  crossref:Object.freeze({host:()=>'api.crossref.org',url:query=>'https://api.crossref.org/works?'+new URLSearchParams({query,rows:'4',filter:'has-abstract:true',select:'DOI,title,issued,type,abstract,container-title'})})
+  wikipedia:Object.freeze({host:lang=>searchHost('wikipedia',lang),url:(query,lang)=>`https://${lang==='tr'?'tr':'en'}.wikipedia.org/w/api.php?`+new URLSearchParams({action:'query',generator:'search',gsrsearch:query,gsrlimit:'4',prop:'extracts|info|revisions',explaintext:'1',exintro:'1',exlimit:'max',inprop:'url',rvprop:'timestamp',format:'json',formatversion:'2'})}),
+  crossref:Object.freeze({host:()=>searchHost('crossref'),url:query=>'https://api.crossref.org/works?'+new URLSearchParams({query,rows:'4',filter:'has-abstract:true',select:'DOI,title,issued,type,abstract,container-title'})})
 });
 function results(engine,body){
   let x;try{x=JSON.parse(body);}catch{throw fail('invalid_search_result');}
@@ -119,7 +132,7 @@ function results(engine,body){
   if(!Array.isArray(rows))throw fail('invalid_search_result');
   const text=v=>typeof v==='string'?v:'';
   return (engine==='wikipedia'?[...rows].sort((a,b)=>(a?.index??0)-(b?.index??0)).map(p=>({url:text(p?.canonicalurl||p?.fullurl),title:text(p?.title),text:text(p?.extract),publishedOn:text(p?.revisions?.[0]?.timestamp).slice(0,10)||null}))
-    :rows.map(w=>({url:'https://doi.org/'+encodeURI(text(w?.DOI)),title:text(w?.title?.[0]),text:pageText(text(w?.abstract)).text,publishedOn:(w?.issued?.['date-parts']?.[0]??[]).filter(Number.isInteger).map((n,i)=>String(n).padStart(i?2:4,'0')).join('-')||null,type:text(w?.type)})))
+    :rows.map(w=>({url:'https://doi.org/'+encodeURI(text(w?.DOI)),title:text(w?.title?.[0]),text:pageText(text(w?.abstract)).text,publishedOn:(w?.issued?.['date-parts']?.[0]??[]).filter(Number.isInteger).map((n,i)=>String(n).padStart(i?2:4,'0')).join('-')||null,type:text(w?.type),...known({meta:{doi:text(w?.DOI).slice(0,300),publisher:text(w?.['container-title']?.[0]).slice(0,300)}})})))
     .filter(r=>r.text.trim()&&publicUrl(r.url).ok).slice(0,4);
 }
 export async function searchSources(engine,query,{lang='en',...options}={}){
@@ -127,4 +140,10 @@ export async function searchSources(engine,query,{lang='en',...options}={}){
   if(typeof query!=='string'||!query.trim()||query.length>300)throw fail('invalid_search_query');
   if(containsCredential(query,options.knownKeys??[]))throw fail('credential_in_input');
   return results(engine,(await readUrl(SEARCH_ENGINES[engine].url(query.trim(),lang),options)).body);
+}
+
+/** A page as a model or a person reads it: what it says about itself first, then its text. */
+export function sourceText(s){
+  const about=[['Address',s.url],['Published',s.publishedOn],['Changed',s.meta?.modifiedOn],['Author',s.meta?.author],['Publisher',s.meta?.publisher]].filter(([,v])=>v).map(([k,v])=>`${k}: ${v}`).join('\n');
+  return `${s.title}\n${about}\n\n${s.text}`;
 }

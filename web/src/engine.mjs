@@ -23,7 +23,7 @@ export {release} from '../../package/scripts/release-info.mjs';
 export {checkClaims, assemble} from '../../package/scripts/claim-check.mjs';
 export {claimsForReview, claimReview, claimReviewPlan} from '../../package/scripts/claim-review.mjs';
 export {runIsolatedTests, isolationCapabilities} from '../../package/scripts/isolated-test.mjs';
-export {checkSources, checkGrounded, groundedPrompt, assessSource, citationsIn} from '../../package/scripts/source-check.mjs';
+export {checkSources, checkGrounded, groundedPrompt, assessSource, citationsIn, meaningPrompt, readMeaning, searchHost} from '../../package/scripts/source-check.mjs';
 export {research, researchPlan} from '../../package/scripts/research.mjs';
 export {draftTasks, checkTasks, assignModels, plannerPrompt, parseTasks} from '../../package/scripts/agent-plan.mjs';
 export {agentPlan, agentRun} from '../../package/scripts/agent-run.mjs';
@@ -34,6 +34,6 @@ export {checkWorkflow, startRun, advance, reopen, checkSchedule, nextRun, fits, 
 export {TASK_LIMITS, TASK_DEFAULTS, offerTools, startTask, advanceTask, reopenTask} from '../../package/scripts/autonomy.mjs';
 export {checkProgram, checkProgramEnv, programIsolation, programCommand} from '../../package/scripts/mcp-stdio.mjs';
 export {listMcpTools, callMcpTool, readMcpResource, getMcpPrompt, mcpEndpoint} from '../../package/scripts/mcp-client.mjs';
-export {readSource} from '../../package/scripts/web-source.mjs';
+export {readSource, searchSources, sourceText} from '../../package/scripts/web-source.mjs';
 export {publicUrl} from '../../package/scripts/source-check.mjs';
 export {sensitiveKinds} from '../../package/scripts/sensitive.mjs';

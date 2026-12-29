@@ -6,6 +6,7 @@ import {snapshotRequest} from './request-data.mjs';
 import {calculation,literal,add,multiply,fraction,compare,decimalText} from './calc.mjs';
 import {readings} from './claim-check.mjs';
 import {checkCode} from './code-check.mjs';
+import {compareWithText} from './source-check.mjs';
 import {validateSchema,checkSchema} from './schema-check.mjs';
 import {guardText} from './injection-guard.mjs';
 import {sensitiveKinds} from './sensitive.mjs';
@@ -88,11 +89,13 @@ const BUILT_IN={
     if(x.find){const q=string(x.find,200).toLocaleLowerCase('tr'),hits=lines.flatMap((l,i)=>l.toLocaleLowerCase('tr').includes(q)?[`${i+1}: ${l.trim().slice(0,300)}`]:[]);return {text:hits.slice(0,300).join('\n')||'0',data:{matches:hits.length}};}
     return {text:pretty({characters:[...s].length,words:s.match(/[\p{L}\p{N}]+(?:['’-][\p{L}\p{N}]+)*/gu)?.length??0,lines:lines.length,paragraphs:s.split(/\n\s*\n/).filter(p=>p.trim()).length,sensitive:sensitiveKinds(s)})};}},
   compare:{input:['before','after'],run:x=>({text:pretty(differences(string(x.before),string(x.after)))})},
+  check_claim:{input:['claim','text'],run:x=>{const claim=string(x.claim,600);if(!claim.trim())throw fail();return {text:pretty(compareWithText(claim,string(x.text)))};}},
   code_check:{input:['text'],run:x=>{const s=string(x.text),blocks=checkCode(/^[ \t]*(?:```|~~~)/m.test(s)?s:'```js\n'+s+'\n```');return {text:pretty(blocks)};}}
 };
 export const TOOLS=Object.freeze({
   ...Object.fromEntries(Object.entries(BUILT_IN).map(([id,t])=>[id,Object.freeze({id,risk:'none',input:t.input})])),
   code_run:Object.freeze({id:'code_run',risk:'execute',input:['code','name','cases']}),
+  find_sources:Object.freeze({id:'find_sources',risk:'network',input:['query','index','lang']}),
   read_page:Object.freeze({id:'read_page',risk:'network',input:['url']}),
   ask_model:Object.freeze({id:'ask_model',risk:'paid',input:['provider','model','prompt']}),
   // Text files in one folder of the user. Reading stays inside this computer; changing is always asked about.

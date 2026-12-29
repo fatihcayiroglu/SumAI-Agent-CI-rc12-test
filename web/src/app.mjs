@@ -306,6 +306,8 @@ export function createApp({config, fetcher, now = Date.now, log = entry => conso
   api.post('/sources/plan', json, (req, res) => { res.json(sources.plan(res.locals.uid, req.body)); });
   api.post('/sources', json, (req, res) => execute(res, signal => sources.fetch({uid: res.locals.uid, body: req.body, signal})));
   api.post('/sources/check', large, (req, res) => execute(res, async () => sources.check(req.body)));
+  api.post('/sources/meaning/plan', large, (req, res) => { res.json(sources.meaningPlan(res.locals.uid, req.body)); });
+  api.post('/sources/meaning', large, (req, res) => execute(res, signal => sources.meaning({uid: res.locals.uid, body: req.body, signal})));
   api.post('/sources/answer/plan', large, (req, res) => { res.json(sources.answerPlan(res.locals.uid, req.body)); });
   api.post('/sources/answer', large, (req, res) => execute(res, signal => sources.answer({uid: res.locals.uid, body: req.body, signal})));
 

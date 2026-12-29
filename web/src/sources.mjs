@@ -2,7 +2,7 @@
 // Internet sources for answers (RC105). Reading pages is free but contacts other servers, so it is
 // planned, shown host by host and approved each time. The browser holds the texts; nothing is stored.
 import {AppError} from './errors.mjs';
-import {assemble, assessSource, checkGrounded, checkSources, groundedPrompt, research, researchPlan} from './engine.mjs';
+import {assemble, assessSource, checkGrounded, checkSources, groundedPrompt, meaningPrompt, readMeaning, research, researchPlan} from './engine.mjs';
 import {digest} from './plan-store.mjs';
 import {answersOf, only} from './verify.mjs';
 
@@ -11,7 +11,7 @@ export function sourceResearch({config, plans, service, now, transport}) {
   /** @param {any} list */
   const sourcesOf = list => {
     if (!Array.isArray(list) || list.length > 12) throw new AppError('invalid_source_check');
-    return list.map(s => only(s, ['url', 'title', 'text', 'publishedOn', 'type']) ? s : (() => { throw new AppError('invalid_source_check'); })());
+    return list.map(s => only(s, ['url', 'title', 'text', 'publishedOn', 'type', 'meta']) ? s : (() => { throw new AppError('invalid_source_check'); })());
   };
   /** @param {string} uid @param {any} body */
   const prepare = (uid, body) => {
@@ -27,7 +27,21 @@ export function sourceResearch({config, plans, service, now, transport}) {
     if (!sources.length) throw new AppError('invalid_source_check');
     return {sources, call: service.once(uid, body.model, body, {kind: 'grounded', prompt: groundedPrompt(body.question, sources, {lang: body.lang === 'en' ? 'en' : 'tr'}), maxTokens: 1500})};
   };
+  /** One model reads for meaning; every passage it names is looked up in the sources. @param {string} uid @param {any} body */
+  const prepareMeaning = (uid, body) => {
+    if (!only(body, ['claims', 'sources', 'model', 'lang', 'consent', 'localOnly', 'budgetUsd', 'planId'])) throw new AppError('invalid_source_check');
+    const sources = sourcesOf(body.sources).map(s => assessSource(s, {nowMs: now()}));
+    if (!sources.length) throw new AppError('invalid_source_check');
+    return {sources, call: service.once(uid, body.model, body, {kind: 'meaning', prompt: meaningPrompt(body.claims, sources, {lang: body.lang === 'en' ? 'en' : 'tr'}), maxTokens: 2000})};
+  };
   return {
+    /** @param {string} uid @param {any} body */
+    meaningPlan: (uid, body) => prepareMeaning(uid, body).call.plan(),
+    /** @param {{uid: string, body: any, signal: AbortSignal}} call */
+    async meaning({uid, body, signal}) {
+      const {sources, call} = prepareMeaning(uid, body), {text, ...out} = await call.run(body.planId, signal);
+      return {...out, reading: text === null ? null : readMeaning(text, body.claims, sources)};
+    },
     /** @param {string} uid @param {any} body */
     plan(uid, body) {
       const {plan, approval} = prepare(uid, body);
@@ -41,9 +55,10 @@ export function sourceResearch({config, plans, service, now, transport}) {
     },
     /** Offline: rates given sources and ties the claims to them. @param {any} body */
     check(body) {
-      if (!only(body, ['question', 'answers', 'sources'])) throw new AppError('invalid_source_check');
+      if (body?.links !== undefined && !Array.isArray(body.links)) throw new AppError('invalid_source_check');
+      if (!only(body, ['question', 'answers', 'sources', 'links'])) throw new AppError('invalid_source_check');
       const {question, answers} = answersOf(body);
-      const out = checkSources({question, answers: answers.map((/** @type {any} */ a) => ({id: a.id, text: a.text})), sources: sourcesOf(body.sources)}, {nowMs: now()});
+      const out = checkSources({question, answers: answers.map((/** @type {any} */ a) => ({id: a.id, text: a.text})), sources: sourcesOf(body.sources), ...(body.links ? {links: body.links.slice(0, 30).map((/** @type {any} */ l) => ({url: l?.url, status: l?.status, ...(l?.finalUrl ? {finalUrl: l.finalUrl} : {})}))} : {})}, {nowMs: now()});
       return {...out, assembled: assemble(out)};
     },
     /** @param {string} uid @param {any} body */
