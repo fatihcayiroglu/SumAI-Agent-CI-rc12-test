@@ -1,5 +1,25 @@
 # SumAI Agent — 1.0-rc115 release candidate
 
+**Compare AI answers, check claims and control model costs.** Run your own local models or bring your own provider keys. No hosted credits are included.
+
+[Try on Agensi (free, v1.1)](https://www.agensi.io/skills/sumai-agent-multi-model-ai-orchestrator) · [Download RC115](https://github.com/fatihcayiroglu/SumAI-Agent-CI-rc12-test/archive/8490bed2a77a9b942849b692349e36ac8637bfc1.zip) · [Quick start (EN / TR)](docs/QUICKSTART.md) · [Give feedback](https://github.com/fatihcayiroglu/SumAI-Agent-CI-rc12-test/issues/new?template=first-use-feedback.md)
+
+## Start here
+
+| Where | How to start |
+| --- | --- |
+| Agensi | Open the marketplace skill (Node.js 22+ in the host; no bundled inference). |
+| Windows | Install Node.js 22.13+, extract the **entire** [RC115 ZIP](https://github.com/fatihcayiroglu/SumAI-Agent-CI-rc12-test/archive/8490bed2a77a9b942849b692349e36ac8637bfc1.zip), open `web/SumAI-Agent.cmd`. |
+| macOS | Same ZIP and Node.js, then open `web/SumAI-Agent.command`. |
+| Linux | Same ZIP and Node.js; inside `web/`, run `npm run app`. |
+| No model or API key? | Try the offline arithmetic example in [Quick start](docs/QUICKSTART.md#option-c--offline-command-line-demo). |
+
+First start of the web app installs dependencies and opens the local browser. Offline checks cost no API fees; local inference needs your own installed model. Cloud requests may cost money and require explicit approval. The marketplace skill is more limited than the standalone web app (see [scope](agensi/reports/RC115-UPDATE.md#what-does-not-work-inside-agensi)).
+
+**We are collecting early-user feedback.** Please [tell us how setup went](https://github.com/fatihcayiroglu/SumAI-Agent-CI-rc12-test/issues/new?template=first-use-feedback.md) or [report a bug](https://github.com/fatihcayiroglu/SumAI-Agent-CI-rc12-test/issues/new?template=bug-report.md). Honest criticism is welcome. Do not share API keys, private messages, or tokens. RC115 is a release candidate; synthetic/CI tests do not verify paid provider responses or every real host/device.
+
+## Architecture
+
 SumAI Agent is a Node.js multi-model orchestration skill. The maintained engine is in
 `package/`; `agensi/` builds readable, isolated buyer-facing scripts from that same source.
 [`web/`](web/README.md) is an optional local web app that runs directly on `package/`.
