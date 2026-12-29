@@ -1,6 +1,6 @@
 # Try SumAI Agent RC115 — quick start (EN / TR)
 
-**Free release candidate.** No hosted model credits are included. Offline checks need no provider and make no calls. Local inference needs a model you already installed; cloud inference uses your own approved provider account and may cost money.
+**Free release candidate.** [Release downloads](https://github.com/fatihcayiroglu/SumAI-Agent-CI-rc12-test/releases/tag/v1.0.0-rc115). No hosted model credits are included. Offline checks need no provider and make no calls. Local inference needs a model you already installed; cloud inference uses your own approved provider account and may cost money.
 
 ## Option A — Agensi
 
@@ -11,7 +11,7 @@ The marketplace copy is stateless; it does not contain the web app, persistent m
 ## Option B — Local web app (Windows / macOS / Linux)
 
 1. Install [Node.js LTS](https://nodejs.org/) version **22.13 or newer**, then check `node -v`.
-2. [Download the fixed RC115 source ZIP](https://github.com/fatihcayiroglu/SumAI-Agent-CI-rc12-test/archive/8490bed2a77a9b942849b692349e36ac8637bfc1.zip) and extract the entire archive. Keep `web/` and `package/` beside each other.
+2. [Download the fixed RC115 source ZIP](https://github.com/fatihcayiroglu/SumAI-Agent-CI-rc12-test/archive/refs/tags/v1.0.0-rc115.zip) and extract the entire archive. Keep `web/` and `package/` beside each other.
 3. Open the extracted `web/` directory:
    - Windows: double-click **SumAI-Agent.cmd**.
    - macOS: open **SumAI-Agent.command** (if macOS asks, review the script and use right-click → Open).
@@ -23,7 +23,7 @@ The launchers and browser tests were validated by the RC115 CI on Windows, macOS
 
 ## Option C — offline command-line demo
 
-[Download the exact Agensi ZIP](https://github.com/fatihcayiroglu/SumAI-Agent-CI-rc12-test/raw/8490bed2a77a9b942849b692349e36ac8637bfc1/agensi/release/SumAI-Agent-Agensi.zip) and [SHA-256](https://github.com/fatihcayiroglu/SumAI-Agent-CI-rc12-test/raw/8490bed2a77a9b942849b692349e36ac8637bfc1/agensi/release/SumAI-Agent-Agensi.zip.sha256). Extract into a separate folder. From that folder, run:
+[Download the exact Agensi ZIP](https://github.com/fatihcayiroglu/SumAI-Agent-CI-rc12-test/releases/download/v1.0.0-rc115/SumAI-Agent-Agensi.zip) and [SHA-256](https://github.com/fatihcayiroglu/SumAI-Agent-CI-rc12-test/releases/download/v1.0.0-rc115/SumAI-Agent-Agensi.zip.sha256). Extract into a separate folder. From that folder, run:
 
 ```sh
 node scripts/doctor.mjs
@@ -51,7 +51,7 @@ Verify the ZIP on Linux/macOS with `sha256sum SumAI-Agent-Agensi.zip` (or `shasu
 ## Türkçe kısa kurulum
 
 - [Agensi](https://www.agensi.io/skills/sumai-agent-multi-model-ai-orchestrator): mevcut ücretsiz 1.1 kaydını kullan. Node.js 22+ gerekir; gizli anahtarları sohbete yazma.
-- [RC115 ZIP](https://github.com/fatihcayiroglu/SumAI-Agent-CI-rc12-test/archive/8490bed2a77a9b942849b692349e36ac8637bfc1.zip): arşivin tamamını aç. Node.js 22.13+ kurulu olsun. `web` içinde Windows'ta `SumAI-Agent.cmd`, macOS'ta `SumAI-Agent.command`, Linux'ta `npm run app` çalıştır. Web sunucusunu internete açma.
+- [RC115 ZIP](https://github.com/fatihcayiroglu/SumAI-Agent-CI-rc12-test/archive/refs/tags/v1.0.0-rc115.zip): arşivin tamamını aç. Node.js 22.13+ kurulu olsun. `web` içinde Windows'ta `SumAI-Agent.cmd`, macOS'ta `SumAI-Agent.command`, Linux'ta `npm run app` çalıştır. Web sunucusunu internete açma.
 - Ücretsiz çevrimdışı deneme için yukarıdaki C seçeneği model veya API anahtarı gerektirmez. Yerel model ile çıkarım yapmak istiyorsan önce kendi yerel modelini kur.
 - Hata ve görüşlerin için [geri bildirim formunu](https://github.com/fatihcayiroglu/SumAI-Agent-CI-rc12-test/issues/new?template=first-use-feedback.md) veya [hata formunu](https://github.com/fatihcayiroglu/SumAI-Agent-CI-rc12-test/issues/new?template=bug-report.md) kullan. Özel bilgiler paylaşma.
 
