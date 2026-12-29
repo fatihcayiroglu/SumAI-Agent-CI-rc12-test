@@ -16,8 +16,12 @@ const checked = work => { try { return work(); } catch (e) { const code = safeCo
 
 /** @param {import('./verify.mjs').Deps & {dataDir: string, tools: any}} deps */
 export function taskRunner({store, plans, service, tools, now, dataDir}) {
+  // A task is saved at every step. Those that are not at work do not change, so their text is kept and not made again.
+  /** @type {WeakMap<any, string>} */
+  const texts = new WeakMap();
+  const textOf = (/** @type {any} */ e) => { if (active.has(e.id)) return JSON.stringify(e); let x = texts.get(e); if (x === undefined) texts.set(e, x = JSON.stringify(e)); return x; };
   /** @type {any} */
-  const records = new UserStore({dir: dataDir, folder: 'tasks', empty: () => ({schemaVersion: 1, tasks: []})});
+  const records = new UserStore({dir: dataDir, folder: 'tasks', empty: () => ({schemaVersion: 1, tasks: []}), text: r => `{"schemaVersion":${JSON.stringify(r.schemaVersion)},"tasks":[${r.tasks.map(textOf).join(',')}]}`});
   /** @type {Map<string, {uid: string, stop: AbortController}>} */
   const active = new Map();
   const find = (/** @type {string} */ uid, /** @type {string} */ id) => tools.missing(records.get(uid).tasks.find((/** @type {any} */ x) => x.id === id));
@@ -66,6 +70,7 @@ export function taskRunner({store, plans, service, tools, now, dataDir}) {
     const stop = new AbortController(), forward = () => stop.abort();
     if (signal.aborted) stop.abort(); else signal.addEventListener('abort', forward, {once: true});
     active.set(entry.id, {uid, stop});
+    texts.delete(entry);
     const save = async () => { const list = records.get(uid).tasks, at = list.findIndex((/** @type {any} */ x) => x.id === entry.id); if (at < 0) throw new AppError('not_found', 404); list[at] = entry; await records.save(uid); };
     const turn = (/** @type {any} */ r, /** @type {AbortSignal} */ s) => service.turn(uid, entry.model, entry.spend, {messages: r.messages, tools: r.tools, final: r.final, native: r.native, maxTokens: entry.maxTokens}, s);
     try {
@@ -93,7 +98,7 @@ export function taskRunner({store, plans, service, tools, now, dataDir}) {
     let size = 0, waiting = 0;
     r.tasks = [entry, ...r.tasks].filter((/** @type {any} */ x) => {
       if (x === entry || active.has(x.id)) return true;
-      size += JSON.stringify(x).length;
+      size += textOf(x).length;
       return ++waiting < KEPT && size <= TOTAL_CHARS;
     });
     return entry;

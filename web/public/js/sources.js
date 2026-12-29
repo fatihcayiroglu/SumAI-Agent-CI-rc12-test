@@ -104,7 +104,7 @@ export function sourcesBox({question, answers, citations}) {
         said.replaceChildren(...[el('div', {class: 'notice', role: 'status'}, t('researchDone', {n: out.pages.length})), callsView(out.run), out.run.answer && el('details', {class: 'fold'}, el('summary', null, t('researchSaid')), el('div', {class: 'fold-body'}, renderMarkdown(out.run.answer)))].filter(x => x instanceof Node));
       } catch (e) { note.textContent = explain(e, p => provider(p).label); } finally { go.disabled = false; }
     }}, t('researchRun'));
-    return el('div', null, el('div', {class: 'hint'}, t('researchHint')), el('div', {class: 'actions'}, pick, go), said);
+    return el('div', null, el('div', {class: 'hint'}, t('researchHint')), el('div', {class: 'judge-row'}, pick, go), said);
   }
   return el('div', null, known, el('details', {class: 'inner'}, el('summary', null, t('sourcesTitle')), el('div', {class: 'hint'}, t('sourcesHint')),
     el('div', {class: 'checks'}, ...engines.map(e => el('label', {class: 'check'}, e.box, el('span', null, t('engine.' + e.name))))), el('label', {class: 'field'}, el('span', null, t('sourcesQuery')), query),

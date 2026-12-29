@@ -1,6 +1,6 @@
 # SumAI Agent — web arayüzü
 
-SumAI Agent'ı tarayıcıdan kullanmak için küçük bir sunucu ve sayfa. Motor bu depodaki [`../package`](../package) klasörüdür (1.0-rc114): kopyası çıkarılmaz, değiştirilmez ve yalnızca [`src/engine.mjs`](src/engine.mjs) üzerinden kullanılır. `package/` ve `agensi/` bu klasöre bağımlı değildir.
+SumAI Agent'ı tarayıcıdan kullanmak için küçük bir sunucu ve sayfa. Motor bu depodaki [`../package`](../package) klasörüdür (1.0-rc115): kopyası çıkarılmaz, değiştirilmez ve yalnızca [`src/engine.mjs`](src/engine.mjs) üzerinden kullanılır. `package/` ve `agensi/` bu klasöre bağımlı değildir.
 
 ## Başlatma
 
@@ -29,7 +29,7 @@ Sunucuyu elle çalıştırmak için `npm ci && npm start` yeterlidir: `Open http
 - **Tercihler:** oylarından yerel bir sıralama çıkarır; doğruluk ölçümüne karışmaz, kapatılıp silinebilir.
 - **Hafıza:** kapalı başlar. Notlar proje ve sohbete göre ayrılır; görülebilir, düzeltilebilir, dışa aktarılabilir. Şifre ve kart numarası gibi bilgiler reddedilir.
 - **Araçlar ve iş akışları:** hesap, tablo, JSON, metin ve kod araçları dışarıya veri göndermez. Sayfa okuma, modele sorma, kod çalıştırma ve MCP sunucuları her seferinde içeriği gösterip onay ister. İş akışları kaydedilir ve zamanlanır; zamanlama onay yerine geçmez.
-- **Araç kullanan görevler:** bir model, seçtiğin araçları kendisi çağırıp sonuçlarla cevap yazar (kapalı, her seferinde onaylı veya otomatik). Otomatik modda da dosya değiştirme, kod çalıştırma, ücretli çağrı, dış sunucular ve adını vermediğin siteler ayrıca sorulur. Çağrı, araç, süre, token ve maliyet sınırlıdır; her çağrı ve sonucu görülebilir.
+- **Araç kullanan görevler:** bir model, seçtiğin araçları kendisi çağırıp sonuçlarla cevap yazar (kapalı, her seferinde onaylı veya otomatik). Otomatik modda da dosya değiştirme, kod çalıştırma, ücretli çağrı, dış sunucular ve adını vermediğin siteler ayrıca sorulur. Görev özel bir dosyanı okuduysa izin verdiğin sitelere gitmeden önce de sorar. Çağrı, araç, süre, token ve maliyet sınırlıdır; her çağrı ve sonucu görülebilir.
 - **Otomasyon:** iş akışları bir kez, saatlik, günlük, haftalık, aylık, SumAI başlayınca, klasöre dosya gelince veya başka bir akış bitince başlayabilir. Kaçırılan zaman atlanır ya da açılınca bir kez çalışır; seçim sizindir. Ücretli veya veri gönderen adımlar her zaman onay bekler.
 - **Arka plan servisi (isteğe bağlı, tek kullanıcı):** `npm run service -- install` ya da İş akışları sekmesindeki **Kur** düğmesi. Yönetici hakkı gerekmez. `--no-autostart` ile oturum açılışında başlamaz; `stop`, `start`, `status`, `uninstall` komutları vardır. Kaldırınca verileriniz kalır. Bilgisayar kapalı veya uykudayken hiçbir iş çalışmaz. Linux'ta oturum açmadan çalışması için `loginctl enable-linger` gerekir.
 - **MCP sunucuları:** HTTP (güncel ve eski SSE biçimi) ile bu bilgisayardaki programlar bağlanır; araçlar, kaynaklar ve istemler kullanılır. Bağlantı denenebilir, düzenlenebilir, her sunucunun izni ayrı seçilir. Claude Desktop, Cursor ve VS Code ayarlarındaki sunucular bulunabilir.
@@ -46,8 +46,10 @@ Sunucuyu elle çalıştırmak için `npm ci && npm start` yeterlidir: `Open http
 | `npm run check` | motor bütünlüğü, lint, tipler, birim + HTTP + güvenlik testleri, üretim derlemesi |
 | `npm run test:engine` | `package/` regresyon testleri |
 | `npm run test:e2e` | gerçek tarayıcıda arayüz, ekran boyutları ve erişilebilirlik (`npx playwright install chromium` gerekir; `SUMAI_E2E_BROWSER=firefox` veya `webkit` ile diğerleri) |
-| `npm run test:memory`, `test:memory:long`, `test:memory -- 50004` | web katmanı üzerinden 6000, 12000 ve 50004 model çağrısında bellek artışı |
+| `npm run test:memory`, `test:memory:long`, `test:memory -- 50004`, `test:memory -- 100002` | web katmanı üzerinden 6000, 12000, 50004 ve 100002 model çağrısında bellek artışı |
 | `npm run test:memory:workspace` | araç, iş akışı, hafıza ve görev ekibi kullanımında bellek ve dosya büyümesi |
+| `npm run test:memory:automation` | araç kullanan görevler, kaynak denetimi ve zamanlanmış işlerde bellek ve dosya büyümesi |
+| `npm run test:idle` | arka plan servisinin boştayken kullandığı işlemci ve bellek (Linux) |
 | `npm run test:startup` | açılış süresi ve bellek; başka bir `web` klasörü verilirse onunla karşılaştırır |
 | `npm run test:launcher` | çift tıklama dosyasıyla ilk kurulum, ikinci açılış, yeniden başlatma ve güncelleme (ağ gerekir) |
 

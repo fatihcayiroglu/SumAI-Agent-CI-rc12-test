@@ -1,4 +1,4 @@
-# SumAI Agent — 1.0-rc114 release candidate
+# SumAI Agent — 1.0-rc115 release candidate
 
 SumAI Agent is a Node.js multi-model orchestration skill. The maintained engine is in
 `package/`; `agensi/` builds readable, isolated buyer-facing scripts from that same source.
@@ -34,7 +34,7 @@ readable source, not obfuscated or packed executable payloads.
 
 ## Release boundaries
 
-- RC101's nine-environment GitHub matrix passed. RC103 and RC110 are separate release candidates;
+- RC101's nine-environment GitHub matrix passed. RC103, RC110 and RC115 are separate release candidates;
   consult their own GitHub checks before treating cross-platform validation as complete.
 - The artifact audit checks the package manifest, exact committed ZIP versus source rebuild,
   checksum, independent bounded ZIP parser, and submission rules. It does not substitute
@@ -45,6 +45,8 @@ readable source, not obfuscated or packed executable payloads.
 - RC103 adds opt-in qualified-cost routing: fresh accuracy and operational evidence, known estimates, and explicit call and p95 bounds must all qualify a target before dispatch. Evidence remains caller supplied, not a guarantee.
 - RC104–RC109 add answer checks, source checks, agent teams, local preferences, permitted memory, tools and workflows; RC110 is
   their joint audit. See [assistant features](package/references/assistant-features.md), including what the marketplace copy cannot do.
+- RC111–RC114 add tools chosen by a model, tool servers (MCP) with isolated local programs, timetables with an optional background
+  service, and source checks by units, dates, context and origin; RC115 is their joint audit. Most of this belongs to the web app.
 - Marketplace publication, real buyer runtime, live-provider calls, publisher signatures,
   live payments and commercial approval are distinct owner-controlled gates.
 

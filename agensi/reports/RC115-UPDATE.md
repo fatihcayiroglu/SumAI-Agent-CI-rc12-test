@@ -1,6 +1,6 @@
-# Updating the existing Agensi listing to RC110
+# Updating the existing Agensi listing to RC115
 
-Status on 2026-12-28: **prepared, not uploaded.** Uploading needs the owner's Agensi sign-in.
+Status on 2026-12-29: **prepared, not uploaded.** Uploading needs the owner's Agensi sign-in.
 
 This updates the listing that already exists. Do not create a second one.
 
@@ -9,14 +9,15 @@ This updates the listing that already exists. Do not create a second one.
 | Listing | [SumAI Agent — Multi-Model AI Orchestrator](https://www.agensi.io/skills/sumai-agent-multi-model-ai-orchestrator) |
 | Live now (public page, 2026-12-28) | Version 1.0, free, scan passed 2026-12-18. Its files cannot be downloaded publicly, so they were not compared |
 | New file | `agensi/release/SumAI-Agent-Agensi.zip`; its SHA-256 is in the `.sha256` file beside it |
-| Version to enter | **1.1**. Agensi needs a number above the live 1.0; the `1.0-rc110` that the form reads from `SKILL.md` is the engine version |
+| Version to enter | **1.1**. Agensi needs a number above the live 1.0; the `1.0-rc115` that the form reads from `SKILL.md` is the engine version |
 | Price | Leave as it is. The subscription in `LISTING-DRAFT.md` is a separate owner decision |
 | Agensi tools | Leave empty; remove any the scan adds |
 
 ## Changelog text
 
-> Engine 1.0-rc110. New free, offline checks: arithmetic, conflicting statements and code syntax in
-> answers, claims tied to quotes from sources, invented links. New: a bounded team of agents with one
+> Engine 1.0-rc115. New free, offline checks: arithmetic, conflicting statements and code syntax in
+> answers, claims tied to quotes from sources with units, dates and context,
+> pages of one origin counted once, invented and altered citations. New: a bounded team of agents with one
 > approval and one budget, permitted notes, local preferences, exact text tools and workflow checks.
 > Also a wider set of routing choices based on your own measurements, and clearer reports for a wrong
 > key, an empty balance or a token limit. Requires Node.js 22 or newer and your own local models or
@@ -26,7 +27,7 @@ This updates the listing that already exists. Do not create a second one.
 
 The skill tells the agent the same in `references/assistant-features.md`:
 
-- The web page, saved workflows, timetables, tool servers (MCP), histories and stored memory. Scripts keep nothing between runs.
+- The web page, tools chosen by a model during a task, saved workflows, timetables, the background service, tool servers (MCP), histories and stored memory. Scripts keep nothing between runs.
 - Running code from an answer. It stays disabled for buyers.
 - Reading pages when the host allows only a proxy, or no network. The offline checks still work.
 - Commercial plans, licences and quota. Agensi has no interface to connect them to a purchase.
@@ -48,11 +49,11 @@ Limits on [Packaging](https://www.agensi.io/docs/packaging) and
 
 | Rule | Limit | This ZIP |
 |---|---|---|
-| Website upload | 50 MB, 1000 files | 1.29 MB, 37 files |
-| Agent upload | 5 MB, 100 files, text only | 1.29 MB, 37 text files |
-| Delivered to a buyer | `SKILL.md` + 200 files, 6 million characters | 36 files, 3.65 million characters |
+| Website upload | 50 MB, 1000 files | 1.50 MB, 37 files |
+| Agent upload | 5 MB, 100 files, text only | 1.50 MB, 37 text files |
+| Delivered to a buyer | `SKILL.md` + 200 files, 6 million characters | 36 files, 3.99 million characters |
 | Script runs alone from a temporary file | No other package file | 29 of 29 scripts |
-| Script logic | Guideline: under 20 KB | **27 of 29 are larger** (largest 257 KB) |
+| Script logic | Guideline: under 20 KB | **27 of 29 are larger** (largest 303 KB) |
 
 ## Why the script size warning stays
 
@@ -76,5 +77,5 @@ agent does that without problems **is not known until step 5**.
 - With RC103, three scripts were taken out of that ZIP, copied alone to an empty folder under other names and run
   with an empty environment. `race` answered with real local models (Ollama and llama.cpp),
   `--plan` planned, `local_only` refused a cloud target, `doctor` reported.
-- With RC110, every script is run alone from the ZIP and compared with the source by the automatic tests, without a real provider.
+- With RC115, every script is run alone from the ZIP and compared with the source by the automatic tests, without a real provider.
 - Not run: Agensi's own upload, scan, review, delivery or a buyer session.

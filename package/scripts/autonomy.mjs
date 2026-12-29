@@ -5,6 +5,7 @@
 import {snapshotRequest} from './request-data.mjs';
 import {hasDenseEntries} from './dense-array.mjs';
 import {TOOLS,toolInfo,isPure,permission,callDigest,runBuiltIn,checkToolInput} from './tools.mjs';
+import {sensitiveKinds} from './sensitive.mjs';
 import {toolSchema} from './tool-protocol.mjs';
 import {validateSchema,checkSchema} from './schema-check.mjs';
 import {publicUrl,searchHost} from './source-check.mjs';
@@ -74,6 +75,8 @@ export function toolDecision(run,id,input,policy={},trusted=()=>false){
   if(info.risk==='none')return p==='allow'?'run':'ask';
   // Programs in an operating system sandbox, off the network, that the person opened by a setting.
   if(id.startsWith('mcp:')&&trusted(id)===true)return 'run';
+  // Once a task has read private things, or puts sensitive data into an address, even an approved site could carry them out.
+  if(info.risk==='network'&&(run.calls.some(c=>c.status==='done'&&(TOOLS[c.tool]?.hosted||c.tool.startsWith('mcp:')))||sensitiveKinds(JSON.stringify(input??'')).length))return 'ask';
   // Sites the person approved for this task may be read; every other effect is asked about each time.
   if(id==='read_page'){const u=publicUrl(input?.url);return u.ok&&run.hosts.includes(u.host)?'run':'ask';}
   if(id==='find_sources'){const h=searchHost(input?.index,input?.lang);return h&&run.hosts.includes(h)?'run':'ask';}

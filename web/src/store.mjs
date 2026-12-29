@@ -50,8 +50,9 @@ const missing = e => /** @type {NodeJS.ErrnoException} */ (e)?.code === 'ENOENT'
 export class UserStore {
   /** @type {Map<string, {record: UserRecord, dirty: boolean, writing: Promise<void> | null}>} */
   #users = new Map();
-  /** @param {{dir: string, maxCached?: number, folder?: string, empty?: () => any}} options */
-  constructor({dir, maxCached = 500, folder = 'users', empty = blank}) {
+  /** @param {{dir: string, maxCached?: number, folder?: string, empty?: () => any, text?: (record: any) => string}} options */
+  constructor({dir, maxCached = 500, folder = 'users', empty = blank, text = JSON.stringify}) {
+    this.text = text;
     this.dir = join(dir, folder);
     this.empty = empty;
     this.maxCached = maxCached;
@@ -94,7 +95,7 @@ export class UserStore {
     while (entry.dirty || entry.writing) {
       if (entry.writing) { await entry.writing.catch(() => {}); continue; }
       entry.dirty = false;
-      entry.writing = this.#write(this.#path(uid), JSON.stringify(entry.record)).finally(() => { entry.writing = null; });
+      entry.writing = this.#write(this.#path(uid), this.text(entry.record)).finally(() => { entry.writing = null; });
       try { await entry.writing; } catch (e) { entry.dirty = true; throw e; }
     }
   }

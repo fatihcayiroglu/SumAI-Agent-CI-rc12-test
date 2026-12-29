@@ -223,12 +223,21 @@ Web app only (`scripts/mcp-client.mjs`, `scripts/mcp-stdio.mjs` are the engine).
 - Tokens and environment values are encrypted when `SUMAI_VAULT_KEY` is set, otherwise kept in memory for at most 12 hours.
 - `npx` and `uvx` lines are not started, because they download code. Install the package first, then name its folder.
 
+## RC115 — joint audit
+
+- Found and closed: in automatic mode a task that had read a private file could have put its content into the address of an approved site.
+  Network calls now ask again once a task has read private files or a tool server, and always when an address or search holds sensitive data.
+- Every web route is tested against strangers and against another signed-in person's records.
+- Long runs (fake providers): 6,000, 12,000, 50,004 and 100,002 model calls, tool workflows, and tasks with source checks and timetables.
+
 ## RC110 — what this copy can and cannot do
 
 | Ability | Source tree and web app | Marketplace scripts |
 | --- | --- | --- |
 | Answer checks, preferences, notes, text tools, workflow checks | yes | yes, offline |
 | Second opinion, teams of agents | yes | yes, with the person's own keys or local models |
+| Source checks with units, dates, context, quotations and origins | yes | yes, offline |
+| A model that chooses its own tools; background service | yes, in the web app | no; a script cannot ask the person during a run |
 | Reading approved pages | yes | yes, if the host allows direct HTTPS; pages behind a proxy or sign-in are not read |
 | Running code from an answer | yes, in a restricted child process | no, candidate code stays disabled |
 | Tool servers (MCP over HTTP, and isolated local programs) | yes, in the web app | no; use the host agent's own connections |

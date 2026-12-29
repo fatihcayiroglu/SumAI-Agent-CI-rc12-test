@@ -1,6 +1,6 @@
 # Remaining external acceptance and owner approvals
 
-> The next step is updating the listing that is already live, with RC110: see [RC110-UPDATE.md](RC110-UPDATE.md).
+> The next step is updating the listing that is already live, with RC115: see [RC115-UPDATE.md](RC115-UPDATE.md).
 
 Owner decisions of 2026-12-17: the existing prices and plans stay as they are. Agensi answered
 without further technical details, so engineering, packaging and acceptance testing follow the

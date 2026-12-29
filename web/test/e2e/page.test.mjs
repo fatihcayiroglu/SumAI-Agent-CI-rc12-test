@@ -498,6 +498,27 @@ const RICH = ['## Başlık', 'Alan \\(a^2\\) ve $\\frac{1}{2}$, fiyat $5 ve $10.
   '```js', `const uzun = "${'x'.repeat(300)}";`, '  girinti();', '```', '| Model | Süre |', '|---|---:|', '| a | 12 |', '> alıntı', '---', 'Son.'].join('\n');
 const AXE = readFileSync(new URL('../../node_modules/axe-core/axe.min.js', import.meta.url), 'utf8') + ';0';
 
+/** What is cut, covered, too small to touch or not accessible on the page as it is now. */
+const layoutProblems = (page, width, touch) => page.evaluate(async ([w, touch]) => {
+  const small = touch && matchMedia('(pointer: coarse)').matches;
+  const out = [], root = document.querySelector('dialog:modal') ?? document;
+  if (document.documentElement.scrollWidth > w) out.push('page is ' + document.documentElement.scrollWidth);
+  for (const e of root.querySelectorAll('button, input, select, textarea, summary, .tag, h1, h2, h3, label, .metric')) {
+    if (!e.checkVisibility({visibilityProperty: true}) || e.closest('.sr-only')) continue;
+    const q = e.getBoundingClientRect(), id = (e.id || e.className || e.localName) + ' ' + e.textContent.slice(0, 20);
+    let box = e.parentElement;
+    while (box && !(/auto|scroll/.test(getComputedStyle(box).overflowX) && box.scrollWidth > box.clientWidth)) box = box.parentElement;
+    if (!box && !e.closest('.sidebar') && (q.right > w + 1 || q.left < -1)) out.push('outside: ' + id);
+    if (e.localName === 'button' && e.scrollWidth > e.clientWidth + 2) out.push('cut: ' + id);
+    if (e.id === 'updateBtn' || e.closest('.composer')) {
+      const chat = document.getElementById('messages').getBoundingClientRect();
+      if (root === document && q.top < chat.bottom - 1) out.push('covers the chat: ' + id);
+    }
+    if (small && /button|summary|select/.test(e.localName) && (q.height < 44 || q.width < 32)) out.push(`small ${Math.round(q.width)}x${Math.round(q.height)}: ${id}`);
+  }
+  const {violations} = await window.axe.run(document, {resultTypes: ['violations']});
+  return [...out, ...violations.map(v => `${v.id}: ${v.nodes.map(n => n.target).join(' ').slice(0, 200)}`)];
+}, [width, touch]);
 test('answers show formulas, nested lists, links and code, and nothing in a formula becomes active', async t => {
   const evil = '$$\\href{javascript:window.pwned=1}{x}$$\n$$\\includegraphics{https://evil.example/x.png}$$\n$$\\frac{$$\n[a](data:text/html,x)';
   const {page, outside, problems, s} = await open(t, {keys: ['openai'], handler: x => reply(x.provider, RICH)});
@@ -612,26 +633,7 @@ for (const [group, sizes] of Object.entries({'small phones': [[320, 568], [360, 
   await page.evaluate(() => { document.getElementById('updateBar').hidden = false; });
   await page.evaluate(AXE);
   const columns = [], check = async (/** @type {string} */ name, /** @type {number} */ width) => {
-    const found = await page.evaluate(async ([w, touch]) => {
-      const small = touch && matchMedia('(pointer: coarse)').matches;
-      const out = [], root = document.querySelector('dialog:modal') ?? document;
-      if (document.documentElement.scrollWidth > w) out.push('page is ' + document.documentElement.scrollWidth);
-      for (const e of root.querySelectorAll('button, input, select, textarea, summary, .tag, h1, h2, h3, label, .metric')) {
-        if (!e.checkVisibility({visibilityProperty: true}) || e.closest('.sr-only')) continue;
-        const q = e.getBoundingClientRect(), id = (e.id || e.className || e.localName) + ' ' + e.textContent.slice(0, 20);
-        let box = e.parentElement;
-        while (box && !(/auto|scroll/.test(getComputedStyle(box).overflowX) && box.scrollWidth > box.clientWidth)) box = box.parentElement;
-        if (!box && !e.closest('.sidebar') && (q.right > w + 1 || q.left < -1)) out.push('outside: ' + id);
-        if (e.localName === 'button' && e.scrollWidth > e.clientWidth + 2) out.push('cut: ' + id);
-        if (e.id === 'updateBtn' || e.closest('.composer')) {
-          const chat = document.getElementById('messages').getBoundingClientRect();
-          if (root === document && q.top < chat.bottom - 1) out.push('covers the chat: ' + id);
-        }
-        if (small && /button|summary|select/.test(e.localName) && (q.height < 44 || q.width < 32)) out.push(`small ${Math.round(q.width)}x${Math.round(q.height)}: ${id}`);
-      }
-      const {violations} = await window.axe.run(document, {resultTypes: ['violations']});
-      return [...out, ...violations.map(v => `${v.id}: ${v.nodes.map(n => n.target).join(' ').slice(0, 200)}`)];
-    }, [width, touch]);
+    const found = await layoutProblems(page, width, touch);
     if (touch && engine === 'chromium') assert.ok(await page.evaluate(() => matchMedia('(pointer: coarse)').matches));
     assert.deepEqual(found, [], `${name} at ${width}`);
   };
@@ -1052,5 +1054,49 @@ test('RC114: a model searches after a question, and origins, context, quotations
   const found = await page.evaluate(() => /** @type {any} */ (globalThis).axe.run('.verify-fold', {runOnly: ['wcag2a', 'wcag2aa']}));
   assert.deepEqual(found.violations.map(v => v.id), []);
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  assert.deepEqual(problems, []);
+});
+for (const [group, sizes] of Object.entries({phones: [[320, 568], [390, 844], [740, 360]], 'tablets and 200 % zoom': [[768, 1024], [1024, 768], [640, 400]], 'desktop to 8K': [[1440, 900], [1920, 1080], [3840, 2160], [7680, 4320]]})) test('RC115: tools, servers, tasks, timetables and source checks fit and are accessible: ' + group, async t => {
+  const touch = group === 'phones', text = "Türkiye'nin başkenti Ankara şehridir. Ankara 1923 yılında başkent ilan edildi.", web = fakeWeb({'tr.wikipedia.org': wiki({title: 'Ankara', text, url: 'https://tr.wikipedia.org/wiki/Ankara'})});
+  const talk = toolTalk([['calculate', {expression: '2*21'}]], '**42**'), {page, s, problems} = await open(t, {keys: ['openai'], env: {SUMAI_LOCAL_TOOLS: 'on'}, transport: web.transport, handler: x => x.text.includes('GOREV') ? talk() : reply('openai', "Türkiye'nin başkenti Ankara şehridir. Kaynağa göre “Ankara 1924 yılında başkent ilan edildi” [S1]. Bkz. https://yok.org.tr/uzun-bir-adres-" + 'x'.repeat(120)), page: {hasTouch: touch, isMobile: touch, viewport: {width: sizes[0][0], height: sizes[0][1]}}});
+  const c = s.client('x'), long = 'uzunbirad'.repeat(6), flow = (await c.post('/api/workflows', {name: 'Rapor ' + long, inputs: ['ad'], steps: [{id: 'oku', tool: 'text', input: {text: '{{input.ad}}'}}]})).body;
+  await c.put(`/api/workflows/${flow.id}/schedule`, {schedule: {every: 'day', at: '08:00', timeZone: 'Europe/Istanbul'}, inputs: {ad: 'x'}});
+  await c.post(`/api/workflows/${flow.id}/runs`, {inputs: {ad: 'x'}});
+  await c.put('/api/files/' + long + '.txt', {text: 'x'});
+  const task = {question: 'GOREV ' + long, lang: 'tr', mode: 'auto', model: {provider: 'openai', model: 'gpt-6-luna'}, tools: ['calculate'], hosts: [], consent: {allowCloud: true, providers: ['openai']}}, plan = (await c.post('/api/tasks/plan', task)).body;
+  assert.equal((await c.post('/api/tasks', {...task, planId: plan.planId})).lines.at(-1).done.status, 'completed');
+  const url = await officialServer(t, 'streamableHttp'), added = {url, title: 'Örnek ' + long.slice(0, 40)}, seen = (await c.post('/api/tools/servers/plan', {url})).body;
+  assert.equal((await c.post('/api/tools/servers', {...added, planId: seen.planId})).status, 200);
+  await ask(page, 'Ankara?');
+  await allowCloud(page);
+  await answer(page);
+  const fold = page.locator('.verify-fold');
+  await fold.locator('summary').first().click();
+  await fold.locator('summary', {hasText: 'Kaynaklarla karşılaştır'}).click();
+  await fold.locator('button', {hasText: 'Kaynakları getir'}).click();
+  await page.locator('dialog[open] [data-action=yes]').click();
+  await fold.locator('.source').first().waitFor();
+  await page.evaluate(AXE);
+  const bad = [], look = async name => { for (const [width, height] of sizes) for (const theme of ['dark', 'light']) { await page.setViewportSize({width, height}); await page.evaluate(x => { document.documentElement.dataset.theme = x; }, theme); bad.push(...(await layoutProblems(page, width, touch)).map(x => `${name} ${width} ${theme}: ${x}`)); } };
+  const unfold = () => page.evaluate(() => { for (const d of (document.querySelector('dialog:modal') ?? document.querySelector('.verify-fold')).querySelectorAll('details')) d.open = true; });
+  await unfold();
+  await look('sources');
+  await page.setViewportSize({width: sizes[0][0], height: sizes[0][1]});
+  if (await page.locator('#menuBtn').isVisible()) await page.locator('#menuBtn').click();
+  await page.locator('#workspaceBtn').click();
+  const box = page.locator('#workspaceDialog');
+  for (const tab of await box.locator('[data-tab]').evaluateAll(x => x.map(e => e.dataset.tab))) {
+    await box.locator(`[data-tab=${tab}]`).click();
+    if (tab === 'tools') { await box.locator('[data-server]').first().waitFor(); await box.locator('#serverNew').click(); }
+    if (tab === 'flows') await box.locator('[data-flow]').first().waitFor();
+    if (tab === 'task') await box.locator('[data-task]').first().waitFor();
+    await unfold();
+    await look(tab);
+  }
+  await box.locator('[data-tab=flows]').click();
+  await box.locator('[data-act=time]').click();
+  await page.locator('#flowEvery').waitFor();
+  await look('timing');
+  assert.deepEqual([...new Set(bad)], []);
   assert.deepEqual(problems, []);
 });

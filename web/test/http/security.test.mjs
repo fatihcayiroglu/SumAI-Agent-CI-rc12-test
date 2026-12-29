@@ -218,3 +218,36 @@ test('operator keys can be limited to named users', async t => {
   assert.equal(await status('ayse'), 'operator');
   assert.equal(await status('mehmet'), 'missing');
 });
+test('RC115: every route refuses strangers, and no route opens another person\'s records', async t => {
+  const s = await startServer({env: {SUMAI_LOCAL_TOOLS: 'on'}, handler: x => reply(x.provider, 'SIR-CEVAP')});
+  t.after(() => s.close());
+  const source = readFileSync(new URL('../../src/app.mjs', import.meta.url), 'utf8'), routes = [...source.matchAll(/^\s*api\.(get|post|put|delete)\('([^']+)'/gm)].map(m => [m[1].toUpperCase(), '/api' + m[2]]);
+  assert.ok(routes.length > 80, String(routes.length));
+  for (const [method, path] of routes) {
+    const url = path.replace(/:\w+/g, 'x1'), stranger = await s.client(null).send(method, url, method === 'GET' ? undefined : {}), wrong = await s.client(null).send(method, url, method === 'GET' ? undefined : {}, {Authorization: 'Bearer ' + '0'.repeat(64)});
+    assert.deepEqual([stranger.status, wrong.status], [401, 401], method + ' ' + path);
+  }
+  const a = await s.client('ayse').keys('openai'), b = await s.client('mehmet').keys('openai');
+  await a.put('/api/memory', {enabled: true});
+  const note = (await a.post('/api/memory', {text: 'SIR-NOT toplantı odası'})).body, project = (await a.post('/api/memory/projects', {name: 'SIR-PROJE'})).body, flow = (await a.post('/api/workflows', {name: 'SIR-AKIS', steps: [{id: 'a', tool: 'ask_model', input: {...target.openai, prompt: 'SIR'}}]})).body;
+  await a.put('/api/files/sir.txt', {text: 'SIR-DOSYA'});
+  const run = (await a.post(`/api/workflows/${flow.id}/runs`, {inputs: {}})).lines.at(-1).done, task = {question: 'SIR-GOREV', lang: 'tr', mode: 'auto', model: target.openai, tools: [], hosts: [], consent: consent('openai')}, plan = (await a.post('/api/tasks/plan', task)).body;
+  const made = (await a.post('/api/tasks', {...task, planId: plan.planId})).lines.at(-1).done;
+  assert.equal(made.status, 'completed');
+  const ids = {'/runs': run.id, '/tasks': made.id, '/workflows': flow.id, '/files': 'sir.txt', '/memory/notes': (note.item ?? note.items.at(-1)).id, '/memory/projects': (project.item ?? project.projects.at(-1)).id, '/tools/servers': 'x1', '/keys': 'gemini'};
+  const before = JSON.stringify([(await a.get('/api/memory')).body, (await a.get('/api/tools')).body.workflows, (await a.get('/api/tasks/' + made.id)).body, (await a.get('/api/files')).body, (await a.get('/api/files/sir.txt')).body]);
+  const sent = s.calls.length;
+  for (const [method, path] of routes) {
+    if (path === '/api/data') continue;
+    const kind = Object.keys(ids).find(k => path.startsWith('/api' + k + '/:')), url = kind ? path.replace(/:\w+/, ids[kind]) : path;
+    for (const body of method === 'GET' ? [undefined] : [{}, {planId: plan.planId}, {paused: true}, {schedule: null}, {text: 'x'}]) {
+      const r = await b.send(method, url, body);
+      assert.doesNotMatch(r.text, /SIR/, method + ' ' + url);
+      assert.ok(r.status < 500, method + ' ' + url + ' ' + r.status);
+    }
+  }
+  await b.delete('/api/data');
+  assert.equal(JSON.stringify([(await a.get('/api/memory')).body, (await a.get('/api/tools')).body.workflows, (await a.get('/api/tasks/' + made.id)).body, (await a.get('/api/files')).body, (await a.get('/api/files/sir.txt')).body]), before);
+  assert.equal(s.calls.length, sent);
+  assert.doesNotMatch(JSON.stringify(s.logs), /SIR|sk-test/);
+});
