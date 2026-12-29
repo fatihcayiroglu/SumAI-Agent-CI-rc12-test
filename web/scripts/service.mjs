@@ -18,6 +18,12 @@ async function endGently() {
   for (let i = 0; i < 100 && (await running(now)).state === 'mine'; i++) await new Promise(ok => { setTimeout(ok, 100); });
   return true;
 }
+/** Whether the service itself answers, and not a window of this program. */
+async function atWork() {
+  if ((await running(now)).state !== 'mine') return false;
+  const r = await fetch(`http://127.0.0.1:${now.port}/api/background`, {headers: {Authorization: 'Bearer ' + now.token}, signal: AbortSignal.timeout(5000)}).then(x => x.json(), () => null);
+  return r?.self === true;
+}
 const WORDS = {service_single_user: 'Birden çok kullanıcı tanımlı; arka plan servisi yalnızca tek kullanıcılı kurulumda vardır.', service_unsupported: 'Bu işletim sistemi desteklenmiyor.', service_no_systemd: 'Bu oturumda systemd kullanıcı servisi yok (ör. bazı WSL ve konteyner kurulumları).', service_failed: 'Sistem servisi kabul etmedi; hiçbir şey kurulmadı.', service_not_installed: 'Servis kurulu değil.'};
 try {
   if (!['install', 'uninstall', 'start', 'stop', 'status'].includes(what) || options.some(o => o !== '--no-autostart')) stop('Kullanım: npm run service -- install [--no-autostart] | uninstall | start | stop | status');
@@ -26,7 +32,7 @@ try {
   const service = backgroundService({config: loadConfig()});
   if (what === 'install') { await endGently(); await service.install({autostart: !options.length}); }
   if (what === 'uninstall') { await endGently(); await service.unregister(); }
-  if (what === 'start') await service.start();
+  if (what === 'start' && !await atWork()) await service.start();
   if (what === 'stop' && !await endGently()) console.log('Çalışan bir servis bulunamadı.');
   const {log, ...s} = await service.status();
   if (!s.supported) console.log(WORDS[/** @type {'service_failed'} */ (s.reason)]);

@@ -28,6 +28,10 @@ try {
   await down();
   command('start');
   await up();
+  // Already at work: a second start leaves the same process running.
+  const {startedAt} = await ask('/background');
+  command('start');
+  assert.equal((await ask('/background')).startedAt, startedAt);
   // From the page itself, which this very service serves.
   assert.equal((await ask('/background', {method: 'DELETE'})).ending, true);
   await down();

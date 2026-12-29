@@ -89,6 +89,8 @@ export function backgroundService({config, self = false, startedAt, platform = p
   /** launchd answers before the old process is gone, and takes nothing of the same name until then. */
   async function bootout() { await run('launchctl', ['bootout', `${domain}/${label}`]); for (let i = 0; i < 80 && await loaded(); i++) await pause(); }
   async function bootstrap() { for (let i = 0; ; i++) { if ((await run('launchctl', ['bootstrap', domain, file])).ok) return; if (i === 8) throw new AppError('service_failed', 500); await pause(); } }
+  /** Always as a new entry: launchd holds back one that ran less than ThrottleInterval ago, so a start soon after a stop would wait. @param {boolean} autostart */
+  async function launch(autostart) { if (await loaded()) await bootout(); await bootstrap(); if (!autostart) await must(run('launchctl', ['kickstart', `${domain}/${label}`])); }
   /** Puts it down without ending this process when this process is the service. */
   async function unregister() {
     if (kind === 'task') { if ((await state()).installed) { if (!self) await run('schtasks', ['/end', '/tn', label]); await must(run('schtasks', ['/delete', '/tn', label, '/f'])); } return; }
@@ -118,20 +120,21 @@ export function backgroundService({config, self = false, startedAt, platform = p
         if (!self) await must(run('schtasks', ['/run', '/tn', label]));
         return;
       }
-      if (kind === 'launchd' && !self && await loaded()) await bootout();
       mkdirSync(dirname(file), {recursive: true});
       writeFileSync(file, kind === 'systemd' ? systemdUnit(spec) : launchAgent(spec), {mode: 0o600});
       try {
         if (kind === 'systemd') { await must(system('daemon-reload')); await must(system(autostart ? 'enable' : 'disable', label)); if (!self) await must(system('restart', label)); }
         // A change made by the service itself counts from the next sign-in; ending itself here would cut the answer off.
-        else if (!self) { await bootstrap(); if (!autostart) await must(run('launchctl', ['kickstart', `${domain}/${label}`])); }
+        else if (!self) await launch(autostart);
       } catch (e) { if (!self) await unregister(); throw e; }
     },
     unregister,
+    /** For a service that is not at work. */
     async start() {
-      if (!(await state()).installed) throw new AppError('service_not_installed', 409);
-      if (kind === 'launchd' && !await loaded()) await bootstrap();
-      await must(kind === 'systemd' ? system('start', label) : kind === 'task' ? run('schtasks', ['/run', '/tn', label]) : run('launchctl', ['kickstart', `${domain}/${label}`]));
+      const {installed, autostart} = await state();
+      if (!installed) throw new AppError('service_not_installed', 409);
+      if (kind === 'launchd') return launch(autostart);
+      await must(kind === 'systemd' ? system('start', label) : run('schtasks', ['/run', '/tn', label]));
     },
   };
 }

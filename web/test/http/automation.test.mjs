@@ -161,6 +161,27 @@ test('RC113: installing, changing and removing the service (FAKE system commands
   t.after(() => shared.close());
   assert.equal((await shared.client('ayse').get('/api/background')).body.error, 'service_single_user');
 });
+test('RC115: macOS: a service that was just stopped starts at once, and a slow removal is waited for (FAKE launchd)', async t => {
+  const home = mkdtempSync(join(tmpdir(), 'sumai-home-')), job = {loaded: false, leaving: 0, ran: false, running: false};
+  t.after(() => rmSync(home, {recursive: true, force: true}));
+  // As the real one: the old entry goes a little later than the answer says, a name is taken once, and an entry that has just run is held back.
+  const run = async (_command, [what, , file]) => {
+    if (what === 'print') { if (job.leaving && !--job.leaving) job.loaded = false; return {ok: job.loaded, out: ''}; }
+    if (what === 'bootout') { Object.assign(job, {leaving: 3, running: false}); return {ok: true, out: ''}; }
+    if (what === 'bootstrap') { if (job.loaded) return {ok: false, out: ''}; job.loaded = true; job.ran = job.running = readFileSync(file, 'utf8').includes('<key>RunAtLoad</key><true/>'); return {ok: true, out: ''}; }
+    if (job.ran || job.leaving) return {ok: false, out: ''};
+    job.ran = job.running = true;
+    return {ok: true, out: ''};
+  };
+  const service = backgroundService({config: loadConfig({SUMAI_DATA_DIR: join(home, 'veri')}), platform: 'darwin', home, run});
+  for (const autostart of [true, false]) {
+    await service.install({autostart});
+    assert.ok(job.running);
+    job.running = false;
+    await service.start();
+    assert.ok(job.running, 'started again: ' + autostart);
+  }
+});
 test('RC113: one process per data folder; the service waits, takes over, tells no token and ends on request', async t => {
   const dir = mkdtempSync(join(tmpdir(), 'sumai-serv-')), let_go = await holdData(dir), port = 20_000 + Math.floor(Math.random() * 20_000);
   t.after(() => rmSync(dir, {recursive: true, force: true, maxRetries: 10}));
