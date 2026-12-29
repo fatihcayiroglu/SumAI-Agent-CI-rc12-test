@@ -19,7 +19,9 @@ const NEGATIVE=/(?:^|[^\p{L}])(?:not|no|never|none|cannot|can['’]t|don['’]t|
 const HEDGE=/(?:^|[^\p{L}])(?:may|might|perhaps|possibly|probably|likely|roughly|about|approximately|around|unsure|i think|belki|muhtemelen|olabilir|galiba|sanırım|yaklaşık|tahminen|emin değilim)(?![\p{L}])/iu;
 const OPPOSITES=[['artar','azalır'],['arttı','azaldı'],['artış','azalış'],['increase','decrease'],['increases','decreases'],['increased','decreased'],['rises','falls'],['rose','fell'],['doğru','yanlış'],['true','false'],['correct','incorrect'],['before','after'],['büyük','küçük'],['larger','smaller'],['greater','less'],['more','less'],['daha fazla','daha az'],['yüksek','düşük'],['high','low'],['higher','lower'],['safe','unsafe'],['güvenli','güvensiz'],['mümkün','imkansız'],['possible','impossible'],['legal','illegal'],['yasal','yasadışı'],['sıcak','soğuk'],['hızlı','yavaş'],['faster','slower'],['first','last'],['ilk','son'],['kuzey','güney'],['north','south'],['doğu','batı'],['east','west'],['always','never'],['her zaman','hiçbir zaman']];
 const lower=s=>s.replace(/İ/g,'i').replace(/I(?=[^\p{Lu}]*[ıöüşğç])/gu,'ı').toLowerCase();
-const has=(text,word)=>new RegExp('(?:^|[^\\p{L}])'+word+'(?![\\p{L}])','u').test(text);
+const PAIRS=OPPOSITES.map(pair=>pair.map(word=>new RegExp('(?:^|[^\\p{L}])'+word+'(?![\\p{L}])','u')));
+// Which side of each pair of opposites a claim is on: 1, 2, or 0 for neither or both. Read once per claim.
+const sides=c=>c.sides??=PAIRS.map(([p,q])=>{const x=p.test(c.low),y=q.test(c.low);return x===y?0:x?1:2;});
 
 // Every reading of a written number: "1.250" is 1250 in Turkish and 1.25 in English.
 export function readings(raw){
@@ -180,7 +182,7 @@ function relation(a,b){
     if(content>=.6&&contentA.size>=2&&onlyA.size&&onlyB.size&&onlyA.size===onlyB.size&&!kinds.length)kinds.push('factual');
   }
   if(all>=.6&&a.negative!==b.negative)kinds.push('logical');
-  else if(all>=.5&&a.negative===b.negative&&OPPOSITES.some(([p,q])=>has(a.low,p)&&!has(a.low,q)&&has(b.low,q)&&!has(b.low,p)||has(a.low,q)&&!has(a.low,p)&&has(b.low,p)&&!has(b.low,q)))kinds.push('logical');
+  else if(all>=.5&&a.negative===b.negative&&sides(a).some((x,i)=>x+sides(b)[i]===3))kinds.push('logical');
   return {similarity,kinds,same:!kinds.length&&all>=.6};
 }
 function input(raw){

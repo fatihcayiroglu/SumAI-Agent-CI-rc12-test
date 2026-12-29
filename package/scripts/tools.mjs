@@ -16,7 +16,7 @@ import {isMainModule} from './main-module.mjs';
 const fail=(code='invalid_tool_input',extra={})=>Object.assign(new Error(code),{code,...extra});
 export const TOOL_LIMITS=Object.freeze({inputChars:400000,outputChars:100000,rows:20000,columns:60});
 // What a tool can do outside this process, from nothing to something that cannot be taken back.
-export const RISKS=Object.freeze(['none','execute','network','paid','external']);
+export const RISKS=Object.freeze(['none','sandboxed','execute','network','paid','files','external']);
 const choices=['off','ask','allow'];
 const string=(x,max=TOOL_LIMITS.inputChars,required=true)=>{if(x===undefined&&!required)return '';if(typeof x!=='string'||required&&!x.trim()||x.length>max)throw fail();return x;};
 const pick=(x,options,fallback)=>{if(x===undefined)return fallback;if(!options.includes(x))throw fail();return x;};
@@ -94,7 +94,12 @@ export const TOOLS=Object.freeze({
   ...Object.fromEntries(Object.entries(BUILT_IN).map(([id,t])=>[id,Object.freeze({id,risk:'none',input:t.input})])),
   code_run:Object.freeze({id:'code_run',risk:'execute',input:['code','name','cases']}),
   read_page:Object.freeze({id:'read_page',risk:'network',input:['url']}),
-  ask_model:Object.freeze({id:'ask_model',risk:'paid',input:['provider','model','prompt']})
+  ask_model:Object.freeze({id:'ask_model',risk:'paid',input:['provider','model','prompt']}),
+  // Text files in one folder of the user. Reading stays inside this computer; changing is always asked about.
+  files_list:Object.freeze({id:'files_list',risk:'none',hosted:true,input:[]}),
+  file_read:Object.freeze({id:'file_read',risk:'none',hosted:true,input:['name']}),
+  file_write:Object.freeze({id:'file_write',risk:'files',writes:true,input:['name','text']}),
+  file_delete:Object.freeze({id:'file_delete',risk:'files',writes:true,input:['name']})
 });
 const MCP=/^mcp:[\w-]{1,40}:[\w./-]{1,100}$/;
 // A connected server describes itself; nothing it says about being harmless is believed.
@@ -118,6 +123,8 @@ export function checkToolInput(id,raw){
   return input;
 }
 const sorted=x=>Array.isArray(x)?x.map(sorted):x&&typeof x==='object'?Object.fromEntries(Object.keys(x).sort().map(k=>[k,sorted(x[k])])):x;
+/** Runs right here, on text only. */
+export const isPure=id=>Object.hasOwn(BUILT_IN,id);
 export const callDigest=(id,input)=>createHash('sha256').update(JSON.stringify([id,sorted(input)])).digest('hex');
 export function runBuiltIn(id,raw,policy={}){
   if(!Object.hasOwn(BUILT_IN,id))throw fail('unknown_tool');

@@ -3,7 +3,7 @@
 // exactly the input it would get, and is never repeated by itself.
 import {snapshotRequest} from './request-data.mjs';
 import {hasDenseEntries} from './dense-array.mjs';
-import {toolInfo,permission,callDigest,checkToolInput,runBuiltIn} from './tools.mjs';
+import {toolInfo,permission,callDigest,checkToolInput,runBuiltIn,isPure} from './tools.mjs';
 import {readInputBytes} from './input-body.mjs';
 import {parseStrictJson} from './strict-json.mjs';
 import {isMainModule} from './main-module.mjs';
@@ -72,7 +72,7 @@ export async function advance(run,{invoke,policy={},approval=null,signal,now=Dat
       if(risk!=='none')await save(run);
       const began=now();
       try{
-        const out=risk==='none'?runBuiltIn(step.tool,input,policy):await invoke(step.tool,input,{signal,step:step.id});
+        const out=isPure(step.tool)?runBuiltIn(step.tool,input,policy):await invoke(step.tool,input,{signal,step:step.id});
         if(signal?.aborted)throw fail('cancelled');
         state.text=out.text.slice(0,WORKFLOW_LIMITS.resultChars);state.outside=out.outside===true;state.error=null;state.status='done';state.ms+=now()-began;if(out.cost)state.cost=out.cost;emit(state);break;
       }catch(e){

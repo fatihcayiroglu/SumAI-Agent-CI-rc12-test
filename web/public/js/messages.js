@@ -1,4 +1,5 @@
 // @ts-check
+import {callsView} from './tasks.js';
 import {el, $, ask, copyText, icon} from './dom.js';
 import {t} from './i18n.js';
 import {api, explain} from './api.js';
@@ -60,7 +61,7 @@ export function showUser(text, imageUrl) {
   if (imageUrl) bubble.prepend(el('img', {class: 'msg-img', src: imageUrl, alt: ''}));
   return add('user', bubble);
 }
-export const showTyping = () => add('ai', el('div', {class: 'bubble'}, el('div', {class: 'typing', role: 'status', 'aria-label': t('connecting')}, el('span'), el('span'), el('span'))));
+export const showTyping = () => add('ai', el('div', {class: 'bubble'}, el('div', {class: 'typing', role: 'status', 'aria-label': t('connecting')}, el('span'), el('span'), el('span')), el('div', {class: 'hint', id: 'typingText'})));
 
 /** @param {unknown} error */
 export function showError(error) {
@@ -198,7 +199,7 @@ function compare(out, question, choose) {
 export const metaOf = out => {
   const r = out.results?.find((/** @type {any} */ x) => sameModel(x, out.answer)) ?? out;
   return {provider: out.answer.provider, model: out.answer.model, latencyMs: r.latencyMs, inputTokens: r.inputTokens, outputTokens: r.outputTokens, reasoningTokens: r.reasoningTokens ?? null, completion: r.completion, local: r.local ?? false, receipt: r.receipt ?? null,
-    observedUsd: out.cost.observedUsd, estimatedUsd: out.cost.estimatedUsd, cached: out.cached === true, models: out.results?.filter((/** @type {any} */ x) => x.status !== 'not_called').length ?? 1, task: out.routing?.task ?? 'analysis', difficulty: out.routing?.difficulty ?? 'standard'};
+    observedUsd: out.cost.observedUsd, estimatedUsd: out.cost.estimatedUsd, cached: out.cached === true, models: out.results?.filter((/** @type {any} */ x) => x.status !== 'not_called').length ?? 1, ...(out.task ? {tools: {rounds: out.task.used.rounds, calls: out.task.used.calls}} : {}), task: out.routing?.task ?? 'analysis', difficulty: out.routing?.difficulty ?? 'standard'};
 };
 /** @param {string} text @param {any} [meta] @param {{out: any, question: string, turn: import('./state.js').Turn}} [live] @param {string} [asked] the question of a saved answer */
 export function showAnswer(text, meta, live, asked = '') {
@@ -216,11 +217,12 @@ export function showAnswer(text, meta, live, asked = '') {
   head();
   /** @type {HTMLElement[]} */
   const parts = [bubble, el('div', {class: 'msg-meta'}, badge, meta.cached && el('span', {class: 'cached-badge'}, t('cached')), voteBox, copy), metrics(meta), trustBox];
+  if (meta.tools) parts.push(el('div', {class: 'hint'}, t('taskUsed', meta.tools)));
   if (live) {
     const {out, question, turn} = live;
     if (out.results?.length > 1) parts.push(el('div', {class: 'race-bar'}, ...out.results.filter((/** @type {any} */ r) => r.latencyMs !== null).map((/** @type {any} */ r) =>
       el('span', {class: 'race-item'}, el('span', {class: 'race-dot provider-dot ' + r.provider}), el('span', {class: sameModel(r, meta) ? 'race-winner' : ''}, `${modelLabel(r)} ${t('sec', {v: seconds(r.latencyMs)})}${r.status === 'error' ? ' · ' + ending(r) : ''}`)))));
-    parts.push(why(out));
+    if (out.task) parts.push(callsView(out.task), el('div', {class: 'hint'}, t('taskAnswerNote'))); else parts.push(why(out));
     if (out.remember?.length) parts.push(offer(out.remember));
     if (out.results?.length > 1) parts.push(compare(out, question, r => {
       turn.content = current = r.text;
@@ -239,7 +241,7 @@ export function showAnswer(text, meta, live, asked = '') {
 export function showNoAnswer(out, question, choose) {
   const first = out.results?.find((/** @type {any} */ r) => r.status === 'error');
   const text = out.results ? t('noAnswer') + (first && out.results.length === 1 ? ' ' + failure(first) : '') : failure(out);
-  return add('ai', el('div', {class: 'bubble', role: 'alert'}, el('p', null, icon('alert'), ' ' + text)), ...(out.results ? [compare({...out, answer: null}, question, choose)] : []));
+  return add('ai', el('div', {class: 'bubble', role: 'alert'}, el('p', null, icon('alert'), ' ' + text)), ...(out.task ? [callsView(out.task)] : []), ...(out.results ? [compare({...out, answer: null}, question, choose)] : []));
 }
 export function showStopped() { return add('ai', el('div', {class: 'bubble', role: 'status'}, el('p', null, t('stopped')))); }
 /** @param {import('./state.js').Turn[]} history */

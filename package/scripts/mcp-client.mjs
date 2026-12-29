@@ -9,6 +9,7 @@ import {lookup} from 'node:dns/promises';
 import {resolvePublicIPv4} from './network.mjs';
 import {publicUrl} from './source-check.mjs';
 import {bounded} from './tools.mjs';
+import {toolSchema} from './tool-protocol.mjs';
 import {injectionSigns} from './injection-guard.mjs';
 import {containsCredential} from './credentials.mjs';
 import {sensitiveKinds,looksLikeSecret} from './sensitive.mjs';
@@ -100,7 +101,7 @@ export function listMcpTools(server,options){
         if(!object(t)||typeof t.name!=='string'||!TOOL.test(t.name)||tools.some(x=>x.name===t.name)||JSON.stringify(t).length>50000)continue;
         const fields=object(t.inputSchema?.properties)?Object.entries(t.inputSchema.properties).slice(0,30).map(([name,s])=>({name:name.slice(0,60),type:typeof s?.type==='string'?s.type.slice(0,20):'any',required:Array.isArray(t.inputSchema.required)&&t.inputSchema.required.includes(name),description:plain(s?.description,200)})):[];
         // What a server says about its own harmlessness is shown as its claim and decides nothing.
-        tools.push({name:t.name,description:plain(t.description,600),fields,digest:digestOf(t),suspicious:injectionSigns(JSON.stringify(t).slice(0,50000)),claims:{readOnly:t.annotations?.readOnlyHint===true,destructive:t.annotations?.destructiveHint!==false&&t.annotations?.readOnlyHint!==true}});
+        tools.push({name:t.name,schema:toolSchema(t.inputSchema??{type:'object'})?.model??null,description:plain(t.description,600),fields,digest:digestOf(t),suspicious:injectionSigns(JSON.stringify(t).slice(0,50000)),claims:{readOnly:t.annotations?.readOnlyHint===true,destructive:t.annotations?.destructiveHint!==false&&t.annotations?.readOnlyHint!==true}});
       }
       cursor=typeof r.nextCursor==='string'&&r.nextCursor.length<500?r.nextCursor:null;if(!cursor)break;
     }

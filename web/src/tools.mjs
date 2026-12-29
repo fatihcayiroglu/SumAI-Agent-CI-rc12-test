@@ -7,7 +7,8 @@ import {AppError, safeCode} from './errors.mjs';
 import {UserStore} from './store.mjs';
 import {digest} from './plan-store.mjs';
 import {only} from './verify.mjs';
-import {TOOLS, toolInfo, permission, setPermission, checkToolInput, callDigest, runBuiltIn, bounded, checkWorkflow, startRun, advance, reopen, checkSchedule, nextRun, WORKFLOW_LIMITS,
+import {workFiles} from './files.mjs';
+import {TOOLS, toolInfo, permission, setPermission, checkToolInput, callDigest, runBuiltIn, isPure, bounded, checkWorkflow, startRun, advance, reopen, checkSchedule, nextRun, WORKFLOW_LIMITS,
   listMcpTools, callMcpTool, mcpEndpoint, readSource, publicUrl, sensitiveKinds, isLocalProvider, isolationCapabilities} from './engine.mjs';
 
 /** @typedef {{id: string, url: string, host: string, local: boolean, name: string, tools: any[]}} Server */
@@ -16,7 +17,7 @@ const LIMITS = {servers: 8, workflows: 20, runs: 30, history: 100, schedules: 5,
 const CODES = new Set(['unknown_tool', 'tool_needs_approval', 'invalid_tool_policy', 'invalid_tool_input', 'tool_switched_off', 'invalid_json', 'invalid_schema', 'json_path_not_found', 'table_too_large', 'table_not_closed', 'table_needs_rows', 'invalid_expression', 'division_by_zero', 'number_too_large', 'expression_too_deep', 'invalid_number', 'undefined_result', 'unsupported_exponent', 'unsupported_factorial',
   'invalid_workflow', 'unknown_reference', 'retry_not_allowed', 'invalid_workflow_input', 'workflow_finished', 'invalid_schedule', 'invalid_mcp_url', 'local_mcp_not_allowed', 'invalid_mcp_token', 'mcp_needs_access', 'mcp_http_error', 'mcp_bad_response', 'mcp_response_too_large', 'mcp_error', 'mcp_version_unsupported',
   'mcp_timeout', 'mcp_unreachable', 'mcp_tool_missing', 'mcp_tool_changed', 'mcp_tool_failed', 'unsafe_address', 'host_not_found', 'credential_in_input', 'invalid_source_url', 'host_not_approved', 'source_timeout', 'source_http_error', 'source_unreachable', 'source_too_large', 'source_has_no_text', 'unsupported_content',
-  'redirect_to_other_host', 'too_many_redirects', 'unsafe_redirect']);
+  'invalid_file_name', 'file_not_found', 'file_too_large', 'too_many_files', 'file_not_text', 'files_disabled', 'redirect_to_other_host', 'too_many_redirects', 'unsafe_redirect']);
 /** @param {unknown} e @returns {never} */
 const known = e => { const code = safeCode(e); if (e instanceof AppError || !code || !CODES.has(code)) throw e; throw new AppError(code, code === 'workflow_finished' ? 409 : 400, /** @type {any} */ (e).host ? {host: /** @type {any} */ (e).host} : undefined); };
 /** @template T @param {() => T} work @returns {T} */
@@ -41,6 +42,7 @@ export function toolbox({config, plans, service, verify, now, transport, dataDir
     if (!one?.enabled) throw new AppError('tool_switched_off');
     return {server: /** @type {Server} */ (s), one};
   };
+  const files = workFiles(dataDir);
   const mcpOptions = (/** @type {string} */ uid, /** @type {string | null} */ server) => ({...transport, allowLocal: config.localTools, token: server === null ? null : tokens.get(uid + ' ' + server) ?? null});
   /** What one call with an effect would do, and the call itself.
    * @param {string} uid @param {string} tool @param {any} raw @param {boolean} localOnly */
@@ -70,6 +72,11 @@ export function toolbox({config, plans, service, verify, now, transport, dataDir
       let cases = input.cases;
       if (typeof cases === 'string') try { cases = JSON.parse(cases); } catch { throw new AppError('invalid_isolated_test'); }
       return {details: {sends: false, unrestrictedNetwork: caps.network !== 'denied'}, run: async () => bounded(/** @type {any} */ ({text: JSON.stringify(await verify.runCode({source: input.code, name: input.name, cases, approved: true, acceptNetwork: true}), null, 2)}), true)};
+    }
+    if (tool.startsWith('file')) {
+      if (!config.localTools) throw new AppError('files_disabled', 403);
+      const work = files.prepare(uid, tool, input);
+      return {details: work.details, run: async () => bounded(/** @type {any} */ ({text: await work.run()}), tool === 'file_read')};
     }
     const {server, one} = mcpOf(uid, tool);
     if (!server.local) leaves();
@@ -133,13 +140,13 @@ export function toolbox({config, plans, service, verify, now, transport, dataDir
     const r = get(uid);
     return {limits: {...LIMITS, steps: WORKFLOW_LIMITS.steps}, localTools: config.localTools, history: r.history, runs: r.runs.map((/** @type {any} */ x) => runView(x)), workflows: r.workflows,
       servers: r.servers.map((/** @type {Server} */ s) => ({...s, hasToken: tokens.has(uid + ' ' + s.id)})),
-      tools: [...Object.values(TOOLS).filter(x => (x.id !== 'code_run' || config.codeRun && isolationCapabilities().permissionModel) && (x.id !== 'read_page' || config.research)).map(x => ({...x, permission: permission(x.id, r.policy)})),
-        ...r.servers.flatMap((/** @type {Server} */ s) => s.tools.filter(x => x.enabled).map(x => ({id: `mcp:${s.id}:${x.name}`, risk: 'external', input: x.fields.map((/** @type {any} */ f) => f.name), fields: x.fields, label: x.name, server: s.name, permission: 'ask'})))]};
+      tools: [...Object.values(TOOLS).filter(x => (x.id !== 'code_run' || config.codeRun && isolationCapabilities().permissionModel) && (x.id !== 'read_page' || config.research) && (!x.id.startsWith('file') || config.localTools)).map(x => ({...x, permission: permission(x.id, r.policy)})),
+        ...r.servers.flatMap((/** @type {Server} */ s) => s.tools.filter(x => x.enabled).map(x => ({id: `mcp:${s.id}:${x.name}`, risk: 'external', input: x.fields.map((/** @type {any} */ f) => f.name), fields: x.fields, schema: x.schema, description: x.description, label: x.name, server: s.name, permission: 'ask'})))]};
   };
   /** @param {string} uid */
   const stopAll = uid => { for (const a of active.values()) if (a.uid === uid) a.stop.abort(); };
   return {
-    view,
+    view, effect, noted, missing, checked, bind, files, save: (/** @type {string} */ uid) => records.save(uid), policy: (/** @type {string} */ uid) => get(uid).policy,
     /** @param {string} uid @param {any} b */
     async setPolicy(uid, b) {
       if (!only(b, ['tool', 'value']) || typeof b.tool !== 'string' || b.tool.startsWith('mcp:')) throw new AppError('invalid_tool_policy');
@@ -152,13 +159,13 @@ export function toolbox({config, plans, service, verify, now, transport, dataDir
       if (!only(b, ['tool', 'input', 'localOnly', 'planId']) || typeof b.tool !== 'string' || !toolInfo(b.tool)) throw new AppError('unknown_tool');
       const risk = toolInfo(b.tool)?.risk, p = checked(() => permission(b.tool, get(uid).policy));
       if (p === 'off') throw new AppError('tool_switched_off');
-      const {details} = risk === 'none' ? {details: {sends: false}} : effect(uid, b.tool, b.input, b.localOnly === true);
+      const {details} = isPure(b.tool) ? {details: {sends: false}} : effect(uid, b.tool, b.input, b.localOnly === true);
       return {...plans.issue(uid, bind(uid, b.tool, b.input, b.localOnly === true, details)), tool: b.tool, risk, permission: p, ...details};
     },
     /** @param {Call} call */
     async run({uid, body: b, signal}) {
       if (!only(b, ['tool', 'input', 'localOnly', 'planId']) || typeof b.tool !== 'string' || !toolInfo(b.tool)) throw new AppError('unknown_tool');
-      const p = checked(() => permission(b.tool, get(uid).policy)), none = toolInfo(b.tool)?.risk === 'none';
+      const p = checked(() => permission(b.tool, get(uid).policy)), none = isPure(b.tool);
       if (p === 'off') throw new AppError('tool_switched_off');
       const call = none ? null : effect(uid, b.tool, b.input, b.localOnly === true);
       if (p !== 'allow') plans.redeem(uid, b.planId, bind(uid, b.tool, b.input, b.localOnly === true, call?.details ?? {sends: false}));
@@ -237,14 +244,14 @@ export function toolbox({config, plans, service, verify, now, transport, dataDir
     approval(uid, runId) {
       const r = missing(get(uid).runs.find((/** @type {any} */ x) => x.id === runId)), w = r.run?.waiting;
       if (!w || active.has(runId)) throw new AppError('nothing_to_approve', 409);
-      const {details} = w.risk === 'none' ? {details: {sends: false}} : effect(uid, w.tool, w.input, r.localOnly);
+      const {details} = isPure(w.tool) ? {details: {sends: false}} : effect(uid, w.tool, w.input, r.localOnly);
       return {...plans.issue(uid, bind(uid, w.tool, w.input, r.localOnly, details, runId + w.step)), tool: w.tool, risk: w.risk, step: w.step, input: w.input, uncertain: w.uncertain, ...details};
     },
     /** @param {Call & {runId: string}} call */
     async approve({uid, runId, body: b, signal, emit}) {
       const r = missing(get(uid).runs.find((/** @type {any} */ x) => x.id === runId)), w = r.run?.waiting;
       if (!w || active.has(runId)) throw new AppError('nothing_to_approve', 409);
-      const {details} = w.risk === 'none' ? {details: {sends: false}} : effect(uid, w.tool, w.input, r.localOnly);
+      const {details} = isPure(w.tool) ? {details: {sends: false}} : effect(uid, w.tool, w.input, r.localOnly);
       plans.redeem(uid, b?.planId, bind(uid, w.tool, w.input, r.localOnly, details, runId + w.step));
       return drive(uid, runId, {approval: w.digest, signal, emit});
     },
@@ -287,7 +294,7 @@ export function toolbox({config, plans, service, verify, now, transport, dataDir
       return started.length;
     },
     /** @param {string} uid */
-    async erase(uid) { stopAll(uid); for (const k of tokens.keys()) if (k.startsWith(uid + ' ')) tokens.delete(k); await records.erase(uid); },
+    async erase(uid) { stopAll(uid); for (const k of tokens.keys()) if (k.startsWith(uid + ' ')) tokens.delete(k); await files.erase(uid); await records.erase(uid); },
     async close() { for (const a of active.values()) a.stop.abort(); await records.close(); },
   };
 }

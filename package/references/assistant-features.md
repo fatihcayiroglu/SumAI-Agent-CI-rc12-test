@@ -168,7 +168,25 @@ embeddings and calls no model. Standard input is one operation:
 - From the command line a workflow ends at the first such step with `waiting_approval` and shows its input. The person's
   agent may do that step with its own tools after asking. The web app runs them itself after a click.
 - Tool servers (MCP over HTTP), saved workflows, the timetable and the history exist only in the web app. Local MCP programs
-  (stdio) are not supported, because starting one runs a command on the computer. Models do not call tools by themselves.
+  (stdio) are not supported, because starting one runs a command on the computer.
+
+## RC111 — tasks in which a model chooses its tools
+
+Web app only (`scripts/autonomy.mjs`, `scripts/tool-protocol.mjs` are the engine). The person picks the model, the tools,
+the sites, the limits and one of three modes: off, ask every time, automatic. The plan shows the highest estimated cost.
+
+- Function calling is sent in the form of OpenAI and compatible services, Anthropic, Gemini and Ollama. A model without it
+  uses a strict written JSON form; text around that JSON is an answer, never a call.
+- Every call is checked: known tool, complete arguments, schema, not repeated, inside the limits. Wrong calls are explained to
+  the model and run nothing. The last allowed round forbids tools, so that it ends with an answer.
+- Automatic mode covers only tools without an effect and pages on sites named beforehand. Changing files, running code, paid
+  calls, outside servers and other sites wait for a yes to exactly the shown call. Nothing a model or a page says changes this.
+- Limits for a whole task, helpers included: 12 model calls, 40 tool calls, time, output tokens and cost. An unknown price
+  counts as too high. Helpers (up to 3 at once) cannot use tools that need an approval.
+- After a crash an unfinished effect is reported as unknown and asked about again; it is never repeated by itself.
+- File tools see one folder per user with plain file names. They exist only where local tools are switched on.
+
+A tool's result is exact only as far as the tool is; the model's reading of it is not verified.
 
 ## RC110 — what this copy can and cannot do
 

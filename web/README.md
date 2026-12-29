@@ -1,6 +1,6 @@
 # SumAI Agent — web arayüzü
 
-SumAI Agent'ı tarayıcıdan kullanmak için küçük bir sunucu ve sayfa. Motor bu depodaki [`../package`](../package) klasörüdür (1.0-rc110): kopyası çıkarılmaz, değiştirilmez ve yalnızca [`src/engine.mjs`](src/engine.mjs) üzerinden kullanılır. `package/` ve `agensi/` bu klasöre bağımlı değildir.
+SumAI Agent'ı tarayıcıdan kullanmak için küçük bir sunucu ve sayfa. Motor bu depodaki [`../package`](../package) klasörüdür (1.0-rc111): kopyası çıkarılmaz, değiştirilmez ve yalnızca [`src/engine.mjs`](src/engine.mjs) üzerinden kullanılır. `package/` ve `agensi/` bu klasöre bağımlı değildir.
 
 ## Başlatma
 
@@ -29,6 +29,7 @@ Sunucuyu elle çalıştırmak için `npm ci && npm start` yeterlidir: `Open http
 - **Tercihler:** oylarından yerel bir sıralama çıkarır; doğruluk ölçümüne karışmaz, kapatılıp silinebilir.
 - **Hafıza:** kapalı başlar. Notlar proje ve sohbete göre ayrılır; görülebilir, düzeltilebilir, dışa aktarılabilir. Şifre ve kart numarası gibi bilgiler reddedilir.
 - **Araçlar ve iş akışları:** hesap, tablo, JSON, metin ve kod araçları dışarıya veri göndermez. Sayfa okuma, modele sorma, kod çalıştırma ve MCP sunucuları her seferinde içeriği gösterip onay ister. İş akışları kaydedilir ve zamanlanır; zamanlama onay yerine geçmez.
+- **Araç kullanan görevler:** bir model, seçtiğin araçları kendisi çağırıp sonuçlarla cevap yazar (kapalı, her seferinde onaylı veya otomatik). Otomatik modda da dosya değiştirme, kod çalıştırma, ücretli çağrı, dış sunucular ve adını vermediğin siteler ayrıca sorulur. Çağrı, araç, süre, token ve maliyet sınırlıdır; her çağrı ve sonucu görülebilir.
 - Karşılaştırma, bağımsız değerlendirme, PDF/DOCX/PPTX/TXT ve resim, Türkçe/İngilizce, koyu/açık tema, 320 pikselden 8K'ya kadar ekranlar. Cevaplardaki tablo, liste, kod ve LaTeX formülleri ([KaTeX](https://katex.org), bu sunucudan) güvenli biçimde gösterilir; HTML hiçbir zaman çalıştırılmaz. Sayfa kendi sunucusu dışında hiçbir adrese bağlanmaz.
 
 ## Birden çok kullanıcı
@@ -54,7 +55,7 @@ Testlerdeki sağlayıcı cevapları **sahtedir**; gerçek sağlayıcılarla çal
 - Resim analizi yalnızca Gemini ile yapılır, çünkü motor metin içindir. Bütçe sınırı açıkken resim gönderilmez.
 - `config/pricing.json` içindeki fiyatlar 90 gün sonra “bilinmiyor” sayılır; dosyayı düzenli gözden geçir.
 - “Cevap başına en fazla token” en çok 2048 olabilir (motorun sınırı). Uzun düşünen modeller bu sınıra cevap yazmadan ulaşabilir; o durumda sayfa bunu söyler. xAI modellerinde düşünme bu sınıra girmez, bu yüzden gerçek maliyet tahmini aşabilir.
-- Modeller araçları kendiliğinden çağıramaz; araçları kullanıcı veya onun kaydettiği iş akışı çalıştırır. MCP yalnızca HTTP üzerinden desteklenir; bilgisayarda program başlatan (stdio) sunucular desteklenmez.
+- Yerel MCP programları (stdio) bu sürümde desteklenmez; MCP yalnızca HTTP üzerinden çalışır.
 - Zamanlanmış işler yalnızca sunucu açıkken çalışır; bir saatten çok geciken iş atlanır ve listede gösterilir.
 - Kod çalıştırma Node.js izin modelini kullanır. Bu sürümlerin bir kısmı ağ erişimini kapatamaz; sayfa bunu onaydan önce söyler.
 - Kaynak eşleştirme metin benzerliğine dayanır. “Kaynakta var” o metnin kaynakta geçtiğini söyler, bilginin doğru olduğunu değil.

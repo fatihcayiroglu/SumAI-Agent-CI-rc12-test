@@ -10,6 +10,7 @@ import {usd, seconds, when} from './format.js';
 /** @typedef {{id: string, risk: string, input: string[], permission: string, label?: string, server?: string, fields?: {name: string, type: string, required: boolean, description: string}[]}} Tool */
 export const toolName = (/** @type {string} */ id, /** @type {Tool[]} */ tools = []) => has('tool.' + id) ? t('tool.' + id) : tools.find(x => x.id === id)?.label ?? id.split(':').at(-1) ?? id;
 export const toolProblem = (/** @type {unknown} */ e) => explain(e, id => id);
+const fieldName = (/** @type {string} */ tool, /** @type {string} */ name) => t('toolField.' + (name === 'name' && tool.startsWith('file') ? 'file' : name));
 const LONG = new Set(['text', 'before', 'after', 'code', 'cases', 'prompt', 'schema']), FILES = new Set(['text', 'before', 'after']);
 const OPTIONS = {output: ['summary', 'markdown', 'json']}, OPTIONAL = new Set(['path', 'schema', 'find', 'separator', 'output']);
 const blank = () => ({tool: 'calculate', input: /** @type {Record<string, any>} */ ({}), result: /** @type {any} */ (null), url: ''});
@@ -51,7 +52,7 @@ export function toolFields(tool, input, references = false) {
   return tool.input.filter(x => x !== 'separator').map(text);
   /** @param {string} name */
   function text(name) {
-    const label = t('toolField.' + name) + (OPTIONAL.has(name) ? ` (${t('optional')})` : '');
+    const label = fieldName(tool.id, name) + (OPTIONAL.has(name) ? ` (${t('optional')})` : '');
     if (name === 'output') { const pick = choose(OPTIONS.output.map(v => ({value: v, label: t('toolOutput.' + v)})), input.output ?? 'summary', {onchange: () => { input.output = pick.value; }}); return field(label, pick); }
     const set = () => { if (c.value) input[name] = c.value; else delete input[name]; };
     const props = {value: input[name] ?? '', name: 'tool-' + name, oninput: set, ...(name === 'cases' ? {placeholder: '[{"args":[2,3],"expected":5}]'} : {})};
@@ -61,7 +62,7 @@ export function toolFields(tool, input, references = false) {
 }
 /** Shows exactly what would leave or happen. @param {any} plan @param {any} input @param {Tool[]} tools @returns {Promise<boolean>} */
 export async function approve(plan, input, tools) {
-  const shown = Object.entries(input).filter(([k]) => plan.tool !== 'ask_model' || k === 'prompt').map(([k, v]) => `${has('toolField.' + k) && !plan.tool.startsWith('mcp:') ? t('toolField.' + k) : k}: ${typeof v === 'string' ? v : JSON.stringify(v, null, 2)}`).join('\n\n'), facts = [
+  const shown = Object.entries(input).filter(([k]) => plan.tool !== 'ask_model' || k === 'prompt').map(([k, v]) => `${has('toolField.' + k) && !plan.tool.startsWith('mcp:') ? fieldName(plan.tool, k) : k}: ${typeof v === 'string' ? v : JSON.stringify(v, null, 2)}`).join('\n\n'), facts = [
     plan.provider && `${t('toolField.model')}: ${modelLabel(plan)}`, plan.host && t('toolGoesTo', {host: plan.host}), plan.risk === 'paid' && (plan.sends ? t('toolCost', {cost: usd(plan.estimatedUsd)}) : t('toolFreeLocal')),
     plan.unrestrictedNetwork && t('toolCodeNetwork'), plan.uncertain && t('toolUncertain')].filter(Boolean);
   return await ask({title: t('toolApprove', {tool: toolName(plan.tool, tools)}), wide: shown.length > 400, small: shown.length <= 400,
@@ -82,7 +83,17 @@ export async function toolsTab({hooks, redraw}) {
   if (!usable.some(x => x.id === kept.tool)) Object.assign(kept, {tool: usable[0]?.id ?? '', input: {}, result: null});
   const act = async (/** @type {() => Promise<any>} */ work) => { try { await work(); } catch (e) { toast(toolProblem(e)); } redraw(); };
   let history = historyPart();
-  return [runPart(), policyPart(), serverPart(), history];
+  return [runPart(), policyPart(), d.localTools && filePart(), serverPart(), history];
+
+  function filePart() {
+    const list = el('div'), show = (/** @type {any} */ r) => list.replaceChildren(...(r.files.length ? r.files.map((/** @type {any} */ f) => el('div', {class: 'note', dataset: {file: f.name}}, el('div', {class: 'note-text'}, f.name), el('div', {class: 'hint'}, `${Math.ceil(f.bytes / 1024)} KB · ${when(f.changedAt)}`), el('div', {class: 'note-actions'},
+      el('button', {class: 'link-btn', type: 'button', onclick: () => act2(async () => { const x = await api('GET', '/api/files/' + encodeURIComponent(f.name)); await ask({title: f.name, wide: true, small: false, body: [resultView(x.text)], actions: [{label: t('close'), value: ''}]}); })}, t('workFileOpen')),
+      el('button', {class: 'link-btn danger', type: 'button', onclick: () => act2(async () => { if (await ask({title: t('delete'), body: [f.name], actions: [{label: t('cancel'), value: ''}, {label: t('delete'), value: 'yes', kind: 'danger'}]}) === 'yes') show(await api('DELETE', '/api/files/' + encodeURIComponent(f.name))); })}, t('delete'))))) : [el('div', {class: 'hint'}, t('workFilesEmpty'))]));
+    const act2 = async (/** @type {() => Promise<any>} */ work) => { try { await work(); } catch (e) { toast(toolProblem(e)); } };
+    act2(async () => show(await api('GET', '/api/files')));
+    const file = el('input', {type: 'file', accept: 'text/*,.csv,.json,.md,.txt', hidden: true, onchange: () => act2(async () => { const f = file.files?.[0]; if (f) show(await api('PUT', '/api/files/' + encodeURIComponent(f.name), {text: await f.text()})); file.value = ''; })});
+    return group(t('workFiles'), t('workFilesHint'), list, file, el('div', {class: 'actions'}, el('button', {class: 'btn', type: 'button', onclick: () => file.click()}, t('workFileAdd'))));
+  }
 
   function runPart() {
     const tool = usable.find(x => x.id === kept.tool), status = el('div', {class: 'hint', role: 'status'}), out = el('div', {id: 'toolOut'});

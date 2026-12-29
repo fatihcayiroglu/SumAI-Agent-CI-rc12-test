@@ -1,7 +1,7 @@
 // @ts-check
 import {createHmac, randomBytes} from 'node:crypto';
 import {AppError} from './errors.mjs';
-import {race, keyRejected, failureCategory, judge, judgePlanDetails, cloudFetch, readResponseBytes, parseStrictJson, containsCredential, isComplete, isTruncated, isLocalProvider, sumEstimates, planDetails, EXECUTABLE_PROVIDER_IDS} from './engine.mjs';
+import {race, toolTurn, keyRejected, failureCategory, judge, judgePlanDetails, cloudFetch, readResponseBytes, parseStrictJson, containsCredential, isComplete, isTruncated, isLocalProvider, sumEstimates, planDetails, EXECUTABLE_PROVIDER_IDS} from './engine.mjs';
 import {suggestions} from './memory.mjs';
 import {newSecret, receiptFor} from './learning.mjs';
 import {parseRequest, buildEngineRequest, engineEnv, consentFor} from './request.mjs';
@@ -135,12 +135,23 @@ export function chatService({config, store, vault, plans, cache, incidents, fetc
       },
     };
   }
+  /** One turn of a task in which the model may ask for tools: priced alone, then paid like every other call.
+   * @param {string} uid @param {any} chosen @param {any} body @param {{messages: any[], tools: any[], final: boolean, native: boolean, maxTokens: number}} o @param {AbortSignal} [signal] */
+  function turn(uid, chosen, body, {messages, tools, final, native, maxTokens}, signal) {
+    const {target, env, day, allowCloud, privacy, paid} = single(uid, chosen, body);
+    const call = toolTurn(/** @type {any} */ ({target, messages, tools, final, native, allowCloud, privacy, maxTokens, timeoutMs: 90_000, maxCloudCalls: allowCloud ? 1 : 0, ...(allowCloud ? {estimatedBudgetUsd: 1000, rates: {one: paid.rate}} : {})}), /** @type {any} */ ({env, fetcher, signal}));
+    const plannedUsd = /** @type {number} */ (call.plannedUsd);
+    return {plannedUsd, async run() {
+      assertWithinDailyBudget(store.get(uid), day, plannedUsd);
+      return billed(uid, day, plannedUsd, async () => { const value = await call.run(); return {value, calls: allowCloud ? [{observedUsd: value.observedUsd, reservedUsd: plannedUsd}] : []}; });
+    }};
+  }
   /** Every key this user has, so none of them can end up in a request elsewhere. @param {string} uid */
   const secrets = uid => EXECUTABLE_PROVIDER_IDS.map(p => keyOf(uid, p)?.key).filter(k => typeof k === 'string');
   const sourceOf = (/** @type {string} */ uid, /** @type {string} */ provider) => isLocalProvider(provider) ? 'local' : keyOf(uid, provider)?.source ?? null;
 
   return {
-    keyOf, single, once, secrets, billed, fingerprint,
+    keyOf, single, once, turn, secrets, billed, fingerprint,
     /** Dry run: validates, prices and orders. Contacts nobody. @param {string} uid @param {any} body */
     plan(uid, body) {
       const p = prepare(uid, body), {planned} = p.built;
