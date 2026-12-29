@@ -188,3 +188,25 @@ test('RC113: one process per data folder; the service waits, takes over, tells n
   assert.ok(free);
   await free();
 });
+test('RC115: a run that is just being started is never shown as stopped and cannot be started a second time', async t => {
+  let clock = Date.parse('2026-12-29T10:00:00Z');
+  const s = await startServer({now: () => clock}), c = s.client('x');
+  t.after(() => s.close());
+  const {id} = (await c.post('/api/workflows', {name: 'w', steps: [{id: 'a', tool: 'calculate', input: {expression: '6*7'}}]})).body;
+  await c.put(`/api/workflows/${id}/schedule`, {schedule: {every: 'hour', at: '00:30', timeZone: 'UTC'}});
+  const seen = new Set(), second = new Set();
+  for (let i = 0; i < 25; i++) {
+    clock += 3600_000;
+    let busy = true;
+    const work = s.web.tick().finally(() => { busy = false; });
+    while (busy) {
+      const [run] = (await c.get('/api/tools')).body.runs;
+      if (run?.active) second.add((await c.post(`/api/runs/${run.id}/retry`)).status);
+      if (run) seen.add(run.status);
+    }
+    await work;
+  }
+  assert.ok(!seen.has('stopped'), [...seen].join());
+  assert.ok([...second].every(x => x === 409), [...second].join());
+  assert.ok((await c.get('/api/tools')).body.runs.every(r => r.status === 'completed'));
+});

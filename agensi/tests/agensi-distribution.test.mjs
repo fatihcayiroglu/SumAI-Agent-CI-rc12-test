@@ -34,6 +34,8 @@ function run(file,args=[],{stdin='',env={},cwd}={}){
     child.stdout.on('data',d=>{stdout+=d;});child.stderr.on('data',d=>{stderr+=d;});
     child.on('error',reject);
     child.on('close',code=>resolve({code,stdout,stderr}));
+    // A script may refuse its arguments and end before it has read anything; its exit code and output are still compared.
+    child.stdin.on('error',e=>{if(e.code!=='EPIPE'&&e.code!=='EOF')reject(e);});
     child.stdin.end(stdin);
   });
 }

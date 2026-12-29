@@ -93,8 +93,8 @@ export function timetable({config, now, log, get, save, files, checked, missing,
     const find = (/** @type {string} */ id) => get(uid).workflows.find((/** @type {any} */ x) => x.id === id), entryOf = (/** @type {string} */ id) => get(uid).runs.find((/** @type {any} */ x) => x.id === id);
     for (const r of get(uid).runs) {
       // The computer went off during a run. Finished steps are kept, and a step with an effect asks again.
-      if (recover && r.by === 'schedule' && broken(r) && r.missed === 'run' && (r.resumed ?? 0) < 2) work.push(async () => { const e = entryOf(r.id); if (!e || !broken(e)) return false; e.resumed = (e.resumed ?? 0) + 1; await save(uid); return go(uid, e); });
-      if (r.retryAt && r.retryAt <= now()) work.push(async () => { const e = entryOf(r.id); if (!e?.retryAt || active.has(e.id)) return false; e.retryAt = null; if (e.run.status !== 'failed') return false; e.tries = (e.tries ?? 0) + 1; e.endedAt = null; reopen(e.run); await save(uid); return go(uid, e); });
+      if (recover && r.by === 'schedule' && broken(r) && r.missed === 'run' && (r.resumed ?? 0) < 2) work.push(async () => { const e = entryOf(r.id); if (!e || !broken(e)) return false; e.resumed = (e.resumed ?? 0) + 1; return launch(uid, e); });
+      if (r.retryAt && r.retryAt <= now()) work.push(async () => { const e = entryOf(r.id); if (!e?.retryAt || active.has(e.id)) return false; e.retryAt = null; if (e.run.status !== 'failed') return false; e.tries = (e.tries ?? 0) + 1; e.endedAt = null; reopen(e.run); return launch(uid, e); });
     }
     for (const {id, schedule: s} of [...get(uid).workflows]) {
       if (!s || s.paused) continue;
@@ -125,13 +125,20 @@ export function timetable({config, now, log, get, save, files, checked, missing,
     const reason = late && s.missed !== 'run' ? 'server_was_off' : open ? 'previous_not_finished' : null;
     if (reason) { note(uid, {workflowId: w.id, name: w.name, by: 'schedule', startedAt: new Date(at ?? now()).toISOString(), endedAt: new Date(at ?? now()).toISOString(), run: null, reason, ...more}); await save(uid); return false; }
     const entry = create(uid, w, {...s.inputs, ...extra}, 'schedule', {allow: s.allow ?? [], missed: s.missed, retries: s.retries ?? 0, ...(late ? {late: true} : {}), ...more});
-    // On disk before the first step: after a crash this start is known and is not made again.
-    await save(uid);
-    return go(uid, entry);
+    return launch(uid, entry);
   }
-  /** @param {string} uid @param {any} entry */
-  async function go(uid, entry) {
-    const out = await drive(uid, entry.id, {signal: stop.signal}).catch(() => ({status: 'failed', reason: 'unknown'})), failed = out.status === 'failed', e = get(uid).runs.find((/** @type {any} */ x) => x.id === entry.id);
+  /** On disk before the first step: after a crash this start is known and is not made again. While it is
+   * written the run counts as at work, so nobody sees it as stopped or starts it a second time.
+   * @param {string} uid @param {any} entry */
+  async function launch(uid, entry) {
+    const hold = new AbortController();
+    active.set(entry.id, {uid, stop: hold});
+    try { await save(uid); } finally { active.delete(entry.id); }
+    return go(uid, entry, hold.signal.aborted ? hold.signal : stop.signal);
+  }
+  /** @param {string} uid @param {any} entry @param {AbortSignal} signal */
+  async function go(uid, entry, signal) {
+    const out = await drive(uid, entry.id, {signal}).catch(() => ({status: 'failed', reason: 'unknown'})), failed = out.status === 'failed', e = get(uid).runs.find((/** @type {any} */ x) => x.id === entry.id);
     log({event: 'job_finished', status: out.status, code: out.reason ?? undefined});
     if (failed && e?.run && harmless(e.run) && (e.tries ?? 0) < (e.retries ?? 0)) e.retryAt = now() + WAIT[e.tries ?? 0];
     else {

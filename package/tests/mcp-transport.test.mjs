@@ -86,8 +86,8 @@ createInterface({input:process.stdin}).on('line',async l=>{const m=JSON.parse(l)
   if(m.method==='tools/list')return say({tools:[{name:'dene',inputSchema:{type:'object'}}]});
   try{say({content:[{type:'text',text:String(await tries[m.params.arguments.ne](m.params.arguments.p))}]});}catch(e){say({content:[{type:'text',text:'ENGEL '+(e.code??e.message)}]});}
 });`;
-// A place of its own under the working folder: nothing of it is in a system folder that every sandbox may read.
-function place(t){const dir=realpathSync(mkdtempSync(join(process.platform==='linux'?'/var/tmp':tmpdir(),'sumai-program-')));t.after(()=>rmSync(dir,{recursive:true,force:true,maxRetries:5}));for(const d of ['program','is','gizli','acik'])mkdirSync(join(dir,d));writeFileSync(join(dir,'program','package.json'),'{"type":"module"}');writeFileSync(join(dir,'program','s.mjs'),PROGRAM);writeFileSync(join(dir,'gizli','sir.txt'),'çok gizli');writeFileSync(join(dir,'acik','a.txt'),'okunabilir');return dir;}
+// Outside every folder that all sandboxes may read, and outside AppData, which holds the settings of programs and is refused.
+function place(t){const dir=realpathSync(mkdtempSync(join({linux:'/var/tmp',win32:homedir()}[process.platform]??tmpdir(),'sumai-program-')));t.after(()=>rmSync(dir,{recursive:true,force:true,maxRetries:5}));for(const d of ['program','is','gizli','acik'])mkdirSync(join(dir,d));writeFileSync(join(dir,'program','package.json'),'{"type":"module"}');writeFileSync(join(dir,'program','s.mjs'),PROGRAM);writeFileSync(join(dir,'gizli','sir.txt'),'çok gizli');writeFileSync(join(dir,'acik','a.txt'),'okunabilir');return dir;}
 const levels=async()=>{const i=await programIsolation();return [i.os&&{os:i.os,node:false},i.node&&{os:null,node:true}].filter(Boolean);};
 test('RC112: a program sees its own files, its work folder and the named folders, and no network',async t=>{
   const all=await levels();if(process.env.SUMAI_EXPECT_ISOLATION==='os')assert.ok(all[0]?.os,'this system must offer its own isolation');

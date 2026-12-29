@@ -22,7 +22,7 @@ try {
   await ask(`/workflows/${made.id}/schedule`, {method: 'PUT', body: JSON.stringify({schedule: {event: 'start'}})});
   assert.match(command('install', '--no-autostart'), /başlamaz/);
   await up();
-  for (let i = 0; i < 50 && !(await ask('/tools')).runs.length; i++) await wait(200);
+  for (let i = 0; i < 50; i++) { const {runs} = await ask('/tools'); if (runs.length && !runs[0].active) break; await wait(200); }
   assert.deepEqual((await ask('/tools')).runs.map(r => [r.by, r.status]), [['schedule', 'completed']]);
   command('stop');
   await down();

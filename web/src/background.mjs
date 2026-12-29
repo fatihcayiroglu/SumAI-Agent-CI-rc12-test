@@ -85,10 +85,14 @@ export function backgroundService({config, self = false, startedAt, platform = p
     return {installed, autostart: installed && (kind === 'launchd' ? readFileSync(file, 'utf8').includes('<key>RunAtLoad</key><true/>') : existsSync(join(dirname(file), 'default.target.wants', label)))};
   }
   const loaded = async () => kind === 'launchd' && (await run('launchctl', ['print', `${domain}/${label}`])).ok;
+  const pause = () => new Promise(ok => { setTimeout(ok, 250); });
+  /** launchd answers before the old process is gone, and takes nothing of the same name until then. */
+  async function bootout() { await run('launchctl', ['bootout', `${domain}/${label}`]); for (let i = 0; i < 80 && await loaded(); i++) await pause(); }
+  async function bootstrap() { for (let i = 0; ; i++) { if ((await run('launchctl', ['bootstrap', domain, file])).ok) return; if (i === 8) throw new AppError('service_failed', 500); await pause(); } }
   /** Puts it down without ending this process when this process is the service. */
   async function unregister() {
     if (kind === 'task') { if ((await state()).installed) { if (!self) await run('schtasks', ['/end', '/tn', label]); await must(run('schtasks', ['/delete', '/tn', label, '/f'])); } return; }
-    if (kind === 'systemd') { await system('disable', label); if (!self) await system('stop', label); } else if (!self && await loaded()) await run('launchctl', ['bootout', `${domain}/${label}`]);
+    if (kind === 'systemd') { await system('disable', label); if (!self) await system('stop', label); } else if (!self && await loaded()) await bootout();
     rmSync(file, {force: true});
     if (kind === 'systemd') { await system('daemon-reload'); await system('reset-failed', label); }
   }
@@ -114,19 +118,19 @@ export function backgroundService({config, self = false, startedAt, platform = p
         if (!self) await must(run('schtasks', ['/run', '/tn', label]));
         return;
       }
-      if (kind === 'launchd' && !self && await loaded()) await run('launchctl', ['bootout', `${domain}/${label}`]);
+      if (kind === 'launchd' && !self && await loaded()) await bootout();
       mkdirSync(dirname(file), {recursive: true});
       writeFileSync(file, kind === 'systemd' ? systemdUnit(spec) : launchAgent(spec), {mode: 0o600});
       try {
         if (kind === 'systemd') { await must(system('daemon-reload')); await must(system(autostart ? 'enable' : 'disable', label)); if (!self) await must(system('restart', label)); }
         // A change made by the service itself counts from the next sign-in; ending itself here would cut the answer off.
-        else if (!self) { await must(run('launchctl', ['bootstrap', domain, file])); if (!autostart) await must(run('launchctl', ['kickstart', `${domain}/${label}`])); }
+        else if (!self) { await bootstrap(); if (!autostart) await must(run('launchctl', ['kickstart', `${domain}/${label}`])); }
       } catch (e) { if (!self) await unregister(); throw e; }
     },
     unregister,
     async start() {
       if (!(await state()).installed) throw new AppError('service_not_installed', 409);
-      if (kind === 'launchd' && !await loaded()) await must(run('launchctl', ['bootstrap', domain, file]));
+      if (kind === 'launchd' && !await loaded()) await bootstrap();
       await must(kind === 'systemd' ? system('start', label) : kind === 'task' ? run('schtasks', ['/run', '/tn', label]) : run('launchctl', ['kickstart', `${domain}/${label}`]));
     },
   };

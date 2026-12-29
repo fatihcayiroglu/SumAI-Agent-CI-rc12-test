@@ -246,7 +246,9 @@ pre code { padding: 0; background: none; white-space: pre; }
 dialog { width: min(740px, calc(100vw / var(--zoom) - 24px)); max-width: none; max-height: calc(var(--view, 100dvh) / var(--zoom) - 24px); margin: auto; padding: 0; overflow: auto; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); color: var(--ink); }
 dialog.small { width: min(460px, calc(100vw / var(--zoom) - 24px)); }
 .tabbed { height: min(calc(var(--view, 100dvh) / var(--zoom) - 24px), 780px); max-height: none; overflow: hidden; }
-.tabbed[open] { display: grid; grid-template: auto auto minmax(0, 1fr) / minmax(0, 1fr); }
+/* Two columns at every size: WebKit keeps the old ones when a phone is turned while the window is open. */
+.tabbed[open] { display: grid; grid-template: auto auto minmax(0, 1fr) / minmax(0, 1fr) auto; }
+.tabbed > * { grid-column: 1 / 3; }
 .tabbed .dlg-body { align-content: start; gap: 0; overflow-y: auto; scroll-padding-bottom: 70px; }
 /* The buttons of a section stay in view while its fields are. */
 @media (min-height: 700px) { #settingsDialog .actions { position: sticky; bottom: 0; z-index: 1; padding-block: 8px; background: var(--panel); } }
@@ -324,7 +326,7 @@ th { font-weight: 600; color: var(--ink-2); }
   .tabbed .dlg-head { grid-area: 1 / 2; padding: 0 8px; border-bottom: 1px solid var(--line); }
   .tabbed .dlg-head h2 { display: none; }
   .tabbed .tabs { grid-area: 1 / 1; }
-  .tabbed .dlg-body { grid-area: 2 / 1 / 3 / 3; }
+  .tabbed .dlg-body { grid-area: 2 / 1 / -1 / 3; }
 }
 /* An open keyboard leaves little room. */
 @media (max-height: 260px) { .input-meta, .topbar, .tabbed .tabs { display: none; } }
