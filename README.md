@@ -2,14 +2,14 @@
 
 **Compare AI answers, check claims and control model costs.** Run your own local models or bring your own provider keys. No hosted credits are included.
 
-[Try on Agensi (free, v1.1)](https://www.agensi.io/skills/sumai-agent-multi-model-ai-orchestrator) · [Download RC115](https://github.com/fatihcayiroglu/SumAI-Agent-CI-rc12-test/archive/8490bed2a77a9b942849b692349e36ac8637bfc1.zip) · [Quick start (EN / TR)](docs/QUICKSTART.md) · [Give feedback](https://github.com/fatihcayiroglu/SumAI-Agent-CI-rc12-test/issues/new?template=first-use-feedback.md)
+[Try on Agensi (free, v1.1)](https://www.agensi.io/skills/sumai-agent-multi-model-ai-orchestrator) · [RC115 release & downloads](https://github.com/fatihcayiroglu/SumAI-Agent-CI-rc12-test/releases/tag/v1.0.0-rc115) · [Download RC115 source ZIP](https://github.com/fatihcayiroglu/SumAI-Agent-CI-rc12-test/archive/refs/tags/v1.0.0-rc115.zip) · [Quick start (EN / TR)](docs/QUICKSTART.md) · [Give feedback](https://github.com/fatihcayiroglu/SumAI-Agent-CI-rc12-test/issues/new?template=first-use-feedback.md)
 
 ## Start here
 
 | Where | How to start |
 | --- | --- |
 | Agensi | Open the marketplace skill (Node.js 22+ in the host; no bundled inference). |
-| Windows | Install Node.js 22.13+, extract the **entire** [RC115 ZIP](https://github.com/fatihcayiroglu/SumAI-Agent-CI-rc12-test/archive/8490bed2a77a9b942849b692349e36ac8637bfc1.zip), open `web/SumAI-Agent.cmd`. |
+| Windows | Install Node.js 22.13+, extract the **entire** [RC115 ZIP](https://github.com/fatihcayiroglu/SumAI-Agent-CI-rc12-test/archive/refs/tags/v1.0.0-rc115.zip), open `web/SumAI-Agent.cmd`. |
 | macOS | Same ZIP and Node.js, then open `web/SumAI-Agent.command`. |
 | Linux | Same ZIP and Node.js; inside `web/`, run `npm run app`. |
 | No model or API key? | Try the offline arithmetic example in [Quick start](docs/QUICKSTART.md#option-c--offline-command-line-demo). |
