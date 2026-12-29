@@ -22,6 +22,7 @@ const harmless = run => { const s = run.steps.find((/** @type {any} */ x) => x.s
  *  checked: <T>(work: () => T) => T, missing: (x: any) => any, active: Map<string, any>, broken: (r: any) => boolean, create: (uid: string, w: any, inputs: any, by: string, more?: any) => any, note: (uid: string, row: any) => void, drive: (uid: string, runId: string, o: {signal: AbortSignal}) => Promise<any>}} deps */
 export function timetable({config, now, log, get, save, files, checked, missing, active, broken, create, note, drive}) {
   const stop = new AbortController(), ended = (/** @type {any} */ x) => ['completed', 'failed'].includes(x.run?.status) && x.endedAt;
+  const began = now();
   let first = true, busy = false;
   /** @param {any[]} list @param {any} spec @param {string} self */
   function checkChain(list, spec, self) {
@@ -99,7 +100,10 @@ export function timetable({config, now, log, get, save, files, checked, missing,
     for (const {id, schedule: s} of [...get(uid).workflows]) {
       if (!s || s.paused) continue;
       const fire = (/** @type {any} */ extra, /** @type {any} */ more) => begin(uid, find(id), extra, more);
-      if (s.event === 'start') { if (recover) work.push(() => fire({}, {})); } else if (s.event === 'file') {
+      if (s.event === 'start') {
+        // Chosen while the program was already open: it counts from the next start.
+        if (recover && s.since < began) work.push(() => fire({}, {}));
+      } else if (s.event === 'file') {
         // A file that is still being written is left for the next round.
         const present = await filesNow(uid, s.match), list = Object.entries(present).filter(([name, state]) => s.seen[name] !== state && Math.abs(now() - Date.parse(state.split('#')[0])) >= 5000);
         for (const name of Object.keys(s.seen)) if (!present[name]) delete s.seen[name];

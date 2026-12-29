@@ -74,8 +74,13 @@ test('RC113: a passing error is tried again later, finished steps are not; a pai
   assert.equal(await s.web.tick(), 0);
 });
 test('RC113: a run cut off by the computer goes on after the start, and an outside step asks again', async t => {
-  const clock = Date.parse(T), first = await startServer({single: true, now: () => clock}), c = first.client('x'), a = await save(c, {...count, name: 'bir'}), b = await save(c, {...count, name: 'iki'});
+  const before = await startServer({single: true, now: () => Date.parse(T)}), c = before.client('x'), a = await save(c, {...count, name: 'bir'}), b = await save(c, {...count, name: 'iki'});
   for (const [id, missed] of [[a, 'run'], [b, 'skip']]) await c.put(`/api/workflows/${id}/schedule`, {schedule: {event: 'start'}, inputs: {m: 'x'}, missed});
+  // Chosen while the program is open: this start is over, the next one counts.
+  assert.equal(await before.web.tick(), 0);
+  assert.equal((await runs(c)).length, 0);
+  await before.close({keep: true});
+  const first = await startServer({single: true, now: () => Date.parse(T) + 60_000, dir: before.dataDir});
   assert.equal(await first.web.tick(), 2);
   assert.equal(await first.web.tick(), 0, 'a start happens once');
   await first.close({keep: true});

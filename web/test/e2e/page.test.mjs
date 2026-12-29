@@ -508,7 +508,7 @@ const layoutProblems = (page, width, touch) => page.evaluate(async ([w, touch]) 
     const q = e.getBoundingClientRect(), id = (e.id || e.className || e.localName) + ' ' + e.textContent.slice(0, 20);
     let box = e.parentElement;
     while (box && !(/auto|scroll/.test(getComputedStyle(box).overflowX) && box.scrollWidth > box.clientWidth)) box = box.parentElement;
-    if (!box && !e.closest('.sidebar') && (q.right > w + 1 || q.left < -1)) out.push('outside: ' + id);
+    if (!box && !e.closest('.sidebar') && (q.right > w + 1 || q.left < -1)) out.push(`outside: ${id} ${Math.round(q.left)}-${Math.round(q.right)} in ${[e.parentElement, e.parentElement.parentElement].map(x => { const r = x.getBoundingClientRect(); return `${x.className} ${Math.round(r.left)}-${Math.round(r.right)} ${getComputedStyle(x).gridTemplateColumns}`; }).join(' in ')}`);
     if (e.localName === 'button' && e.scrollWidth > e.clientWidth + 2) out.push('cut: ' + id);
     if (e.id === 'updateBtn' || e.closest('.composer')) {
       const chat = document.getElementById('messages').getBoundingClientRect();
