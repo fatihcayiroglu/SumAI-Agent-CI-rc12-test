@@ -187,6 +187,24 @@ the sites, the limits and one of three modes: off, ask every time, automatic. Th
 
 A tool's result is exact only as far as the tool is; the model's reading of it is not verified.
 
+## RC113 — background service and automation
+
+Web app only. The schedule rules (`checkSchedule`, `nextRun`, `fits`) are in `scripts/automation.mjs`.
+
+- Starts: once, every hour, day, week or month; when SumAI starts; when a file arrives in the work folder; when another workflow ends.
+  Times keep their time zone. An hour that a clock change removes moves forward; one that it repeats counts once.
+- A start is written to disk before its first step, so it is known after a crash and is not made twice. A time missed by more than
+  an hour is skipped and listed, or carried out once after the start; the person chooses.
+- A run that was cut off goes on after the restart when the person chose that. Finished steps are kept. A step with an effect asks again.
+- New tries after an error wait 1, 5 and 15 minutes and exist only for steps that are free and without effect. Paid steps are never repeated by themselves.
+- A timetable still approves nothing. The person can allow two kinds of steps in advance: reading a page whose address is fixed,
+  and a model on the same computer. Changing the steps removes the permission. Every paid or sending step waits for the person.
+- Background service, single-user mode only: a systemd user unit (Linux), a LaunchAgent (macOS) or a task of the Task Scheduler (Windows),
+  for the current user, without administrator rights. It waits while the app window is open and takes over when it is closed.
+- One process holds a data folder at a time.
+- Nothing runs while the computer is off or asleep. Before the first sign-in, Linux needs `loginctl enable-linger`; macOS and Windows start at sign-in.
+- A Windows service in the strict sense (before sign-in, for all users) is not made; it would need administrator rights.
+
 ## RC112 — tool servers (MCP)
 
 Web app only (`scripts/mcp-client.mjs`, `scripts/mcp-stdio.mjs` are the engine).

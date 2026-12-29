@@ -9,14 +9,15 @@ import {digest} from './plan-store.mjs';
 import {only} from './verify.mjs';
 import {workFiles} from './files.mjs';
 import {serverDesk} from './servers.mjs';
-import {TOOLS, toolInfo, permission, setPermission, checkToolInput, callDigest, runBuiltIn, isPure, bounded, checkWorkflow, startRun, advance, reopen, checkSchedule, nextRun, WORKFLOW_LIMITS,
+import {timetable, grantable, SCHEDULE_LIMITS} from './timetable.mjs';
+import {TOOLS, toolInfo, permission, setPermission, checkToolInput, callDigest, runBuiltIn, isPure, bounded, checkWorkflow, startRun, advance, reopen, WORKFLOW_LIMITS,
   readSource, publicUrl, sensitiveKinds, isLocalProvider, isolationCapabilities} from './engine.mjs';
 
 /** @typedef {import('./servers.mjs').Server} Server */
 /** @typedef {{uid: string, body: any, signal: AbortSignal, emit: (event: unknown) => void}} Call */
-const LIMITS = {workflows: 20, runs: 30, history: 100, schedules: 5, runChars: 4_000_000, workflowChars: 200_000}, HOUR = 3600_000;
+const LIMITS = {workflows: 20, runs: 30, history: 100, schedules: SCHEDULE_LIMITS.schedules, runChars: 4_000_000, workflowChars: 200_000};
 const CODES = new Set(['unknown_tool', 'tool_needs_approval', 'invalid_tool_policy', 'invalid_tool_input', 'tool_switched_off', 'invalid_json', 'invalid_schema', 'json_path_not_found', 'table_too_large', 'table_not_closed', 'table_needs_rows', 'invalid_expression', 'division_by_zero', 'number_too_large', 'expression_too_deep', 'invalid_number', 'undefined_result', 'unsupported_exponent', 'unsupported_factorial',
-  'invalid_workflow', 'unknown_reference', 'retry_not_allowed', 'invalid_workflow_input', 'workflow_finished', 'invalid_schedule', 'invalid_mcp_url', 'local_mcp_not_allowed', 'invalid_mcp_token', 'mcp_needs_access', 'mcp_session_lost', 'mcp_connection_lost', 'invalid_program', 'invalid_program_env', 'program_not_found', 'program_not_supported', 'program_folder_missing', 'program_folder_not_allowed', 'program_folder_full', 'program_failed', 'program_ended', 'programs_not_allowed', 'isolation_unavailable', 'isolation_needs_os', 'isolation_changed', 'mcp_http_error', 'mcp_bad_response', 'mcp_response_too_large', 'mcp_error', 'mcp_version_unsupported',
+  'invalid_workflow', 'unknown_reference', 'retry_not_allowed', 'invalid_workflow_input', 'workflow_finished', 'invalid_schedule', 'schedule_in_past', 'invalid_mcp_url', 'local_mcp_not_allowed', 'invalid_mcp_token', 'mcp_needs_access', 'mcp_session_lost', 'mcp_connection_lost', 'invalid_program', 'invalid_program_env', 'program_not_found', 'program_not_supported', 'program_folder_missing', 'program_folder_not_allowed', 'program_folder_full', 'program_failed', 'program_ended', 'programs_not_allowed', 'isolation_unavailable', 'isolation_needs_os', 'isolation_changed', 'mcp_http_error', 'mcp_bad_response', 'mcp_response_too_large', 'mcp_error', 'mcp_version_unsupported',
   'mcp_timeout', 'mcp_unreachable', 'mcp_tool_missing', 'mcp_tool_changed', 'mcp_tool_failed', 'unsafe_address', 'host_not_found', 'credential_in_input', 'invalid_source_url', 'host_not_approved', 'source_timeout', 'source_http_error', 'source_unreachable', 'source_too_large', 'source_has_no_text', 'unsupported_content',
   'invalid_file_name', 'file_not_found', 'file_too_large', 'too_many_files', 'file_not_text', 'files_disabled', 'redirect_to_other_host', 'too_many_redirects', 'unsafe_redirect']);
 /** @param {unknown} e @returns {never} */
@@ -28,8 +29,8 @@ const empty = () => ({schemaVersion: 1, policy: {}, servers: [], workflows: [], 
 /** Kept for the person to look back at; secrets are not written down. @param {unknown} x @param {number} max */
 const note = (x, max) => { const s = typeof x === 'string' ? x : JSON.stringify(x) ?? ''; return sensitiveKinds(s.slice(0, 20_000)).length ? null : s.slice(0, max); };
 
-/** @param {import('./verify.mjs').Deps & {dataDir: string, verify: any, vault: import('./vault.mjs').KeyVault, transport?: any}} deps */
-export function toolbox({config, plans, service, vault, verify, now, transport, dataDir}) {
+/** @param {import('./verify.mjs').Deps & {dataDir: string, verify: any, vault: import('./vault.mjs').KeyVault, transport?: any, log?: (entry: Record<string, unknown>) => void}} deps */
+export function toolbox({config, plans, service, vault, verify, now, transport, dataDir, log = () => {}}) {
   /** @type {any} */
   const records = new UserStore({dir: dataDir, folder: 'tools', empty});
   /** @type {Map<string, {uid: string, stop: AbortController}>} */
@@ -89,19 +90,19 @@ export function toolbox({config, plans, service, vault, verify, now, transport, 
   }
   const bind = (/** @type {string} */ uid, /** @type {string} */ tool, /** @type {any} */ input, /** @type {boolean} */ localOnly, /** @type {any} */ details, run = '') => digest({kind: 'tool', uid, tool, call: callDigest(tool, input), localOnly, details, run});
   /** @param {string} uid @param {any} row */
-  const log = (uid, row) => { const r = get(uid); r.history = [{at: new Date(now()).toISOString(), ...row}, ...r.history].slice(0, LIMITS.history); };
+  const history = (uid, row) => { const r = get(uid); r.history = [{at: new Date(now()).toISOString(), ...row}, ...r.history].slice(0, LIMITS.history); };
   /** @param {string} uid @param {string} tool @param {any} input @param {string} from @param {() => Promise<any>} work */
   async function noted(uid, tool, input, from, work) {
     const began = now(), row = {tool, from, input: note(input, 200)};
-    try { const out = await work(); log(uid, {...row, status: 'done', ms: now() - began, result: note(out.text, 400), ...(out.cost ? {cost: out.cost.observedUsd} : {})}); return out; } catch (e) {
-      log(uid, {...row, status: 'failed', ms: now() - began, error: safeCode(e) ?? 'tool_failed', result: null, .../** @type {any} */ (e).cost ? {cost: /** @type {any} */ (e).cost.observedUsd} : {}}); throw e;
+    try { const out = await work(); history(uid, {...row, status: 'done', ms: now() - began, result: note(out.text, 400), ...(out.cost ? {cost: out.cost.observedUsd} : {})}); return out; } catch (e) {
+      history(uid, {...row, status: 'failed', ms: now() - began, error: safeCode(e) ?? 'tool_failed', result: null, .../** @type {any} */ (e).cost ? {cost: /** @type {any} */ (e).cost.observedUsd} : {}}); throw e;
     }
   }
   // The server ended while this run was working.
   const broken = (/** @type {any} */ r) => ['ready', 'running'].includes(r.run?.status) && !active.has(r.id);
   const cut = (/** @type {any} */ r) => broken(r) ? {status: 'stopped', reason: 'server_was_off'} : {status: r.run?.status ?? 'missed', reason: r.run?.reason ?? r.reason ?? null};
   /** @param {any} r @param {boolean} [full] */
-  const runView = (r, full = false) => ({id: r.id, workflowId: r.workflowId, name: r.name, by: r.by, startedAt: r.startedAt, endedAt: r.endedAt, ...cut(r), active: active.has(r.id),
+  const runView = (r, full = false) => ({id: r.id, workflowId: r.workflowId, name: r.name, by: r.by, cause: r.cause ?? null, late: r.late === true, retryAt: r.retryAt ? new Date(r.retryAt).toISOString() : null, startedAt: r.startedAt, endedAt: r.endedAt, ...cut(r), active: active.has(r.id),
     steps: (r.run?.steps ?? []).map((/** @type {any} */ s) => ({...s, text: full ? s.text?.slice(0, 20_000) ?? null : null, hasText: Boolean(s.text)})), waiting: r.run?.waiting ? {step: r.run.waiting.step, tool: r.run.waiting.tool, risk: r.run.waiting.risk, uncertain: r.run.waiting.uncertain} : null});
   /** Drives a run until it ends or waits. @param {string} uid @param {string} runId @param {{approval?: string | null, signal: AbortSignal, emit?: (event: unknown) => void}} options */
   async function drive(uid, runId, {approval = null, signal, emit = () => {}}) {
@@ -112,7 +113,7 @@ export function toolbox({config, plans, service, vault, verify, now, transport, 
     // The record may have been reloaded, or erased by its owner, since the last step.
     const save = async () => { const list = get(uid).runs, at = list.findIndex((/** @type {any} */ r) => r.id === runId); if (at < 0) throw new AppError('not_found', 404); list[at] = entry; await records.save(uid); };
     try {
-      await advance(entry.run, /** @type {any} */ ({approval, signal: stop.signal, policy: get(uid).policy, now, save, onEvent: emit,
+      await advance(entry.run, /** @type {any} */ ({approval, signal: stop.signal, policy: get(uid).policy, trusted: (/** @type {any} */ step) => step.tool.startsWith('mcp:') ? mayRun(uid, step.tool) === 'allow' : jobs.trusted(entry, step), now, save, onEvent: emit,
         invoke: (/** @type {string} */ tool, /** @type {any} */ input) => noted(uid, tool, input, entry.name, () => effect(uid, tool, input, entry.localOnly).run(stop.signal))}));
     } catch (e) { known(e); } finally {
       signal.removeEventListener('abort', forward);
@@ -122,10 +123,10 @@ export function toolbox({config, plans, service, vault, verify, now, transport, 
     await save();
     return runView(entry, true);
   }
-  /** @param {string} uid @param {any} w @param {any} inputs @param {string} by */
-  function create(uid, w, inputs, by) {
+  /** @param {string} uid @param {any} w @param {any} inputs @param {string} by @param {any} [more] */
+  function create(uid, w, inputs, by, more = {}) {
     const run = checked(() => startRun({name: w.name, inputs: w.inputs, steps: w.steps}, inputs)), r = get(uid);
-    const entry = {id: id('r'), workflowId: w.id, name: w.name, by, localOnly: w.localOnly === true, startedAt: new Date(now()).toISOString(), endedAt: null, run};
+    const entry = {id: id('r'), workflowId: w.id, name: w.name, by, localOnly: w.localOnly === true, startedAt: new Date(now()).toISOString(), endedAt: null, run, ...more};
     // Runs that still wait for an answer are the last to go.
     r.runs = [entry, ...r.runs];
     // Results can be long: the oldest runs go when the record becomes too large.
@@ -134,6 +135,7 @@ export function toolbox({config, plans, service, vault, verify, now, transport, 
     while (r.runs.length > LIMITS.runs) { const at = r.runs.findLastIndex((/** @type {any} */ x) => !active.has(x.id) && x.run?.status !== 'waiting_approval'); r.runs.splice(at < 1 ? r.runs.length - 1 : at, 1); }
     return entry;
   }
+  const jobs = timetable({config, now, log, get, save: uid => records.save(uid), files, checked, missing, active, broken, create, drive, note: (uid, row) => { const r = get(uid); r.runs = [{id: id('r'), ...row}, ...r.runs].slice(0, LIMITS.runs); }});
   /** @param {any} b @param {any} [old] */
   function definition(b, old) {
     if (!only(b, ['name', 'inputs', 'steps', 'localOnly']) || ![undefined, true, false].includes(b.localOnly) || JSON.stringify(b).length > LIMITS.workflowChars) throw new AppError('invalid_workflow');
@@ -143,7 +145,7 @@ export function toolbox({config, plans, service, vault, verify, now, transport, 
   /** @param {string} uid */
   const view = uid => {
     const r = get(uid);
-    return {limits: {...LIMITS, steps: WORKFLOW_LIMITS.steps}, localTools: config.localTools, localPrograms: config.localPrograms, platform: process.platform, history: r.history, runs: r.runs.map((/** @type {any} */ x) => runView(x)), workflows: r.workflows,
+    return {limits: {...LIMITS, steps: WORKFLOW_LIMITS.steps}, localTools: config.localTools, localPrograms: config.localPrograms, platform: process.platform, history: r.history, runs: r.runs.map((/** @type {any} */ x) => runView(x)), workflows: r.workflows.map((/** @type {any} */ w) => ({...w, schedule: w.schedule && {...w.schedule, seen: undefined}, grantable: grantable(w)})), automationPaused: r.automationPaused === true,
       servers: desk.view(uid),
       tools: [...Object.values(TOOLS).filter(x => (x.id !== 'code_run' || config.codeRun && isolationCapabilities().permissionModel) && (x.id !== 'read_page' || config.research) && (!x.id.startsWith('file') || config.localTools)).map(x => ({...x, permission: permission(x.id, r.policy)})),
         ...r.servers.flatMap((/** @type {Server} */ s) => (s.permission === 'off' ? [] : s.tools).filter(x => x.enabled).map(x => ({id: `mcp:${s.id}:${x.name}`, risk: 'external', input: x.fields.map((/** @type {any} */ f) => f.name), fields: x.fields, schema: x.schema, description: x.description, label: x.name, server: s.title || s.name, permission: mayRun(uid, `mcp:${s.id}:${x.name}`)})))]};
@@ -185,27 +187,18 @@ export function toolbox({config, plans, service, vault, verify, now, transport, 
       const r = get(uid), old = workflowId ? missing(r.workflows.find((/** @type {any} */ w) => w.id === workflowId)) : undefined;
       if (!old && r.workflows.length >= LIMITS.workflows) throw new AppError('too_many_workflows');
       const w = definition(b, old);
-      // A timetable was made for the old inputs.
-      if (old?.schedule && JSON.stringify(old.inputs) !== JSON.stringify(w.inputs)) w.schedule = null;
+      // A timetable was made for the old inputs, its permissions for the old steps.
+      jobs.carry(old, w);
       r.workflows = old ? r.workflows.map((/** @type {any} */ x) => x === old ? w : x) : [...r.workflows, w];
       await records.save(uid);
       return {id: w.id, ...view(uid)};
     },
     /** @param {string} uid @param {string} workflowId */
-    async removeWorkflow(uid, workflowId) { const r = get(uid); r.workflows = r.workflows.filter((/** @type {any} */ w) => w.id !== workflowId); await records.save(uid); return view(uid); },
+    async removeWorkflow(uid, workflowId) { const r = get(uid); r.workflows = r.workflows.filter((/** @type {any} */ w) => w.id !== workflowId); for (const w of r.workflows) if (w.schedule?.after === workflowId) w.schedule = null; await records.save(uid); return view(uid); },
     /** @param {string} uid @param {string} workflowId @param {any} b */
-    async schedule(uid, workflowId, b) {
-      const r = get(uid), w = missing(r.workflows.find((/** @type {any} */ x) => x.id === workflowId));
-      if (!only(b, ['schedule', 'inputs'])) throw new AppError('invalid_schedule');
-      if (b.schedule === null) w.schedule = null; else {
-        const s = checked(() => checkSchedule(b.schedule));
-        if (!w.schedule && r.workflows.filter((/** @type {any} */ x) => x.schedule).length >= LIMITS.schedules) throw new AppError('too_many_schedules');
-        checked(() => startRun({name: w.name, inputs: w.inputs, steps: w.steps}, b.inputs ?? {}));
-        w.schedule = {...s, inputs: b.inputs ?? {}, nextAt: nextRun(s, now()), failures: 0, paused: false};
-      }
-      await records.save(uid);
-      return view(uid);
-    },
+    async schedule(uid, workflowId, b) { await jobs.set(uid, workflowId, b); return view(uid); },
+    /** Holds or lets go everything that starts by itself. @param {string} uid @param {any} b */
+    async automation(uid, b) { if (!only(b, ['paused']) || typeof b.paused !== 'boolean') throw new AppError('invalid_schedule'); get(uid).automationPaused = b.paused; await records.save(uid); return view(uid); },
     /** @param {Call & {workflowId: string}} call */
     async start({uid, workflowId, body: b, signal, emit}) {
       if (!only(b, ['inputs'])) throw new AppError('invalid_workflow_input');
@@ -248,28 +241,9 @@ export function toolbox({config, plans, service, vault, verify, now, transport, 
     /** @param {string} uid @param {string} runId */
     async removeRun(uid, runId) { if (active.has(runId)) throw new AppError('workflow_running', 409); const r = get(uid); r.runs = r.runs.filter((/** @type {any} */ x) => x.id !== runId); await records.save(uid); return view(uid); },
 
-    /** Starts what is due. Called every half minute while the server runs. */
-    async tick() {
-      const started = [];
-      for (const uid of Object.keys(config.users ?? {local: 1})) for (const w of get(uid).workflows) {
-        const s = w.schedule, r = get(uid);
-        if (!s || s.paused || s.nextAt > now()) continue;
-        const due = s.nextAt, mine = r.runs.filter((/** @type {any} */ x) => x.workflowId === w.id);
-        s.nextAt = nextRun({every: s.every, at: s.at, timeZone: s.timeZone, ...(s.weekday ? {weekday: s.weekday} : {})}, now());
-        const reason = now() - due > HOUR ? 'server_was_off' : mine.some((/** @type {any} */ x) => active.has(x.id) || x.run?.status === 'waiting_approval') ? 'previous_not_finished' : null;
-        if (reason) { r.runs = [{id: id('r'), workflowId: w.id, name: w.name, by: 'schedule', startedAt: new Date(due).toISOString(), endedAt: new Date(due).toISOString(), run: null, reason}, ...r.runs].slice(0, LIMITS.runs); await records.save(uid); continue; }
-        const entry = create(uid, w, s.inputs, 'schedule'), stop = new AbortController();
-        started.push(drive(uid, entry.id, {signal: stop.signal}).then(out => out.status === 'failed', () => true).then(async failed => {
-          const now2 = get(uid).workflows.find((/** @type {any} */ x) => x.id === w.id)?.schedule;
-          // Three failures in a row pause the timetable instead of failing for ever.
-          if (now2) { now2.failures = failed ? now2.failures + 1 : 0; now2.paused = now2.failures >= 3; await records.save(uid); }
-        }));
-      }
-      await Promise.all(started);
-      return started.length;
-    },
+    tick: () => jobs.tick(),
     /** @param {string} uid */
     async erase(uid) { stopAll(uid); await desk.erase(uid); await files.erase(uid); await records.erase(uid); },
-    async close() { for (const a of active.values()) a.stop.abort(); await records.close(); },
+    async close() { jobs.close(); for (const a of active.values()) a.stop.abort(); await records.close(); },
   };
 }

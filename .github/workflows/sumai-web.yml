@@ -48,6 +48,18 @@ jobs:
       - run: npm run test:memory
       # The platform's own double-click file: first installation, second start, restart, update.
       - run: npm run test:launcher
+      # A real systemd user unit, LaunchAgent and Task Scheduler task on a throwaway machine.
+      - name: The background service of this system
+        shell: bash
+        env:
+          SUMAI_REAL_SERVICE: '1'
+        run: |
+          if [ "$RUNNER_OS" = Linux ]; then
+            sudo loginctl enable-linger "$USER"
+            export XDG_RUNTIME_DIR="/run/user/$(id -u)" DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$(id -u)/bus"
+            for i in $(seq 50); do systemctl --user show-environment >/dev/null 2>&1 && break; sleep 0.2; done
+          fi
+          npm run test:service
   engine:
     runs-on: ubuntu-latest
     timeout-minutes: 15

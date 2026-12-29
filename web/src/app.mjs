@@ -20,6 +20,8 @@ import {sourceResearch} from './sources.mjs';
 import {agentTeams} from './agents.mjs';
 import {learning} from './learning.mjs';
 import {toolbox} from './tools.mjs';
+import {only} from './verify.mjs';
+import {backgroundService} from './background.mjs';
 import {taskRunner} from './tasks.mjs';
 import {memories} from './memory.mjs';
 import {extractDocument, imageMime} from './documents.mjs';
@@ -69,18 +71,19 @@ function sameOrigin(config) {
 }
 
 /**
- * @param {{config: import('./config.mjs').Config, fetcher?: typeof fetch, now?: () => number, log?: (entry: Record<string, unknown>) => void, transport?: any}} options transport: tests replace the network that reads web pages
+ * @param {{config: import('./config.mjs').Config, fetcher?: typeof fetch, now?: () => number, log?: (entry: Record<string, unknown>) => void, transport?: any, service?: {self?: boolean, stop?: () => Promise<void>, run?: import('./background.mjs').Runner, platform?: string, home?: string}}} options service: how this process was started; transport: tests replace the network that reads web pages
  */
-export function createApp({config, fetcher, now = Date.now, log = entry => console.log(JSON.stringify(entry)), transport}) {
+export function createApp({config, fetcher, now = Date.now, log = entry => console.log(JSON.stringify(entry)), transport, service: host = {}}) {
   const access = accessTokens(config), store = new UserStore({dir: config.dataDir});
   const vault = keyVault({store, vaultKey: config.vaultKey, now});
   const plans = planStore({ttlMs: config.planTtlMs, now}), cache = responseCache({ttlMs: config.cacheTtlMs, now}), incidents = incidentLog({now});
   const service = chatService({config, store, vault, plans, cache, incidents, fetcher, now});
   const verify = verification({config, store, plans, service, fetcher, now}), sources = sourceResearch({config, store, plans, service, now, transport});
   const learned = learning({store, now}), memory = memories({store, now});
-  const tools = toolbox({config, store, plans, service, vault, fetcher, verify, now, transport, dataDir: config.dataDir});
+  const tools = toolbox({config, store, plans, service, vault, fetcher, verify, now, transport, log, dataDir: config.dataDir});
   const tasks = taskRunner({config, store, plans, service, fetcher, now, tools, dataDir: config.dataDir});
   const agents = agentTeams({config, store, plans, service, fetcher, now});
+  const background = backgroundService({config, startedAt: new Date(now()).toISOString(), ...host});
   const {limits} = config, build = buildId();
   const perIp = rateLimiter({perMinute: limits.ipPerMinute, now}), perUser = rateLimiter({perMinute: limits.userPerMinute, now});
   const perExecution = rateLimiter({perMinute: limits.executePerMinute, now}), perUpload = rateLimiter({perMinute: limits.uploadsPerMinute, now});
@@ -226,6 +229,20 @@ export function createApp({config, fetcher, now = Date.now, log = entry => conso
   api.post('/workflows', json, async (req, res) => { res.json(await tools.saveWorkflow(res.locals.uid, req.body)); });
   api.put('/workflows/:id', json, async (req, res) => { res.json(await tools.saveWorkflow(res.locals.uid, req.body, req.params.id)); });
   api.delete('/workflows/:id', async (req, res) => { res.json(await tools.removeWorkflow(res.locals.uid, req.params.id)); });
+  // Only where the computer belongs to the one user.
+  const own = () => { if (config.users) throw new AppError('service_single_user', 403); };
+  api.get('/background', async (_req, res) => { own(); res.json(await background.status()); });
+  api.put('/background', json, async (req, res) => {
+    own();
+    if (!only(req.body, ['autostart']) || typeof req.body.autostart !== 'boolean') throw new AppError('invalid_request');
+    await background.install(req.body);
+    res.json(await background.status());
+  });
+  // When this process is the service, it answers first and ends then.
+  const leave = (/** @type {import('express').Response} */ res) => { if (host.self) res.once('finish', () => { setTimeout(() => { void host.stop?.(); }, 100); }); };
+  api.delete('/background', async (_req, res) => { own(); await background.unregister(); leave(res); res.json({...await background.status(), ending: host.self === true}); });
+  api.post('/background/stop', (_req, res) => { own(); if (!host.self) throw new AppError('service_not_running', 409); leave(res); res.json({ending: true}); });
+  api.put('/automation', json, async (req, res) => { res.json(await tools.automation(res.locals.uid, req.body)); });
   api.put('/workflows/:id/schedule', json, async (req, res) => { res.json(await tools.schedule(res.locals.uid, req.params.id, req.body)); });
   api.post('/workflows/:id/runs', json, (req, res) => execute(res, (signal, emit) => tools.start({uid: res.locals.uid, workflowId: String(req.params.id), body: req.body, signal, emit})));
   api.get('/runs/:id', (req, res) => { res.json(tools.show(res.locals.uid, req.params.id)); });
