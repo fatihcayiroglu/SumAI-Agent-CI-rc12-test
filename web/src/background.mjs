@@ -134,7 +134,10 @@ export function backgroundService({config, self = false, startedAt, platform = p
       const {installed, autostart} = await state();
       if (!installed) throw new AppError('service_not_installed', 409);
       if (kind === 'launchd') return launch(autostart);
-      await must(kind === 'systemd' ? system('start', label) : run('schtasks', ['/run', '/tn', label]));
+      // "start" and "/run" do nothing while the last moments of the old process are not over.
+      if (kind === 'systemd') return must(system('restart', label));
+      await run('schtasks', ['/end', '/tn', label]);
+      await must(run('schtasks', ['/run', '/tn', label]));
     },
   };
 }

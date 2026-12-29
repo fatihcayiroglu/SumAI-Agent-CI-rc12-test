@@ -15,7 +15,9 @@ async function endGently() {
   if ((await running(now)).state !== 'mine') return false;
   const r = await fetch(`http://127.0.0.1:${now.port}/api/background/stop`, {method: 'POST', headers: {Authorization: 'Bearer ' + now.token}, signal: AbortSignal.timeout(5000)}).catch(() => null);
   if (!r?.ok) return false;
-  for (let i = 0; i < 100 && (await running(now)).state === 'mine'; i++) await new Promise(ok => { setTimeout(ok, 100); });
+  const {pid} = await r.json(), here = () => { try { process.kill(pid, 0); return true; } catch { return false; } };
+  // It answers nobody a little before it is gone, and until then the system takes a new start for a running service.
+  for (let i = 0; i < 100 && here(); i++) await new Promise(ok => { setTimeout(ok, 100); });
   return true;
 }
 /** Whether the service itself answers, and not a window of this program. */

@@ -415,13 +415,15 @@ test('a reload keeps the question, and one during an answer warns first', async 
   await page.locator('#sendBtn').click();
   await allowCloud(page);
   await page.locator('.typing').waitFor();
+  // The page shows that it works before the call has left the server; this is about a call under way.
+  for (const until = Date.now() + 5000; !s.calls.length && Date.now() < until;) await page.waitForTimeout(20);
+  assert.ok(s.calls.length > 0);
   const warned = new Promise(resolve => page.once('dialog', async d => { resolve(d.type()); await d.accept(); }));
   await page.reload();
   assert.equal(await warned, 'beforeunload');
   await page.locator('.quick-card').first().waitFor();
   assert.equal(await page.locator('#userInput').inputValue(), 'yarım kalan soru', 'the unanswered question is still there');
   // The server learns of it when the old connection closes, which may come after the new page.
-  assert.ok(s.calls.length > 0);
   for (const until = Date.now() + 5000; !s.calls.every(x => x.signal.aborted) && Date.now() < until;) await page.waitForTimeout(20);
   assert.ok(s.calls.every(x => x.signal.aborted), 'leaving the page ends its calls');
   release();

@@ -147,7 +147,10 @@ test('RC113: installing, changing and removing the service (FAKE system commands
     await service.install({autostart: false});
     assert.deepEqual(await on(), [true, true]);
     if (platform !== 'linux') assert.equal((await service.status()).autostart, false);
+    calls.length = 0;
     await service.start();
+    // Never a plain start, which the system ignores while the old process is on its way out.
+    assert.match(calls.join('\n'), {linux: /--user restart /, darwin: /bootstrap/, win32: /\/end [^]*\/run /}[platform]);
     await service.unregister();
     assert.deepEqual([await on(), existsSync(service.file)], [[true, false], false]);
     state.broken = true;

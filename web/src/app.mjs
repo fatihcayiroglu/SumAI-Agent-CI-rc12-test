@@ -241,7 +241,7 @@ export function createApp({config, fetcher, now = Date.now, log = entry => conso
   // When this process is the service, it answers first and ends then.
   const leave = (/** @type {import('express').Response} */ res) => { if (host.self) res.once('finish', () => { setTimeout(() => { void host.stop?.(); }, 100); }); };
   api.delete('/background', async (_req, res) => { own(); await background.unregister(); leave(res); res.json({...await background.status(), ending: host.self === true}); });
-  api.post('/background/stop', (_req, res) => { own(); if (!host.self) throw new AppError('service_not_running', 409); leave(res); res.json({ending: true}); });
+  api.post('/background/stop', (_req, res) => { own(); if (!host.self) throw new AppError('service_not_running', 409); leave(res); res.json({ending: true, pid: process.pid}); });
   api.put('/automation', json, async (req, res) => { res.json(await tools.automation(res.locals.uid, req.body)); });
   api.put('/workflows/:id/schedule', json, async (req, res) => { res.json(await tools.schedule(res.locals.uid, req.params.id, req.body)); });
   api.post('/workflows/:id/runs', json, (req, res) => execute(res, (signal, emit) => tools.start({uid: res.locals.uid, workflowId: String(req.params.id), body: req.body, signal, emit})));
